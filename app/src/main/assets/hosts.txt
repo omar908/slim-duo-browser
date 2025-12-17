@@ -1,0 +1,30 @@
+# Slim Browser - Optimized Hosts
+# 
+# Usage: This file is loaded by NetworkManager.
+# Format: 0.0.0.0 domain.com
+# Use 0.0.0.0 to block.
+
+0.0.0.0 adservice.google.com
+0.0.0.0 googleadservices.com
+0.0.0.0 doubleclick.net
+0.0.0.0 pagead2.googlesyndication.com
+0.0.0.0 ad.doubleclick.net
+0.0.0.0 static.doubleclick.net
+0.0.0.0 www.google-analytics.com
+0.0.0.0 ssl.google-analytics.com
+0.0.0.0 analytics.twitter.com
+0.0.0.0 ads.twitter.com
+0.0.0.0 graph.facebook.com
+0.0.0.0 connect.facebook.net
+0.0.0.0 creatives.cedexis.com
+0.0.0.0 api-2-0.spotxchange.com
+0.0.0.0 search.spotxchange.com
+0.0.0.0 mobile-collector.newrelic.com
+0.0.0.0 sb.scorecardresearch.com
+0.0.0.0 b.scorecardresearch.com
+0.0.0.0 pixel.facebook.com
+0.0.0.0 secure.adnxs.com
+0.0.0.0 ib.adnxs.com
+0.0.0.0 ads.pubmatic.com
+0.0.0.0 cdn.taboola.com
+0.0.0.0 images.outbrain.com

@@ -1,0 +1,321 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/container"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@android:color/black"
+    tools:context=".ui.MainActivity">
+
+    <!-- Pull-to-Refresh Container -->
+    <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+        android:id="@+id/swipeRefreshLayout"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent">
+
+        <!-- Browser Layer -->
+        <WebView
+            android:id="@+id/webView"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:visibility="visible" />
+
+    </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
+
+    <!-- Video Layer (Hidden by default) -->
+    <!-- Minimal implementation - Use standard PlayerView but can be stripped down further -->
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/playerView"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone"
+        app:use_controller="true" 
+        app:resize_mode="fit"
+        app:shutter_background_color="@android:color/black"
+        app:show_buffering="when_playing" 
+        app:controller_layout_id="@layout/custom_player_control_view" /> 
+
+    <!-- Menu Overlay (Blocks underlying content when menu is open) -->
+    <View
+        android:id="@+id/menuOverlay"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="#90000000"
+        android:visibility="gone"
+        android:clickable="true"
+        android:focusable="true" 
+        android:elevation="14dp" />
+
+    <!-- Active Status Bar (The "Notch" UI) -->
+    <!-- Consumes the top inset area. WebView sits BELOW this. -->
+    <LinearLayout
+        android:id="@+id/activeStatusBar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:orientation="vertical"
+        android:gravity="center_vertical"
+        android:background="#FF000000"
+        android:elevation="15dp"
+        android:animateLayoutChanges="true">
+
+        <!-- Collapsed State: The "Slim" Domain Label -->
+        <FrameLayout
+            android:id="@+id/statusBarHeader"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="30dp"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:clickable="true"
+            android:focusable="true"
+            android:background="?attr/selectableItemBackground">
+
+            <!-- Domain Name (Center -> Left) -->
+            <TextView
+                android:id="@+id/tvDomainName"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical|start"
+                android:text="google.com"
+                android:textColor="#B0FFFFFF"
+                android:textSize="12sp"
+                android:gravity="center_vertical|start"
+                android:fontFamily="sans-serif-medium"
+                android:drawablePadding="6dp" />
+
+            <!-- Video Indicator (Right, if active) -->
+            <View
+                 android:id="@+id/viewStatusBadge"
+                 android:layout_width="8dp"
+                 android:layout_height="8dp"
+                 android:layout_gravity="center_vertical|end"
+                 android:background="@drawable/badge_background"
+                 android:visibility="gone" />
+
+            <!-- Loading Progress Bar -->
+            <ProgressBar
+                android:id="@+id/progressBar"
+                style="?android:attr/progressBarStyleHorizontal"
+                android:layout_width="match_parent"
+                android:layout_height="2dp"
+                android:layout_gravity="bottom"
+                android:progressTint="@android:color/white"
+                android:visibility="gone" />
+        </FrameLayout>
+
+        <!-- Expanded State: The Control Panel (Initially Gone) -->
+        <LinearLayout
+            android:id="@+id/expandedControls"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical"
+            android:visibility="gone"
+            android:paddingStart="16dp"
+            android:paddingEnd="16dp"
+            android:paddingBottom="16dp">
+
+            <!-- Divider -->
+            <View
+                android:layout_width="match_parent"
+                android:layout_height="1dp"
+                android:background="#30FFFFFF"
+                android:layout_marginBottom="16dp" />
+
+            <!-- Row 1: Address Bar -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginBottom="16dp">
+
+                <!-- Unified Input Container -->
+                <LinearLayout
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:background="@android:drawable/editbox_background"
+                    android:backgroundTint="#40FFFFFF"
+                    android:orientation="horizontal"
+                    android:gravity="center_vertical"
+                    android:paddingEnd="4dp">
+
+                    <EditText
+                        android:id="@+id/etUrlBar"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@null"
+                        android:hint="Search or enter URL"
+                        android:textColor="@android:color/white"
+                        android:textColorHint="#80FFFFFF"
+                        android:paddingStart="12dp"
+                        android:paddingEnd="4dp"
+                        android:singleLine="true"
+                        android:imeOptions="actionGo"
+                        android:inputType="textUri"
+                        android:textSize="14sp"
+                        android:selectAllOnFocus="true" />
+
+                    <ImageButton
+                        android:id="@+id/btnClear"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:src="@drawable/ic_close"
+                        android:padding="8dp"
+                        android:scaleType="fitCenter"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        app:tint="#A0FFFFFF"
+                        android:contentDescription="Clear" />
+                </LinearLayout>
+
+                <Button
+                    android:id="@+id/btnGo"
+                    style="?android:attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="40dp"
+                    android:layout_marginStart="4dp"
+                    android:text="GO"
+                    android:textColor="@android:color/white"
+                    android:textSize="14sp"
+                    android:textStyle="bold"
+                    android:minWidth="0dp"
+                    android:paddingHorizontal="12dp"
+                    android:contentDescription="Go" />
+            </LinearLayout>
+
+            <!-- Row 2: Actions -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="horizontal"
+                android:gravity="center_vertical">
+
+                <!-- Navigation Controls (Left) -->
+                <ImageButton
+                    android:id="@+id/btnBack"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_arrow_back"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@android:color/white"
+                    android:contentDescription="Back" />
+
+                <ImageButton
+                    android:id="@+id/btnForward"
+                    android:layout_width="40dp"
+                    android:layout_height="40dp"
+                    android:src="@drawable/ic_arrow_forward"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@android:color/white"
+                    android:contentDescription="Forward" />
+
+                <!-- Spacer to push rest to right -->
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <!-- Video Queue Action -->
+                <!-- History Action -->
+                <ImageButton
+                    android:id="@+id/btnPanelHistory"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:visibility="visible"
+                    android:src="@drawable/ic_history"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@android:color/white"
+                    android:contentDescription="History" 
+                    android:layout_marginEnd="24dp"/>
+
+                 <FrameLayout
+                    android:id="@+id/panelVideoQueue"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:visibility="gone"
+                    android:layout_marginEnd="24dp">
+                    
+                    <ImageButton
+                        android:id="@+id/btnPanelVideo"
+                        android:layout_width="32dp"
+                        android:layout_height="32dp"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        android:src="@drawable/ic_play_circle"
+                        android:padding="0dp"
+                        app:tint="@android:color/white"
+                        android:scaleType="fitCenter"
+                        android:contentDescription="Videos" />
+                        
+                    <TextView
+                        android:id="@+id/tvPanelVideoCount"
+                        android:layout_width="16dp"
+                        android:layout_height="16dp"
+                        android:layout_gravity="top|end"
+                        android:background="@drawable/badge_background"
+                        android:text="1"
+                        android:textColor="@android:color/white"
+                        android:textSize="8sp"
+                        android:gravity="center"
+                        android:elevation="4dp" />
+                </FrameLayout>
+
+                <LinearLayout
+                    android:id="@+id/btnTabs"
+                    android:layout_width="wrap_content"
+                    android:layout_height="32dp"
+                    android:minWidth="32dp"
+                    android:background="@drawable/circle_background"
+                    android:backgroundTint="#30FFFFFF"
+                    android:gravity="center"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:paddingHorizontal="8dp"
+                    android:layout_marginEnd="16dp">
+
+                    <TextView
+                        android:id="@+id/tvTabCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:text="1"
+                        android:textColor="@android:color/white"
+                        android:textSize="14sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <ImageButton
+                    android:id="@+id/btnPanelSettings"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:src="@drawable/ic_settings"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@android:color/white"
+                    android:contentDescription="Settings" />
+
+            </LinearLayout>
+        </LinearLayout>
+    </LinearLayout>
+
+    <!-- Redirect Queue Container -->
+    <LinearLayout
+        android:id="@+id/redirectContainer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:orientation="vertical"
+        android:visibility="gone"
+        android:animateLayoutChanges="true"
+        android:background="#DD000000" />
+
+    <!-- Custom View Container (Inline Fullscreen) -->
+    <FrameLayout
+        android:id="@+id/customViewContainer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/black"
+        android:visibility="gone"
+        android:elevation="20dp" />
+
+</FrameLayout>
