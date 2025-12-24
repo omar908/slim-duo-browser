@@ -34,6 +34,12 @@ open class MainActivity : AppCompatActivity() {
     protected lateinit var historyManager: com.squirrelly.slimbrowser.data.HistoryManager
     protected var isPlayingVideo = false
     open var isIncognito = false
+    private var touchStartX = 0f
+    private var touchStartY = 0f
+    private var isEdgeSwipe = false
+    private lateinit var leftIndicator: android.view.View
+    private lateinit var rightIndicator: android.view.View
+    private lateinit var swipeRefreshLayout: SwipeRefreshLayout
 
     companion object {
         const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
@@ -135,7 +141,7 @@ open class MainActivity : AppCompatActivity() {
 
         setupActiveStatusBar()
         
-        val swipeRefreshLayout = findViewById<SwipeRefreshLayout>(R.id.swipeRefreshLayout)
+        swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
         swipeRefreshLayout.setOnRefreshListener {
             this.webView.reload()
             // Also update domain just in case
@@ -163,6 +169,16 @@ open class MainActivity : AppCompatActivity() {
             this.webView.loadUrl(currentTab.url)
         }
         
+        leftIndicator = findViewById(R.id.leftGestureIndicator)
+        rightIndicator = findViewById(R.id.rightGestureIndicator)
+
+        // System Gesture Exclusion (API 29+)
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            findViewById<View>(R.id.container).post {
+                updateGestureExclusionRects()
+            }
+        }
+
         refreshTabsUI()
         
         // Auto-Update Blocklist (Silent)
@@ -932,6 +948,120 @@ open class MainActivity : AppCompatActivity() {
                     webView.webChromeClient?.onHideCustomView()
                 }
             }
+        }
+    }
+
+    override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        val edgeWidth = 40f * resources.displayMetrics.density
+        val minSwipeX = 60f * resources.displayMetrics.density
+        val maxSwipeY = 60f * resources.displayMetrics.density // Loosen slightly for comfort
+        val activationDistance = 100f * resources.displayMetrics.density
+
+        when (event.action) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                touchStartX = event.x
+                touchStartY = event.y
+                val screenWidth = resources.displayMetrics.widthPixels
+                isEdgeSwipe = touchStartX < edgeWidth || touchStartX > (screenWidth - edgeWidth)
+                
+                leftIndicator.alpha = 0f
+                rightIndicator.alpha = 0f
+                leftIndicator.translationX = 0f
+                rightIndicator.translationX = 0f
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                if (isEdgeSwipe) {
+                    val deltaX = event.x - touchStartX
+                    val deltaY = Math.abs(event.y - touchStartY)
+                    val screenWidth = resources.displayMetrics.widthPixels
+
+                    // Adjust sensitivity: if we've already started a clear horizontal swipe, 
+                    // be much more lenient with vertical movement (diagonal support)
+                    val effectiveMaxY = if (Math.abs(deltaX) > 20f * resources.displayMetrics.density) {
+                        maxSwipeY * 3 // Triple the vertical allowance once "committed"
+                    } else {
+                        maxSwipeY
+                    }
+
+                    if (deltaY < effectiveMaxY) {
+                        if (touchStartX < edgeWidth && deltaX > 0) {
+                            // Left edge -> Back
+                            val progress = Math.min(deltaX / activationDistance, 1.2f)
+                            leftIndicator.alpha = progress
+                            leftIndicator.translationX = (deltaX * 0.4f).coerceAtMost(40f * resources.displayMetrics.density)
+                            
+                            if (deltaX > 20f) {
+                                swipeRefreshLayout.isEnabled = false // Disable refresh
+                                return true
+                            }
+                        } else if (touchStartX > (screenWidth - edgeWidth) && deltaX < 0) {
+                            // Right edge -> Forward
+                            val progress = Math.min(Math.abs(deltaX) / activationDistance, 1.2f)
+                            rightIndicator.alpha = progress
+                            rightIndicator.translationX = (deltaX * 0.4f).coerceAtLeast(-40f * resources.displayMetrics.density)
+                            
+                            if (Math.abs(deltaX) > 20f) {
+                                swipeRefreshLayout.isEnabled = false // Disable refresh
+                                return true
+                            }
+                        }
+                    } else {
+                        isEdgeSwipe = false
+                        leftIndicator.animate().alpha(0f).setDuration(200).start()
+                        rightIndicator.animate().alpha(0f).setDuration(200).start()
+                    }
+                }
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                if (isEdgeSwipe) {
+                    val deltaX = event.x - touchStartX
+                    val deltaY = Math.abs(event.y - touchStartY)
+                    val screenWidth = resources.displayMetrics.widthPixels
+                    
+                    if (deltaY < maxSwipeY && Math.abs(deltaX) > minSwipeX) {
+                        if (touchStartX < edgeWidth && deltaX > minSwipeX) {
+                            if (webView.canGoBack()) {
+                                webView.goBack()
+                                hideIndicators()
+                                return true 
+                            }
+                        } else if (touchStartX > (screenWidth - edgeWidth) && deltaX < -minSwipeX) {
+                            if (webView.canGoForward()) {
+                                webView.goForward()
+                                hideIndicators()
+                                return true
+                            }
+                        }
+                    }
+                }
+                hideIndicators()
+                swipeRefreshLayout.isEnabled = true // Re-enable refresh
+                isEdgeSwipe = false
+            }
+            android.view.MotionEvent.ACTION_CANCEL -> {
+                hideIndicators()
+                swipeRefreshLayout.isEnabled = true // Re-enable refresh
+                isEdgeSwipe = false
+            }
+        }
+        return super.dispatchTouchEvent(event)
+    }
+
+    private fun hideIndicators() {
+        leftIndicator.animate().alpha(0f).translationX(0f).setDuration(200).start()
+        rightIndicator.animate().alpha(0f).translationX(0f).setDuration(200).start()
+    }
+
+    private fun updateGestureExclusionRects() {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+            val screenWidth = resources.displayMetrics.widthPixels
+            val screenHeight = resources.displayMetrics.heightPixels
+            val edgeWidth = (40f * resources.displayMetrics.density).toInt()
+
+            val leftRect = android.graphics.Rect(0, 0, edgeWidth, screenHeight)
+            val rightRect = android.graphics.Rect(screenWidth - edgeWidth, 0, screenWidth, screenHeight)
+            
+            findViewById<View>(R.id.container).systemGestureExclusionRects = listOf(leftRect, rightRect)
         }
     }
 
