@@ -14,26 +14,98 @@ import java.util.concurrent.TimeUnit
 /**
  * Centralized Network Manager providing an optimal OkHttpClient.
  * Features:
- * 1. Cloudflare DNS (1.1.1.1) for speed and privacy.
+ * 1. Configurable DNS over HTTPS (Cloudflare, Google, AdGuard, Quad9, etc.).
  * 2. AdBlock Interceptor to strip ads and trackers.
  * 3. Connection Pooling (HTTP/2).
  */
 object NetworkManager {
 
+    data class DnsInfo(
+        val name: String,
+        val url: String,
+        val hosts: List<String>,
+        val description: String
+    )
+
+    val DNS_PROVIDERS = listOf(
+        DnsInfo(
+            "System Default",
+            "",
+            emptyList(),
+            "Use the system's native DNS settings (Maximum performance/stability)"
+        ),
+        DnsInfo(
+            "Cloudflare",
+            "https://1.1.1.1/dns-query",
+            listOf("1.1.1.1", "1.0.0.1", "2606:4700:4700::1111", "2606:4700:4700::1001"),
+            "Fast and private (1.1.1.1)"
+        ),
+        DnsInfo(
+            "Google",
+            "https://dns.google/dns-query",
+            listOf("8.8.8.8", "8.8.4.4", "2001:4860:4860::8888", "2001:4860:4860::8844"),
+            "Reliable and globally distributed (8.8.8.8)"
+        ),
+        DnsInfo(
+            "AdGuard",
+            "https://dns.adguard-dns.com/dns-query",
+            listOf("94.140.14.14", "94.140.15.15"),
+            "Blocks ads and tracking at DNS level"
+        ),
+        DnsInfo(
+            "Quad9",
+            "https://dns.quad9.net/dns-query",
+            listOf("9.9.9.9", "149.112.112.112"),
+            "Security-focused, blocks malicious domains (9.9.9.9)"
+        )
+    )
+
+    private const val KEY_SELECTED_DNS_NAME = "selected_dns_name"
+    private const val KEY_CUSTOM_DNS_URL = "custom_dns_url"
+
+    fun getSelectedDns(context: android.content.Context): DnsInfo {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val name = prefs.getString(KEY_SELECTED_DNS_NAME, "System Default") ?: "System Default"
+        
+        if (name == "Custom") {
+            val url = prefs.getString(KEY_CUSTOM_DNS_URL, "") ?: ""
+            return DnsInfo("Custom", url, emptyList(), "User-defined DoH URL")
+        }
+        
+        return DNS_PROVIDERS.find { it.name == name } ?: DNS_PROVIDERS[0]
+    }
+
+    fun setSelectedDns(context: android.content.Context, name: String, customUrl: String? = null) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val editor = prefs.edit().putString(KEY_SELECTED_DNS_NAME, name)
+        if (name == "Custom" && customUrl != null) {
+            editor.putString(KEY_CUSTOM_DNS_URL, customUrl)
+        }
+        editor.apply()
+    }
+
     private const val CACHE_SIZE = 50L * 1024 * 1024 // 50MB Cache
     
-    // Cloudflare DNS over HTTPS
-    private val dns by lazy {
-        DnsOverHttps.Builder()
+    // Dynamic DNS over HTTPS
+    private var cachedClient: OkHttpClient? = null
+
+    private fun getDns(context: android.content.Context): Dns {
+        val selected = getSelectedDns(context)
+        
+        // Handle System Default
+        if (selected.name == "System Default" || selected.url.isEmpty()) {
+            return Dns.SYSTEM
+        }
+        
+        val builder = DnsOverHttps.Builder()
             .client(OkHttpClient.Builder().build())
-            .url("https://1.1.1.1/dns-query".toHttpUrl())
-            .bootstrapDnsHosts(
-                InetAddress.getByName("1.1.1.1"),
-                InetAddress.getByName("1.0.0.1"),
-                InetAddress.getByName("2606:4700:4700::1111"),
-                InetAddress.getByName("2606:4700:4700::1001")
-            )
-            .build()
+            .url(selected.url.toHttpUrl())
+
+        if (selected.hosts.isNotEmpty()) {
+            builder.bootstrapDnsHosts(selected.hosts.map { InetAddress.getByName(it) })
+        }
+        
+        return builder.build()
     }
 
     private val blockedDomains = HashSet<String>()
@@ -288,7 +360,7 @@ object NetworkManager {
         // Let's stick to the set lookup for O(1).
         return blockedDomains.contains(host) 
                // Or partial match if essential (but risky for performance on large lists)
-               || (blockedDomains.size < 100 && blockedDomains.any { host.contains(it) })
+               || (blockedDomains.size < 100 && blockedDomains.any { domain -> host.contains(domain) })
     }
 
     private fun createAdBlockInterceptor(context: android.content.Context) = Interceptor { chain ->
@@ -316,16 +388,123 @@ object NetworkManager {
     }
 
     fun provideOkHttpClient(context: android.content.Context): OkHttpClient {
+        cachedClient?.let { return it }
+        
         loadBlockedDomains(context)
         
-        return OkHttpClient.Builder()
-            .dns(dns) 
+        val client = OkHttpClient.Builder()
+            .dns(getDns(context)) 
             .addInterceptor(createAdBlockInterceptor(context)) 
             .cache(okhttp3.Cache(context.cacheDir, CACHE_SIZE)) 
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(15, TimeUnit.SECONDS)
+            .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)
+            .writeTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .retryOnConnectionFailure(true)
             .build()
+            
+        cachedClient = client
+        return client
+    }
+
+    /**
+     * Proxies a WebView request through our DNS-configured OkHttpClient.
+     * Only GET requests are proxied currently for speed and stability.
+     */
+    fun proxyRequest(context: android.content.Context, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
+        val selected = getSelectedDns(context)
+        // If "System Default" is selected, return null to let WebView handle it natively
+        if (selected.name == "System Default") return null
+
+        // Enforce DNS only for GET to avoid complexity with request bodies
+        if (request.method != "GET") return null
+        
+        val url = request.url.toString()
+        // Skip non-http URLs (data:, file:, etc)
+        if (!url.startsWith("http")) return null
+
+        try {
+            val client = provideOkHttpClient(context)
+            val okRequest = okhttp3.Request.Builder()
+                .url(url)
+                // Forward original headers
+                .apply {
+                    request.requestHeaders.forEach { (key, value) ->
+                        addHeader(key, value)
+                    }
+                    
+                    // SYNC COOKIES: WebView might not put them in requestHeaders
+                    val cookieManager = android.webkit.CookieManager.getInstance()
+                    val cookies = cookieManager.getCookie(url)
+                    if (!cookies.isNullOrEmpty()) {
+                        header("Cookie", cookies)
+                    }
+                }
+                .build()
+
+            val response = client.newCall(okRequest).execute()
+            
+            // Convert OkHttp Response to WebView Response
+            val contentTypeAndCharset = parseContentType(response.header("Content-Type"))
+            
+            // Map headers for WebView
+            val responseHeaders = mutableMapOf<String, String>()
+            val cookieManager = android.webkit.CookieManager.getInstance()
+            
+            response.headers.forEach { pair ->
+                val name = pair.first
+                val value = pair.second
+                
+                // MULTI-VALUE HEADER HANDLING (especially Set-Cookie)
+                if (responseHeaders.containsKey(name)) {
+                    responseHeaders[name] = responseHeaders[name] + "; " + value
+                } else {
+                    responseHeaders[name] = value
+                }
+
+                // SYNC COOKIES BACK: Critical for Cloudflare challenge persistence
+                if (name.equals("Set-Cookie", ignoreCase = true)) {
+                    cookieManager.setCookie(url, value)
+                }
+            }
+            
+            // Ensure CookieManager is flushed to disk/memory
+            cookieManager.flush()
+
+            return android.webkit.WebResourceResponse(
+                contentTypeAndCharset.first,
+                contentTypeAndCharset.second,
+                response.code,
+                response.message.ifEmpty { "OK" },
+                responseHeaders,
+                response.body?.byteStream() // ZERO-BUFFER STREAMING
+            )
+        } catch (e: Exception) {
+            // ENFORCEMENT: If the user provided an invalid DNS, we should show an error
+            // instead of silent fallback. This confirms the DNS is being used.
+            return android.webkit.WebResourceResponse(
+                "text/plain", 
+                "utf-8", 
+                503, 
+                "DNS/Proxy Error: ${e.message}", 
+                null, 
+                null
+            )
+        }
+    }
+
+    private fun parseContentType(contentType: String?): Pair<String, String> {
+        if (contentType == null) return Pair("text/html", "UTF-8")
+        val parts = contentType.split(";")
+        val mimeType = parts[0].trim()
+        var charset = "UTF-8"
+        if (parts.size > 1) {
+            val charsetPart = parts[1].trim()
+            if (charsetPart.startsWith("charset=")) {
+                charset = charsetPart.substring("charset=".length)
+            }
+        }
+        return Pair(mimeType, charset)
     }
 }

@@ -425,29 +425,29 @@ open class MainActivity : AppCompatActivity() {
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                // "Ad Blocking & Resource Stripping"
-                val url = request?.url?.toString() ?: return null
+                if (request == null) return null
+                val url = request.url.toString()
                 
-                // CHECK MASTER TOGGLE
+                // 1. Ad Blocking (Master Toggle)
                 val adPrefs = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE)
                 val isAdBlockEnabled = adPrefs.getBoolean("enable_ad_block", true)
 
                 if (isAdBlockEnabled) {
-                     val host = android.net.Uri.parse(url).host
-                     
-                     // 1. Dynamic Blocklist (NetworkManager)
+                     val host = request.url.host
                      if (host != null && NetworkManager.shouldBlock(host)) {
                          return WebResourceResponse("text/plain", "utf-8", null)
                      }
                 }
 
-                // "User taps video link -> Video pipeline kicks in"
-                // Improve detection: check for .mp4, .m3u8, or known video sites
+                // 2. Video Pipeline Check
                 if ((url.endsWith(".mp4") || url.endsWith(".m3u8")) && !isAdUrl(url)) {
-                    // "Video Ad Hijack Prevention (Click-to-Play)"
                     addVideoToQueue(url)
                     return null
                 }
+
+                // 3. DNS Enforcement (Proxy via OkHttp with DoH)
+                val proxiedResponse = NetworkManager.proxyRequest(this@MainActivity, request)
+                if (proxiedResponse != null) return proxiedResponse
 
                 return super.shouldInterceptRequest(view, request)
             }

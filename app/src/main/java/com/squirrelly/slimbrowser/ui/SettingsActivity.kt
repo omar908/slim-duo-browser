@@ -9,12 +9,20 @@ import androidx.appcompat.app.AppCompatActivity
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.network.NetworkManager
 import java.text.NumberFormat
+import kotlinx.coroutines.*
+import okhttp3.Request
+import android.net.Uri
+import android.widget.Toast
+import android.content.Intent
 
 class SettingsActivity : AppCompatActivity() {
 
     private lateinit var tvStatus: TextView
     private lateinit var tvProgress: TextView
+    private lateinit var tvCurrentDns: TextView
     private lateinit var btnUpdate: Button
+    private lateinit var btnChangeDns: Button
+    private lateinit var btnTestDns: Button
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Apply Dynamic Colors (Material You)
@@ -24,7 +32,10 @@ class SettingsActivity : AppCompatActivity() {
 
         tvStatus = findViewById(R.id.tvStatus)
         tvProgress = findViewById(R.id.tvProgress)
+        tvCurrentDns = findViewById(R.id.tvCurrentDns)
         btnUpdate = findViewById(R.id.btnUpdateBlocklist)
+        btnChangeDns = findViewById(R.id.btnChangeDns)
+        btnTestDns = findViewById(R.id.btnTestDns)
         
         findViewById<View>(R.id.btnCloseSettings).setOnClickListener {
             finish()
@@ -153,6 +164,14 @@ class SettingsActivity : AppCompatActivity() {
             showManageSourcesDialog()
         }
 
+        btnChangeDns.setOnClickListener {
+            showDnsSelectionDialog()
+        }
+
+        btnTestDns.setOnClickListener {
+            testDnsConnection()
+        }
+
         refreshUI()
     }
     
@@ -265,15 +284,139 @@ class SettingsActivity : AppCompatActivity() {
         refreshUI()
     }
 
+    private fun showDnsSelectionDialog() {
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_dns_selection, null)
+        dialog.setContentView(view)
+
+        val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDnsProviders)
+        val providers = NetworkManager.DNS_PROVIDERS
+        val current = NetworkManager.getSelectedDns(this)
+
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<DnsViewHolder>() {
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): DnsViewHolder {
+                val itemView = layoutInflater.inflate(R.layout.item_dns_provider, parent, false)
+                return DnsViewHolder(itemView)
+            }
+
+            override fun onBindViewHolder(holder: DnsViewHolder, position: Int) {
+                val p = providers[position]
+                holder.tvName.text = p.name
+                holder.tvDescription.text = p.description
+                holder.tvIps.text = "IPs: ${p.hosts.joinToString(", ")}"
+                holder.rbSelected.isChecked = (p.name == current.name)
+                
+                holder.itemView.setOnClickListener {
+                    NetworkManager.setSelectedDns(this@SettingsActivity, p.name)
+                    dialog.dismiss()
+                    showRestartNotice()
+                }
+            }
+
+            override fun getItemCount() = providers.size
+        }
+
+        view.findViewById<Button>(R.id.btnCustomDns).setOnClickListener {
+            dialog.dismiss()
+            showCustomDnsDialog()
+        }
+
+        dialog.show()
+    }
+
+    private class DnsViewHolder(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
+        val tvName: TextView = view.findViewById(R.id.tvName)
+        val tvDescription: TextView = view.findViewById(R.id.tvDescription)
+        val tvIps: TextView = view.findViewById(R.id.tvIps)
+        val rbSelected: android.widget.RadioButton = view.findViewById(R.id.rbSelected)
+    }
+
+    private fun testDnsConnection() {
+        android.widget.Toast.makeText(this, "Testing connection with active DNS...", android.widget.Toast.LENGTH_SHORT).show()
+        
+        // Use NetworkManager's current builder (un-cached for test)
+        // We use a separate scope to avoid blocking UI
+        kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
+            try {
+                val client = NetworkManager.provideOkHttpClient(this@SettingsActivity)
+                val request = okhttp3.Request.Builder()
+                    .url("https://www.google.com/generate_204")
+                    .build()
+                
+                client.newCall(request).execute().use { response ->
+                    val success = response.isSuccessful
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        val msg = if (success) "DNS Connection Verified! (Google Ping Successful)" 
+                                else "DNS Connected, but site unreachable (${response.code})"
+                        android.widget.Toast.makeText(this@SettingsActivity, msg, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (e: Exception) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(this@SettingsActivity, "DNS Error: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun showCustomDnsDialog() {
+        val input = android.widget.EditText(this)
+        input.hint = "https://example.com/dns-query"
+        input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+        
+        val current = NetworkManager.getSelectedDns(this)
+        if (current.name == "Custom") {
+            input.setText(current.url)
+        }
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Custom DoH URL")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isNotEmpty() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                    NetworkManager.setSelectedDns(this, "Custom", url)
+                    showRestartNotice()
+                } else {
+                    android.widget.Toast.makeText(this, "Invalid DoH URL", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun showRestartNotice() {
+        refreshUI()
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Apply Changes?")
+            .setMessage("DNS changes require a restart to ensure all network traffic is routed correctly. Restart now?")
+            .setPositiveButton("Restart Now") { _, _ ->
+                restartBrowser()
+            }
+            .setNegativeButton("Later", null)
+            .show()
+    }
+
+    private fun restartBrowser() {
+        val intent = packageManager.getLaunchIntentForPackage(packageName)
+        val componentName = intent?.component
+        val mainIntent = android.content.Intent.makeRestartActivityTask(componentName)
+        startActivity(mainIntent)
+        Runtime.getRuntime().exit(0)
+    }
+
     private fun refreshUI() {
         val count = NetworkManager.getBlocklistCount()
         val lastUpdated = NetworkManager.getLastUpdated(this)
         val isUpdating = NetworkManager.isUpdating()
+        val selectedDns = NetworkManager.getSelectedDns(this)
 
         val timeString = if (lastUpdated == 0L) "Never" else DateUtils.getRelativeTimeSpanString(lastUpdated)
         val countString = NumberFormat.getInstance().format(count.toLong())
 
         tvStatus.text = "Rules Loaded: $countString\nLast Updated: $timeString"
+        tvCurrentDns.text = "Current DNS: ${selectedDns.name}\n${selectedDns.url}"
 
         if (isUpdating) {
             btnUpdate.text = "Cancel / Stop Update"
