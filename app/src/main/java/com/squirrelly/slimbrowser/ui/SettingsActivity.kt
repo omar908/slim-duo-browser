@@ -124,10 +124,13 @@ class SettingsActivity : AppCompatActivity() {
         }
         
         findViewById<Button>(R.id.btnClearHistory).setOnClickListener {
-             // WebView history is local to the instance in MainActivity.
-             // We set a flag to clear it on next resume.
+             // 1. Clear SQLite Database
+             com.squirrelly.slimbrowser.data.HistoryManager(this).clearHistory()
+             
+             // 2. Clear WebView backstack (Internal history)
+             // We set a flag to clear it on next resume in MainActivity.
              prefs.edit().putBoolean("clear_history_flag", true).apply()
-             android.widget.Toast.makeText(this, "History will be cleared on return", android.widget.Toast.LENGTH_SHORT).show()
+             android.widget.Toast.makeText(this, "History Cleared", android.widget.Toast.LENGTH_SHORT).show()
         }
 
         // Clear Blocklist

@@ -886,6 +886,7 @@ open class MainActivity : AppCompatActivity() {
         // Check Privacy Flag
         if (prefs.getBoolean("clear_history_flag", false)) {
             webView.clearHistory()
+            historyManager.clearHistory()
             prefs.edit().remove("clear_history_flag").apply()
             android.widget.Toast.makeText(this, "History Cleared", android.widget.Toast.LENGTH_SHORT).show()
         }
