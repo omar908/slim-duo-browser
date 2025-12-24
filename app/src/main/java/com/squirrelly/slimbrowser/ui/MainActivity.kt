@@ -26,13 +26,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
-class MainActivity : AppCompatActivity() {
+open class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
     private lateinit var playerView: PlayerView
-    private lateinit var videoPlayerManager: VideoPlayerManager
-    private lateinit var historyManager: com.squirrelly.slimbrowser.data.HistoryManager
-    private var isPlayingVideo = false
+    protected lateinit var videoPlayerManager: VideoPlayerManager
+    protected lateinit var historyManager: com.squirrelly.slimbrowser.data.HistoryManager
+    protected var isPlayingVideo = false
+    open var isIncognito = false
+
+    companion object {
+        const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
+    }
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -40,6 +45,8 @@ class MainActivity : AppCompatActivity() {
         
         // Fullscreen First Design
         hideSystemUI()
+
+        isIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
         
         // Apply Theme
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
@@ -49,14 +56,41 @@ class MainActivity : AppCompatActivity() {
         setContentView(R.layout.activity_main)
         
         // Restore Session
-        TabManager.restoreState(this)
+        if (!isIncognito) {
+            TabManager.restoreState(this)
+        } else {
+            TabManager.clearTabs()
+        }
 
-        webView = findViewById(R.id.webView)
+        if (isIncognito) {
+            webView = object : android.webkit.WebView(this) {
+                override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo?): android.view.inputmethod.InputConnection? {
+                    val ic = super.onCreateInputConnection(outAttrs)
+                    if (outAttrs != null) {
+                        outAttrs.imeOptions = outAttrs.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+                    }
+                    return ic
+                }
+            }
+            // Replace the XML webView with this custom one
+            val container = findViewById<android.view.ViewGroup>(R.id.swipeRefreshLayout)
+            val oldWebView = findViewById<View>(R.id.webView)
+            val index = container.indexOfChild(oldWebView)
+            container.removeView(oldWebView)
+            webView.id = R.id.webView
+            webView.layoutParams = oldWebView.layoutParams
+            container.addView(webView, index)
+        } else {
+            webView = findViewById(R.id.webView)
+        }
         playerView = findViewById(R.id.playerView)
         // ... (rest of init)
 
         videoPlayerManager = VideoPlayerManager(this)
-        historyManager = com.squirrelly.slimbrowser.data.HistoryManager(this)
+        
+        // Isolate History for Incognito
+        val historyDbName = if (isIncognito) "history_incognito.db" else "history.db"
+        historyManager = com.squirrelly.slimbrowser.data.HistoryManager(this, historyDbName)
 
         // "Active Status Bar" - The Unorthodox UI
         // We make the Status Bar area interactive and use it as the "Header".
@@ -110,6 +144,12 @@ class MainActivity : AppCompatActivity() {
 
         setupWebView(swipeRefreshLayout)
         setupBackHandling()
+
+        if (isIncognito) {
+            applyIncognitoUI()
+            // Global keyboard privacy hint
+            window.setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_STATE_ALWAYS_HIDDEN)
+        }
         
         // Handle Intent (External Link or History) -> Open in New Tab
         if (intent?.data != null) {
@@ -261,7 +301,9 @@ class MainActivity : AppCompatActivity() {
     // History
     val historyBtn = findViewById<View>(R.id.btnPanelHistory)
         historyBtn.setOnClickListener {
-            startActivity(android.content.Intent(this, HistoryActivity::class.java))
+            val intent = android.content.Intent(this, HistoryActivity::class.java)
+            intent.putExtra("is_incognito", isIncognito)
+            startActivity(intent)
             closePanel()
         }
         
@@ -269,6 +311,56 @@ class MainActivity : AppCompatActivity() {
         videoBtn.setOnClickListener {
             showVideoSelectionDialog()
             closePanel()
+        }
+
+        // Incognito Button
+        val incognitoBtn = findViewById<android.widget.ImageButton>(R.id.btnIncognito)
+        if (isIncognito) {
+            // Keep the eye icon but maybe slightly different color/tint
+            incognitoBtn?.setImageResource(R.drawable.ic_visibility_off)
+            incognitoBtn?.backgroundTintList = android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#FFBB86FC"))
+            incognitoBtn?.contentDescription = "Incognito Active"
+        }
+        
+        incognitoBtn?.setOnClickListener {
+            if (isIncognito) {
+                showExitConfirmation()
+            } else {
+                val intent = android.content.Intent(this, IncognitoActivity::class.java)
+                intent.putExtra(EXTRA_IS_INCOGNITO, true)
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                startActivity(intent)
+                closePanel()
+            }
+        }
+    }
+
+    private fun showExitConfirmation() {
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Exit Incognito?")
+            .setMessage("All browsing activity, history, and tabs from this session will be permanently deleted.")
+            .setPositiveButton("Exit") { _, _ -> finish() }
+            .setNegativeButton("Cancel", null)
+            .show()
+    }
+
+    private fun applyIncognitoUI() {
+        val activeStatusBar = findViewById<View>(R.id.activeStatusBar)
+        activeStatusBar.setBackgroundColor(android.graphics.Color.parseColor("#FF1A0033")) // Deep Purple
+        
+        val incognitoLabel = findViewById<android.widget.TextView>(R.id.tvIncognitoLabel)
+        incognitoLabel?.visibility = View.VISIBLE
+        incognitoLabel?.text = "incognito"
+        
+        // Maybe change the theme of the progress bar etc.
+        findViewById<android.widget.ProgressBar>(R.id.progressBar)?.progressTintList = 
+            android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor("#FFBB86FC"))
+            
+        // Keyboard Incognito (Global Privacy)
+        val urlInput = findViewById<android.widget.EditText>(R.id.etUrlBar)
+        urlInput?.let {
+            it.imeOptions = it.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            it.inputType = it.inputType or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
         }
     }
     
@@ -806,13 +898,28 @@ class MainActivity : AppCompatActivity() {
             videoPlayerManager.pause()
         }
         webView.onPause()
-        TabManager.saveState(this)
+        if (!isIncognito) {
+            TabManager.saveState(this)
+        }
     }
     
     override fun onNewIntent(intent: android.content.Intent?) {
         super.onNewIntent(intent)
         setIntent(intent) // Update the stored intent
         
+        val newIsIncognito = intent?.getBooleanExtra(EXTRA_IS_INCOGNITO, false) ?: false
+        if (newIsIncognito != isIncognito) {
+            isIncognito = newIsIncognito
+            if (isIncognito) {
+                applyIncognitoUI()
+                TabManager.clearTabs()
+            } else {
+                // Revert UI? Transitioning from incognito to regular in same activity is rare
+                // but let's handle it by reloading state
+                recreate() 
+            }
+        }
+    
         // Handle incoming URLs (e.g. from History)
         if (intent?.data != null) {
             val url = intent.data.toString()
@@ -829,6 +936,25 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
+        if (isIncognito) {
+            // Aggressive Cleanup
+            webView.clearCache(true)
+            webView.clearFormData()
+            webView.clearHistory()
+            webView.clearSslPreferences()
+            
+            val cookieManager = android.webkit.CookieManager.getInstance()
+            cookieManager.removeAllCookies(null)
+            cookieManager.flush()
+            
+            // Delete Incognito History DB
+            try {
+                historyManager.close()
+                deleteDatabase("history_incognito.db")
+            } catch (e: Exception) { e.printStackTrace() }
+        } else {
+             TabManager.saveState(this)
+        }
         videoPlayerManager.release()
         webView.destroy()
     }

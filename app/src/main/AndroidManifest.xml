@@ -38,6 +38,15 @@
             android:name=".ui.HistoryActivity"
             android:label="History"
             android:theme="@style/Theme.SlimBrowser" />
+
+        <activity
+            android:name=".ui.IncognitoActivity"
+            android:label="Incognito"
+            android:process=":incognito"
+            android:taskAffinity=".incognito"
+            android:theme="@style/Theme.SlimBrowser.Fullscreen"
+            android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false" />
             
     </application>
 

@@ -123,4 +123,10 @@ object TabManager {
             currentTabIndex = index.coerceIn(tabs.indices)
         }
     }
+
+    fun clearTabs() {
+        tabs.clear()
+        currentTabIndex = 0
+        addTab("https://www.google.com", "New Tab")
+    }
 }

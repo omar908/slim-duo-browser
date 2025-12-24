@@ -94,6 +94,21 @@
                  android:background="@drawable/badge_background"
                  android:visibility="gone" />
 
+            <!-- Incognito Label (Top Right) -->
+            <TextView
+                android:id="@+id/tvIncognitoLabel"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center_vertical|end"
+                android:text="incognito"
+                android:textColor="#80FFFFFF"
+                android:textSize="10sp"
+                android:textAllCaps="true"
+                android:letterSpacing="0.1"
+                android:fontFamily="sans-serif-black"
+                android:visibility="gone"
+                android:layout_marginEnd="4dp" />
+
             <!-- Loading Progress Bar -->
             <ProgressBar
                 android:id="@+id/progressBar"
@@ -284,6 +299,17 @@
                         android:textSize="14sp"
                         android:textStyle="bold" />
                 </LinearLayout>
+
+                <!-- Incognito Launch -->
+                <ImageButton
+                    android:id="@+id/btnIncognito"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:src="@drawable/ic_visibility_off"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@android:color/white"
+                    android:layout_marginEnd="16dp"
+                    android:contentDescription="Incognito" />
 
                 <ImageButton
                     android:id="@+id/btnPanelSettings"

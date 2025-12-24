@@ -33,7 +33,9 @@ class HistoryActivity : AppCompatActivity() {
         
         setContentView(R.layout.activity_history)
         
-        historyManager = HistoryManager(this)
+        val isIncognito = intent.getBooleanExtra("is_incognito", false)
+        val historyDbName = if (isIncognito) "history_incognito.db" else "history.db"
+        historyManager = HistoryManager(this, historyDbName)
         rvHistory = findViewById(R.id.rvHistory)
         rvHistory.layoutManager = LinearLayoutManager(this)
         
@@ -86,6 +88,8 @@ class HistoryActivity : AppCompatActivity() {
                     rvHistory.adapter = PageAdapter(results) { url ->
                         val intent = android.content.Intent(this@HistoryActivity, MainActivity::class.java)
                         intent.data = android.net.Uri.parse(url)
+                        val isIncog = getIntent().getBooleanExtra("is_incognito", false)
+                        intent.putExtra(MainActivity.EXTRA_IS_INCOGNITO, isIncog)
                         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         startActivity(intent)
                     }
@@ -142,6 +146,10 @@ class HistoryActivity : AppCompatActivity() {
                 rv.adapter = PageAdapter(details) { url ->
                     val intent = android.content.Intent(this@HistoryActivity, MainActivity::class.java)
                     intent.data = android.net.Uri.parse(url)
+                    // If we were in incognito history, keep incognito when opening link?
+                    // User probably expects this.
+                    val isIncognito = getIntent().getBooleanExtra("is_incognito", false)
+                    intent.putExtra(MainActivity.EXTRA_IS_INCOGNITO, isIncognito)
                     intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     startActivity(intent)
                     dialog.dismiss() // dialog, not finish()

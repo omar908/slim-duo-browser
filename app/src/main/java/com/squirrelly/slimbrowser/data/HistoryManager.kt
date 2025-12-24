@@ -11,7 +11,7 @@ import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import android.net.Uri
 
-class HistoryManager(context: Context) : SQLiteOpenHelper(context, DATABASE_NAME, null, DATABASE_VERSION) {
+class HistoryManager(context: Context, dbName: String = DATABASE_NAME) : SQLiteOpenHelper(context, dbName, null, DATABASE_VERSION) {
 
     companion object {
         private const val DATABASE_NAME = "history.db"

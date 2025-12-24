@@ -8,7 +8,21 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
-        // Initialize singletons if needed
+        
+        // Handle WebView data directory for multiple processes
+        val processName = getCurrentProcessName()
+        if (packageName + ":incognito" == processName) {
+            android.webkit.WebView.setDataDirectorySuffix("incognito")
+        }
+    }
+
+    private fun getCurrentProcessName(): String? {
+        return if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+            Application.getProcessName()
+        } else {
+            // Fallback for older versions if needed, but we target API 31
+            null
+        }
     }
 
     override fun onTrimMemory(level: Int) {
