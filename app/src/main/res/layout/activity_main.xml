@@ -31,6 +31,7 @@
         android:layout_height="match_parent"
         android:visibility="gone"
         app:use_controller="true" 
+        app:surface_type="texture_view"
         app:resize_mode="fit"
         app:shutter_background_color="@android:color/black"
         app:show_buffering="when_playing" 

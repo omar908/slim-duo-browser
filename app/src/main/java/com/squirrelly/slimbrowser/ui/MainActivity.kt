@@ -40,6 +40,7 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var leftIndicator: android.view.View
     private lateinit var rightIndicator: android.view.View
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
+    @Volatile private var currentMainHost: String? = null
 
     companion object {
         const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
@@ -93,6 +94,7 @@ open class MainActivity : AppCompatActivity() {
         // ... (rest of init)
 
         videoPlayerManager = VideoPlayerManager(this)
+        playerView.player = videoPlayerManager.initializePlayer()
         
         // Isolate History for Incognito
         val historyDbName = if (isIncognito) "history_incognito.db" else "history.db"
@@ -419,6 +421,10 @@ open class MainActivity : AppCompatActivity() {
             } else {
                 android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
             }
+
+            // 3. Compatibility (Cloudflare / DDoS Fix)
+            // Use a modern, standard User-Agent to avoid being flagged as a bot or legacy browser
+            userAgentString = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36"
         }
 
         val client = NetworkManager.provideOkHttpClient(this)
@@ -428,21 +434,36 @@ open class MainActivity : AppCompatActivity() {
                 if (request == null) return null
                 val url = request.url.toString()
                 
-                // 1. Ad Blocking (Master Toggle)
+                if (request.isForMainFrame) {
+                    currentMainHost = request.url.host
+                }
+
+                // 1. Video Pipeline Check (PRIORITY)
+                // We check for videos first because some legitimate video CDNs 
+                // might be in the blocklist due to serving ads on their main domain.
+                val isVideo = url.endsWith(".mp4") || url.endsWith(".m3u8") || url.contains(".m3u8?") || url.contains(".mp4?")
+                
+                if (isVideo && !isAdUrl(url)) {
+                    addVideoToQueue(url)
+                }
+
+                // 2. Ad Blocking (Master Toggle)
                 val adPrefs = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE)
                 val isAdBlockEnabled = adPrefs.getBoolean("enable_ad_block", true)
 
                 if (isAdBlockEnabled) {
                      val host = request.url.host
-                     if (host != null && NetworkManager.shouldBlock(host)) {
+                     
+                     // FIRST-PARTY WHITELIST: Never block resources from the same site the user is visiting.
+                     // We use a volatile variable updated on the UI thread to avoid crashing background threads.
+                     val mainHost = currentMainHost
+                     val isFirstParty = host != null && mainHost != null && (host == mainHost || host.endsWith(".$mainHost"))
+
+                     // For videos, we only block if isAdUrl confirmed it's an ad (handled above)
+                     // Here we block general hosts. We SKIP host blocking if it's already identified as a video OR is first-party.
+                     if (host != null && !isVideo && !isFirstParty && NetworkManager.shouldBlock(host)) {
                          return WebResourceResponse("text/plain", "utf-8", null)
                      }
-                }
-
-                // 2. Video Pipeline Check
-                if ((url.endsWith(".mp4") || url.endsWith(".m3u8")) && !isAdUrl(url)) {
-                    addVideoToQueue(url)
-                    return null
                 }
 
                 // 3. DNS Enforcement (Proxy via OkHttp with DoH)
@@ -452,6 +473,18 @@ open class MainActivity : AppCompatActivity() {
                 return super.shouldInterceptRequest(view, request)
             }
             
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                url?.let {
+                    currentMainHost = android.net.Uri.parse(it).host
+                }
+                updateDomainLabel(url)
+                detectedVideos.clear()
+                runOnUiThread {
+                    refreshVideoQueueUI()
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 swipeRefresh?.isRefreshing = false
@@ -479,14 +512,6 @@ open class MainActivity : AppCompatActivity() {
                 }
             }
             
-            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
-                super.onPageStarted(view, url, favicon)
-                updateDomainLabel(url)
-                detectedVideos.clear()
-                runOnUiThread {
-                    refreshVideoQueueUI()
-                }
-            }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
@@ -538,15 +563,19 @@ open class MainActivity : AppCompatActivity() {
                  val uri = android.net.Uri.parse(url)
                  val host = uri.host ?: return false
                  
-                 // 1. Check NetworkManager Blocklist
-                 if (NetworkManager.shouldBlock(host)) return true
-                 
-                 // 2. Keyword Heuristics (for paths/filenames)
                  val lowerUrl = url.lowercase()
+                 val isVideoFile = lowerUrl.contains(".mp4") || lowerUrl.contains(".m3u8")
+
+                 // 1. Check NetworkManager Blocklist (ONLY if not a video file)
+                 // We are more lenient with video files because video CDNs are often "grey"
+                 if (!isVideoFile && NetworkManager.shouldBlock(host)) return true
+                 
+                 // 2. Keyword Heuristics (Always applied)
                  return lowerUrl.contains("/ads/") || 
                         lowerUrl.contains("/ad/") || 
                         lowerUrl.contains("doubleclick") || 
-                        lowerUrl.contains("googlesyndication")
+                        lowerUrl.contains("googlesyndication") ||
+                        (lowerUrl.contains("adservice") && !isVideoFile)
             }
             
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -777,17 +806,45 @@ open class MainActivity : AppCompatActivity() {
         builder.show()
     }
 
-    private fun showPlayOptionsDialog(url: String) {
-        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
-        builder.setTitle("Play Video?")
-        builder.setMessage(url)
+    private fun getVideoHeaders(url: String): Map<String, String> {
+        val headers = mutableMapOf<String, String>()
         
-        builder.setPositiveButton("External Player") { _, _, ->
-            launchNativePlayer(url)
+        // 1. Get User-Agent
+        headers["User-Agent"] = webView.settings.userAgentString ?: "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36"
+        
+        // 2. Get Cookies
+        val cookieManager = android.webkit.CookieManager.getInstance()
+        val cookies = cookieManager.getCookie(url)
+        if (!cookies.isNullOrEmpty()) {
+            headers["Cookie"] = cookies
         }
         
-        builder.setNeutralButton("Browser Player") { _, _ ->
-            webView.loadUrl(url)
+        return headers
+    }
+
+    private fun showPlayOptionsDialog(url: String) {
+        val options = arrayOf("External Player", "Internal Player", "In-Browser Player")
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+        builder.setTitle("Play Video?")
+        
+        builder.setItems(options) { _, which ->
+            when (which) {
+                0 -> launchNativePlayer(url)
+                1 -> {
+                    isPlayingVideo = true
+                    playerView.visibility = View.VISIBLE
+                    findViewById<View>(R.id.swipeRefreshLayout).visibility = View.GONE
+                    findViewById<View>(R.id.activeStatusBar).visibility = View.GONE
+                    
+                    val headers = getVideoHeaders(url)
+                    val player = videoPlayerManager.initializePlayer(headers = headers)
+                    playerView.player = player // ENSURE VIEW HAS THE PLAYER
+                    videoPlayerManager.playUrl(url, headers = headers)
+                }
+                2 -> {
+                    webView.loadUrl(url)
+                }
+            }
         }
         
         builder.setNegativeButton("Cancel", null)
@@ -834,34 +891,48 @@ open class MainActivity : AppCompatActivity() {
 
     private fun launchNativePlayer(url: String) {
         // "External Player Integration"
-        // Instead of using the buggy internal ExoPlayer, we hand off to the system.
         try {
             val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
             val uri = android.net.Uri.parse(url)
             
             // "Universal Video MIME Type"
-            // We use "video/*" for ALL detected videos (mp4, m3u8, etc.) to ensure
-            // that standard players (Gallery, MX Player, VLC) appear in the chooser.
-            // Using "application/x-mpegURL" was too specific and excluded many players.
             intent.setDataAndType(uri, "video/*")
             
+            // PASS COOKIES AND USER-AGENT TO EXTERNAL PLAYER
+            // Many players (VLC, MX Player) respect these standard extras
+            val headers = getVideoHeaders(url)
+            val bundle = android.os.Bundle()
+            headers.forEach { (key, value) ->
+                bundle.putString(key, value)
+            }
+            intent.putExtra("android.media.intent.extra.HTTP_HEADERS", bundle)
+            
+            // Some players use specific extras for cookies
+            if (headers.containsKey("Cookie")) {
+                intent.putExtra("cookies", headers["Cookie"])
+            }
+            if (headers.containsKey("User-Agent")) {
+                intent.putExtra("user-agent", headers["User-Agent"])
+            }
+
             intent.flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
             
-            // Force the system chooser to ensure Video Players (VLC, MX, Gallery) are shown
-            // instead of just opening inside another browser (which also handles http).
             val chooser = android.content.Intent.createChooser(intent, "Play Video With...")
             chooser.flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
             startActivity(chooser)
         } catch (e: Exception) {
             android.widget.Toast.makeText(this, "No external video player found", android.widget.Toast.LENGTH_SHORT).show()
-            // Fallback?
             webView.loadUrl(url)
         }
     }
 
     private fun closeNativePlayer() {
-        // No-op for external player
         isPlayingVideo = false
+        playerView.visibility = View.GONE
+        playerView.player = null // Clear player from view
+        findViewById<View>(R.id.swipeRefreshLayout).visibility = View.VISIBLE
+        findViewById<View>(R.id.activeStatusBar).visibility = View.VISIBLE
+        videoPlayerManager.release()
     }
 
     private fun setupBackHandling() {

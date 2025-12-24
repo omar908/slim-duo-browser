@@ -22,11 +22,13 @@ import java.io.File
 class VideoPlayerManager(private val context: Context) {
 
     private var player: ExoPlayer? = null
+    private var lastHeaders: Map<String, String>? = null
     
     // Cache for video content to reduce network usage
     private val downloadCacheDir: File by lazy { File(context.cacheDir, "video_cache") }
 
-    fun initializePlayer(listener: Player.Listener? = null): ExoPlayer {
+    fun initializePlayer(listener: Player.Listener? = null, headers: Map<String, String>? = null): ExoPlayer {
+        lastHeaders = headers
         if (player != null) return player!!
 
         // 1. Hardware Acceleration Strategy
@@ -51,9 +53,12 @@ class VideoPlayerManager(private val context: Context) {
 
         // 3. Network Stack Integration
         // Use our optimized OkHttpClient for video segments
+        val okHttpDataSourceFactory = OkHttpDataSource.Factory(NetworkManager.provideOkHttpClient(context))
+        headers?.let { okHttpDataSourceFactory.setDefaultRequestProperties(it) }
+
         val dataSourceFactory = DefaultDataSource.Factory(
             context,
-            OkHttpDataSource.Factory(NetworkManager.provideOkHttpClient(context))
+            okHttpDataSourceFactory
         )
 
         player = ExoPlayer.Builder(context)
@@ -69,9 +74,19 @@ class VideoPlayerManager(private val context: Context) {
         return player!!
     }
 
-    fun playUrl(url: String) {
+    fun playUrl(url: String, headers: Map<String, String>? = null) {
         player?.apply {
-            setMediaItem(MediaItem.fromUri(url))
+            val mediaItem = if (headers != null) {
+                MediaItem.Builder()
+                    .setUri(url)
+                    .setCustomCacheKey(url)
+                    .build()
+                // Note: headers are handled by the dataSourceFactory above
+            } else {
+                MediaItem.fromUri(url)
+            }
+            
+            setMediaItem(mediaItem)
             prepare()
             playWhenReady = true // "One-tap play"
         }
