@@ -347,10 +347,10 @@
     <!-- Gesture Indicators -->
     <FrameLayout
         android:id="@+id/leftGestureIndicator"
-        android:layout_width="80dp"
-        android:layout_height="80dp"
+        android:layout_width="64dp"
+        android:layout_height="64dp"
         android:layout_gravity="center_vertical|start"
-        android:layout_marginStart="-40dp"
+        android:layout_marginStart="-32dp"
         android:background="@drawable/circle_background"
         android:backgroundTint="#AA000000"
         android:alpha="0"
@@ -358,18 +358,17 @@
         <ImageView
             android:layout_width="32dp"
             android:layout_height="32dp"
-            android:layout_gravity="center_vertical|end"
-            android:layout_marginEnd="4dp"
+            android:layout_gravity="center"
             android:src="@drawable/ic_arrow_back"
             app:tint="@android:color/white" />
     </FrameLayout>
 
     <FrameLayout
         android:id="@+id/rightGestureIndicator"
-        android:layout_width="80dp"
-        android:layout_height="80dp"
+        android:layout_width="64dp"
+        android:layout_height="64dp"
         android:layout_gravity="center_vertical|end"
-        android:layout_marginEnd="-40dp"
+        android:layout_marginEnd="-32dp"
         android:background="@drawable/circle_background"
         android:backgroundTint="#AA000000"
         android:alpha="0"
@@ -377,8 +376,7 @@
         <ImageView
             android:layout_width="32dp"
             android:layout_height="32dp"
-            android:layout_gravity="center_vertical|start"
-            android:layout_marginStart="4dp"
+            android:layout_gravity="center"
             android:src="@drawable/ic_arrow_forward"
             app:tint="@android:color/white" />
     </FrameLayout>

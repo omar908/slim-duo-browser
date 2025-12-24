@@ -988,7 +988,8 @@ open class MainActivity : AppCompatActivity() {
                             // Left edge -> Back
                             val progress = Math.min(deltaX / activationDistance, 1.2f)
                             leftIndicator.alpha = progress
-                            leftIndicator.translationX = (deltaX * 0.4f).coerceAtMost(40f * resources.displayMetrics.density)
+                            // Center matches edge at translationX = 32dp (since marginStart is -32dp)
+                            leftIndicator.translationX = (deltaX * 0.5f).coerceAtMost(32f * resources.displayMetrics.density)
                             
                             if (deltaX > 20f) {
                                 swipeRefreshLayout.isEnabled = false // Disable refresh
@@ -998,7 +999,7 @@ open class MainActivity : AppCompatActivity() {
                             // Right edge -> Forward
                             val progress = Math.min(Math.abs(deltaX) / activationDistance, 1.2f)
                             rightIndicator.alpha = progress
-                            rightIndicator.translationX = (deltaX * 0.4f).coerceAtLeast(-40f * resources.displayMetrics.density)
+                            rightIndicator.translationX = (deltaX * 0.5f).coerceAtLeast(-32f * resources.displayMetrics.density)
                             
                             if (Math.abs(deltaX) > 20f) {
                                 swipeRefreshLayout.isEnabled = false // Disable refresh
