@@ -430,6 +430,9 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun setupWebView(swipeRefresh: SwipeRefreshLayout? = null) {
+        // Use a modern, specific User-Agent (Pixel 8) to look like a real device
+        val pixel8UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230805.019; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 Mobile Safari/537.36"
+
         webView.settings.apply {
             javaScriptEnabled = true
             domStorageEnabled = true
@@ -452,10 +455,9 @@ open class MainActivity : AppCompatActivity() {
             } else {
                 android.webkit.WebSettings.LOAD_CACHE_ELSE_NETWORK
             }
-
+ 
             // 3. Compatibility (Cloudflare / DDoS Fix)
-            // Use a modern, standard User-Agent to avoid being flagged as a bot or legacy browser
-            userAgentString = "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36"
+            userAgentString = pixel8UA
         }
 
         val client = NetworkManager.provideOkHttpClient(this)
@@ -498,7 +500,7 @@ open class MainActivity : AppCompatActivity() {
                 }
 
                 // 3. DNS Enforcement (Proxy via OkHttp with DoH)
-                val proxiedResponse = NetworkManager.proxyRequest(this@MainActivity, request)
+                val proxiedResponse = NetworkManager.proxyRequest(this@MainActivity, request, pixel8UA)
                 if (proxiedResponse != null) return proxiedResponse
 
                 return super.shouldInterceptRequest(view, request)

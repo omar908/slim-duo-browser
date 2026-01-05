@@ -412,7 +412,7 @@ object NetworkManager {
      * Proxies a WebView request through our DNS-configured OkHttpClient.
      * Only GET requests are proxied currently for speed and stability.
      */
-    fun proxyRequest(context: android.content.Context, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse? {
+    fun proxyRequest(context: android.content.Context, request: android.webkit.WebResourceRequest, userAgent: String? = null): android.webkit.WebResourceResponse? {
         val selected = getSelectedDns(context)
         // If "System Default" is selected, return null to let WebView handle it natively
         if (selected.name == "System Default") return null
@@ -434,7 +434,25 @@ object NetworkManager {
                         addHeader(key, value)
                     }
                     
-                    // SYNC COOKIES: WebView might not put them in requestHeaders
+                    // 1. Explicitly set User-Agent (CRITICAL for captcha)
+                    if (userAgent != null) {
+                        header("User-Agent", userAgent)
+                    } else if (request.requestHeaders["User-Agent"] == null) {
+                        // Fallback to a standard one if totally missing
+                        header("User-Agent", "Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Mobile Safari/537.36")
+                    }
+
+                    // 2. Ensure standard mobile headers for fingerprinting
+                    val h = request.requestHeaders
+                    if (h["Accept"] == null && h["accept"] == null) header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,image/avif,image/webp,image/apng,*/*;q=0.8,application/signed-exchange;v=b3;q=0.7")
+                    if (h["Accept-Language"] == null && h["accept-language"] == null) header("Accept-Language", "en-US,en;q=0.9")
+                    if (h["Sec-Fetch-Dest"] == null && h["sec-fetch-dest"] == null) header("Sec-Fetch-Dest", "document")
+                    if (h["Sec-Fetch-Mode"] == null && h["sec-fetch-mode"] == null) header("Sec-Fetch-Mode", "navigate")
+                    if (h["Sec-Fetch-Site"] == null && h["sec-fetch-site"] == null) header("Sec-Fetch-Site", "none")
+                    if (h["Sec-Fetch-User"] == null && h["sec-fetch-user"] == null) header("Sec-Fetch-User", "?1")
+                    if (h["Upgrade-Insecure-Requests"] == null && h["upgrade-insecure-requests"] == null) header("Upgrade-Insecure-Requests", "1")
+                    
+                    // 3. SYNC COOKIES: WebView might not put them in requestHeaders
                     val cookieManager = android.webkit.CookieManager.getInstance()
                     val cookies = cookieManager.getCookie(url)
                     if (!cookies.isNullOrEmpty()) {
