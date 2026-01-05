@@ -188,33 +188,71 @@ open class SettingsActivity : AppCompatActivity() {
     }
     
     private fun showManageSourcesDialog() {
-        val sources = NetworkManager.getCustomSources(this).toMutableList()
-        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
-        builder.setTitle("Custom Blocklist Sources")
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_dns_selection, null)
+        dialog.setContentView(view)
+
+        val tvTitle = view.findViewById<TextView>(R.id.tvHeaderTitle)
+        tvTitle.text = "AdBlock Repositories"
         
-        val adapter = android.widget.ArrayAdapter(this, android.R.layout.simple_list_item_1, sources)
-        
-        builder.setAdapter(adapter) { _, which ->
-            // On Click -> Confirm Delete
-            val urlToRemove = sources[which]
-            androidx.appcompat.app.AlertDialog.Builder(this)
-                .setTitle("Remove Source?")
-                .setMessage(urlToRemove)
-                .setPositiveButton("Remove") { _, _ ->
-                    NetworkManager.removeCustomSource(this, urlToRemove)
-                    android.widget.Toast.makeText(this, "Removed. Force Update to apply.", android.widget.Toast.LENGTH_SHORT).show()
-                    showManageSourcesDialog() // Re-open to refresh
-                }
-                .setNegativeButton("Cancel", null)
-                .show()
-        }
-        
-        builder.setPositiveButton("Add Source") { _, _ ->
+        val btnAdd = view.findViewById<Button>(R.id.btnCustomDns)
+        btnAdd.text = "+ Add Custom Filter URL"
+        btnAdd.setOnClickListener {
+            dialog.dismiss()
             showAddSourceDialog()
         }
-        
-        builder.setNegativeButton("Close", null)
-        builder.show()
+
+        val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDnsProviders)
+        val sources = NetworkManager.getAllSources(this)
+
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<AdBlockViewHolder>() {
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): AdBlockViewHolder {
+                val itemView = layoutInflater.inflate(R.layout.item_adblock_source, parent, false)
+                return AdBlockViewHolder(itemView)
+            }
+
+            override fun onBindViewHolder(holder: AdBlockViewHolder, position: Int) {
+                val source = sources[position]
+                holder.tvName.text = source.name
+                holder.tvUrl.text = source.url
+                
+                holder.switchEnabled.isChecked = NetworkManager.isSourceEnabled(this@SettingsActivity, source.url)
+                holder.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
+                    NetworkManager.setSourceEnabled(this@SettingsActivity, source.url, isChecked)
+                    android.widget.Toast.makeText(this@SettingsActivity, "Updated. Force Update to apply.", android.widget.Toast.LENGTH_SHORT).show()
+                }
+
+                if (!source.isDefault) {
+                    holder.btnDelete.visibility = View.VISIBLE
+                    holder.btnDelete.setOnClickListener {
+                        androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
+                            .setTitle("Remove Source?")
+                            .setMessage(source.url)
+                            .setPositiveButton("Remove") { _, _ ->
+                                NetworkManager.removeCustomSource(this@SettingsActivity, source.url)
+                                dialog.dismiss()
+                                showManageSourcesDialog() // Refresh
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .show()
+                    }
+                } else {
+                    holder.btnDelete.visibility = View.GONE
+                }
+            }
+
+            override fun getItemCount() = sources.size
+        }
+
+        dialog.show()
+    }
+
+    private class AdBlockViewHolder(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
+        val tvName: TextView = view.findViewById(R.id.tvSourceName)
+        val tvUrl: TextView = view.findViewById(R.id.tvSourceUrl)
+        val switchEnabled: com.google.android.material.switchmaterial.SwitchMaterial = view.findViewById(R.id.switchSourceEnabled)
+        val btnDelete: android.widget.ImageButton = view.findViewById(R.id.btnDeleteSource)
     }
 
     private fun showAddSourceDialog() {

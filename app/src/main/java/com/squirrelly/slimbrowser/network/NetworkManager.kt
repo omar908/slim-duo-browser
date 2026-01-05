@@ -112,39 +112,99 @@ object NetworkManager {
     private var updateJob: kotlinx.coroutines.Job? = null
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
     
-    // Reputable sources for hosts files
+    data class AdBlockSource(
+        val name: String,
+        val url: String,
+        val isDefault: Boolean = false
+    )
+
+    // Reputable sources for hosts and ABP files
     private val DEFAULT_SOURCES = listOf(
-        "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts",
-        "https://adaway.org/hosts.txt",
-        "https://raw.githubusercontent.com/Tiuxo/hosts/master/ads", // Added: Tiuxo
-        "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext" // Added: Yoyo
+        AdBlockSource("EasyList", "https://easylist.to/easylist/easylist.txt", true),
+        AdBlockSource("uBlock filters", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt", true),
+        AdBlockSource("AdGuard Base filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/BaseFilter/sections/adservers.txt", true),
+        AdBlockSource("EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", true),
+        AdBlockSource("Peter Lowe's List", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext", true),
+        AdBlockSource("AAakList (Anti-Adblock Killer)", "https://raw.githubusercontent.com/reek/anti-adblock-killer/master/anti-adblock-killer-filters.txt", true),
+        AdBlockSource("Adblock Warning Removal", "https://easylist-downloads.adblockplus.org/antiadblockfilters.txt", true),
+        AdBlockSource("uBlock filters - Unbreak", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt", true),
+        AdBlockSource("AdGuard Mobile Ads filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/MobileFilter/sections/adservers.txt", true),
+        AdBlockSource("uBlock filters - Resource abuse", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt", true),
+        AdBlockSource("AdGuard Annoyances", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/AnnoyancesFilter/sections/adservers.txt", true),
+        AdBlockSource("Fanboy's Annoyance List", "https://easylist.to/easylist/fanboy-annoyance.txt", true),
+        AdBlockSource("Easylist Cookie List", "https://easylist.to/easylist/fanboy-cookiemonster.txt", true),
+        AdBlockSource("1Hosts (Lite)", "https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/hosts.txt", true),
+        AdBlockSource("Fanboy's Indian filter", "https://easylist.to/easylist/fanboy-indian.txt", true),
+        AdBlockSource("AdGuard Turkish filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/TurkishFilter/sections/adservers.txt", true),
+        AdBlockSource("ABPindo Indonesian filter", "https://raw.githubusercontent.com/ABPindo/indonesian-adblock-rules/master/abpindo.txt", true),
+        AdBlockSource("AdGuard Russian filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/RussianFilter/sections/adservers.txt", true),
+        AdBlockSource("AdGuard Spanish/Portuguese filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/SpanishPortugueseFilter/sections/adservers.txt", true),
+        AdBlockSource("EasyList German filter", "https://easylist.to/easylistgermany/easylistgermany.txt", true),
+        AdBlockSource("OISD Abp Full", "https://abp.oisd.nl/", true),
+        AdBlockSource("FFAdblock (Anti-Adblock)", "https://raw.githubusercontent.com/fastforwardteam/FastForward/main/rules/rules.txt", true),
+        AdBlockSource("Sorrow-San", "https://raw.githubusercontent.com/Sorrow-San/Hosts/master/Hosts.txt", true),
+        AdBlockSource("StevenBlack Repo", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", true),
+        AdBlockSource("AdAway Repo", "https://adaway.org/hosts.txt", true)
     )
     
     // Custom Sources Pref Key
     private const val KEY_CUSTOM_SOURCES = "custom_blocklist_sources"
+    private const val KEY_ENABLED_SOURCES = "enabled_blocklist_sources"
 
-    fun getCustomSources(context: android.content.Context): Set<String> {
-        return context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            .getStringSet(KEY_CUSTOM_SOURCES, emptySet()) ?: emptySet()
+    fun getCustomSources(context: android.content.Context): List<AdBlockSource> {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val urls = prefs.getStringSet(KEY_CUSTOM_SOURCES, emptySet()) ?: emptySet()
+        return urls.map { AdBlockSource(it.substringAfterLast("/"), it, false) }
     }
 
     fun addCustomSource(context: android.content.Context, url: String) {
         val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
         val current = prefs.getStringSet(KEY_CUSTOM_SOURCES, HashSet())?.toMutableSet() ?: HashSet()
-        current.add(url)
-        prefs.edit().putStringSet(KEY_CUSTOM_SOURCES, current).apply()
+        if (current.add(url)) {
+            prefs.edit().putStringSet(KEY_CUSTOM_SOURCES, current).apply()
+            // Enable it by default
+            setSourceEnabled(context, url, true)
+        }
     }
 
     fun removeCustomSource(context: android.content.Context, url: String) {
         val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
         val current = prefs.getStringSet(KEY_CUSTOM_SOURCES, HashSet())?.toMutableSet() ?: HashSet()
-        current.remove(url)
-        prefs.edit().putStringSet(KEY_CUSTOM_SOURCES, current).apply()
+        if (current.remove(url)) {
+            prefs.edit().putStringSet(KEY_CUSTOM_SOURCES, current).apply()
+            // Also remove from enabled state storage to keep it clean
+            val enabled = prefs.getStringSet(KEY_ENABLED_SOURCES, HashSet())?.toMutableSet() ?: HashSet()
+            enabled.remove(url)
+            prefs.edit().putStringSet(KEY_ENABLED_SOURCES, enabled).apply()
+        }
     }
     
-    fun getAllSources(context: android.content.Context): List<String> {
+    fun setSourceEnabled(context: android.content.Context, url: String, enabled: Boolean) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val current = prefs.getStringSet(KEY_ENABLED_SOURCES, null)?.toMutableSet() 
+            ?: DEFAULT_SOURCES.map { it.url }.toMutableSet() // Default to all DEFAULTS enabled if never set
+            
+        if (enabled) current.add(url) else current.remove(url)
+        prefs.edit().putStringSet(KEY_ENABLED_SOURCES, current).apply()
+    }
+
+    fun isSourceEnabled(context: android.content.Context, url: String): Boolean {
+        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val enabledSet = prefs.getStringSet(KEY_ENABLED_SOURCES, null)
+        if (enabledSet == null) {
+            // If never configured, only default sources are enabled
+            return DEFAULT_SOURCES.any { it.url == url }
+        }
+        return enabledSet.contains(url)
+    }
+
+    fun getAllSources(context: android.content.Context): List<AdBlockSource> {
         val custom = getCustomSources(context)
         return DEFAULT_SOURCES + custom
+    }
+
+    fun getActiveSources(context: android.content.Context): List<AdBlockSource> {
+        return getAllSources(context).filter { isSourceEnabled(context, it.url) }
     }
 
     private const val PREFS_NAME = "slimbrowser_prefs"
@@ -215,19 +275,11 @@ object NetworkManager {
 
                 // 2. Download from Sources
                 val client = OkHttpClient()
-                val allSources = getAllSources(context)
+                val activeSources = getActiveSources(context)
                 
-                allSources.forEachIndexed { index, sourceUrl ->
-                    // Make name readable
-                    val readableName = when {
-                        sourceUrl.contains("StevenBlack") -> "StevenBlack Repo"
-                        sourceUrl.contains("adaway") -> "AdAway Repo"
-                        sourceUrl.contains("Tiuxo") -> "Tiuxo Ads"
-                        sourceUrl.contains("yoyo.org") -> "Yoyo Ads"
-                        else -> "Custom Source ${index + 1}"
-                    }
-                    
-                    listener.onProgress("Fetching source ${index + 1}/${allSources.size}:\n$readableName")
+                activeSources.forEachIndexed { index, source ->
+                    val sourceUrl = source.url
+                    listener.onProgress("Fetching source ${index + 1}/${activeSources.size}:\n${source.name}")
                     
                     try {
                         val request = okhttp3.Request.Builder().url(sourceUrl).build()
@@ -338,6 +390,14 @@ object NetworkManager {
                 val parts = trimmed.split("\\s+".toRegex())
                 if (parts.size >= 2 && (parts[0] == "0.0.0.0" || parts[0] == "127.0.0.1")) {
                     destination.add(parts[1])
+                }
+            } else if (trimmed.startsWith("||") && trimmed.endsWith("^")) {
+                // Support simple ABP domain rules: ||example.com^
+                val domain = trimmed.substring(2, trimmed.length - 1)
+                    .split("/")[0] // Avoid taking paths
+                    .split(":")[0] // Avoid taking ports
+                if (domain.isNotEmpty()) {
+                    destination.add(domain)
                 }
             }
         }
