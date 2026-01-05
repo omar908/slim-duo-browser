@@ -44,8 +44,25 @@
             android:label="Incognito"
             android:process=":incognito"
             android:taskAffinity=".incognito"
+            android:launchMode="singleInstance"
             android:theme="@style/Theme.SlimBrowser.Fullscreen"
             android:configChanges="orientation|screenSize|screenLayout|keyboardHidden"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.IncognitoHistoryActivity"
+            android:label="Incognito History"
+            android:process=":incognito"
+            android:taskAffinity=".incognito"
+            android:theme="@style/Theme.SlimBrowser.Fullscreen"
+            android:exported="false" />
+
+        <activity
+            android:name=".ui.IncognitoSettingsActivity"
+            android:label="Incognito Settings"
+            android:process=":incognito"
+            android:taskAffinity=".incognito"
+            android:theme="@style/Theme.SlimBrowser.Fullscreen"
             android:exported="false" />
             
     </application>

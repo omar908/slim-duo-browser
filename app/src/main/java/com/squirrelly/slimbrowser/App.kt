@@ -12,6 +12,14 @@ class App : Application() {
         // Handle WebView data directory for multiple processes
         val processName = getCurrentProcessName()
         if (packageName + ":incognito" == processName) {
+            // "Zero-State Startup" -> Physically wipe the directory before WebView starts
+            try {
+                val webviewDir = java.io.File(dataDir, "app_webview/incognito")
+                if (webviewDir.exists()) {
+                    webviewDir.deleteRecursively()
+                }
+            } catch (e: Exception) { e.printStackTrace() }
+            
             android.webkit.WebView.setDataDirectorySuffix("incognito")
         }
     }

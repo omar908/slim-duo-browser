@@ -16,7 +16,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import android.app.AlertDialog
 
-class HistoryActivity : AppCompatActivity() {
+open class HistoryActivity : AppCompatActivity() {
 
     private lateinit var rvHistory: RecyclerView
     private lateinit var historyManager: HistoryManager
@@ -31,9 +31,13 @@ class HistoryActivity : AppCompatActivity() {
         val themeMode = prefs.getInt("theme_mode", androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(themeMode)
         
+        val isIncognito = intent.getBooleanExtra("is_incognito", false)
+        if (isIncognito) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        
         setContentView(R.layout.activity_history)
         
-        val isIncognito = intent.getBooleanExtra("is_incognito", false)
         val historyDbName = if (isIncognito) "history_incognito.db" else "history.db"
         historyManager = HistoryManager(this, historyDbName)
         rvHistory = findViewById(R.id.rvHistory)
@@ -41,6 +45,10 @@ class HistoryActivity : AppCompatActivity() {
         
         findViewById<View>(R.id.btnCloseHistory).setOnClickListener { finish() }
         
+        if (isIncognito) {
+            findViewById<View>(android.R.id.content).rootView.setBackgroundColor(android.graphics.Color.parseColor("#1A0B2E"))
+        }
+
         loadHistory()
         
         // Search Logic
@@ -86,9 +94,10 @@ class HistoryActivity : AppCompatActivity() {
                     rvHistory.visibility = View.VISIBLE
                     // Reuse PageAdapter for results (it handles grouping/headers automatically!)
                     rvHistory.adapter = PageAdapter(results) { url ->
-                        val intent = android.content.Intent(this@HistoryActivity, MainActivity::class.java)
-                        intent.data = android.net.Uri.parse(url)
                         val isIncog = getIntent().getBooleanExtra("is_incognito", false)
+                        val activityClass = if (isIncog) IncognitoActivity::class.java else MainActivity::class.java
+                        val intent = android.content.Intent(this@HistoryActivity, activityClass)
+                        intent.data = android.net.Uri.parse(url)
                         intent.putExtra(MainActivity.EXTRA_IS_INCOGNITO, isIncog)
                         intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                         startActivity(intent)
@@ -144,15 +153,14 @@ class HistoryActivity : AppCompatActivity() {
                 val rv = RecyclerView(this@HistoryActivity)
                 rv.layoutManager = LinearLayoutManager(this@HistoryActivity)
                 rv.adapter = PageAdapter(details) { url ->
-                    val intent = android.content.Intent(this@HistoryActivity, MainActivity::class.java)
+                    val isIncog = getIntent().getBooleanExtra("is_incognito", false)
+                    val activityClass = if (isIncog) IncognitoActivity::class.java else MainActivity::class.java
+                    val intent = android.content.Intent(this@HistoryActivity, activityClass)
                     intent.data = android.net.Uri.parse(url)
-                    // If we were in incognito history, keep incognito when opening link?
-                    // User probably expects this.
-                    val isIncognito = getIntent().getBooleanExtra("is_incognito", false)
-                    intent.putExtra(MainActivity.EXTRA_IS_INCOGNITO, isIncognito)
+                    intent.putExtra(MainActivity.EXTRA_IS_INCOGNITO, isIncog)
                     intent.addFlags(android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP or android.content.Intent.FLAG_ACTIVITY_SINGLE_TOP)
                     startActivity(intent)
-                    dialog.dismiss() // dialog, not finish()
+                    dialog.dismiss()
                 }
                 container.addView(rv)
                 
@@ -337,6 +345,15 @@ class HistoryActivity : AppCompatActivity() {
         }
 
         override fun getItemCount() = displayList.size
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (intent.getBooleanExtra("is_incognito", false)) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
     }
 
     fun getColorFromAttr(attr: Int): Int {

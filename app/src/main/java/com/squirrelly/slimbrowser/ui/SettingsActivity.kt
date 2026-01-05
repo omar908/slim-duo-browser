@@ -15,7 +15,7 @@ import android.net.Uri
 import android.widget.Toast
 import android.content.Intent
 
-class SettingsActivity : AppCompatActivity() {
+open class SettingsActivity : AppCompatActivity() {
 
     private lateinit var tvStatus: TextView
     private lateinit var tvProgress: TextView
@@ -28,6 +28,12 @@ class SettingsActivity : AppCompatActivity() {
         // Apply Dynamic Colors (Material You)
         com.google.android.material.color.DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(savedInstanceState)
+
+        val isIncognito = intent.getBooleanExtra("is_incognito", false)
+        if (isIncognito) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+
         setContentView(R.layout.activity_settings)
 
         tvStatus = findViewById(R.id.tvStatus)
@@ -39,6 +45,10 @@ class SettingsActivity : AppCompatActivity() {
         
         findViewById<View>(R.id.btnCloseSettings).setOnClickListener {
             finish()
+        }
+
+        if (isIncognito) {
+            findViewById<View>(android.R.id.content).rootView.setBackgroundColor(android.graphics.Color.parseColor("#1A0B2E"))
         }
 
         btnUpdate.setOnClickListener {
@@ -135,13 +145,15 @@ class SettingsActivity : AppCompatActivity() {
         }
         
         findViewById<Button>(R.id.btnClearHistory).setOnClickListener {
-             // 1. Clear SQLite Database
-             com.squirrelly.slimbrowser.data.HistoryManager(this).clearHistory()
+             // 1. Clear Correct SQLite Database
+             val isIncog = intent.getBooleanExtra("is_incognito", false)
+             val historyDbName = if (isIncog) "history_incognito.db" else "history.db"
+             com.squirrelly.slimbrowser.data.HistoryManager(this, historyDbName).clearHistory()
              
-             // 2. Clear WebView backstack (Internal history)
-             // We set a flag to clear it on next resume in MainActivity.
+             // 2. Clear WebView backstack flag
              prefs.edit().putBoolean("clear_history_flag", true).apply()
-             android.widget.Toast.makeText(this, "History Cleared", android.widget.Toast.LENGTH_SHORT).show()
+             val msg = if (isIncog) "Incognito History Cleared" else "History Cleared"
+             android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
         }
 
         // Clear Blocklist
@@ -424,6 +436,15 @@ class SettingsActivity : AppCompatActivity() {
         } else {
             btnUpdate.text = "Force Update Blocklist"
             btnUpdate.isEnabled = true
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (intent.getBooleanExtra("is_incognito", false)) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
     }
 }

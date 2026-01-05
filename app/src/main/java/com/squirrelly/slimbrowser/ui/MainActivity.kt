@@ -55,18 +55,28 @@ open class MainActivity : AppCompatActivity() {
 
         isIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
         
-        // Apply Theme
+        if (isIncognito) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            TabManager.setStorageSuffix("incognito")
+            if (savedInstanceState == null) {
+                TabManager.clearTabs()
+            }
+        } else {
+            TabManager.setStorageSuffix("")
+            if (savedInstanceState == null) {
+                TabManager.restoreState(this)
+            }
+        }
+
+        // Apply Theme BEFORE setContentView
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         val themeMode = prefs.getInt("theme_mode", androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(themeMode)
 
         setContentView(R.layout.activity_main)
-        
-        // Restore Session
-        if (!isIncognito) {
-            TabManager.restoreState(this)
-        } else {
-            TabManager.clearTabs()
+
+        if (isIncognito) {
+            applyIncognitoUI() 
         }
 
         if (isIncognito) {
@@ -306,7 +316,10 @@ open class MainActivity : AppCompatActivity() {
 
         // Settings
         settingsBtn.setOnClickListener {
-            startActivity(android.content.Intent(this, SettingsActivity::class.java))
+            val activityClass: Class<out SettingsActivity> = if (isIncognito) IncognitoSettingsActivity::class.java else SettingsActivity::class.java
+            val intent = android.content.Intent(this, activityClass)
+            intent.putExtra("is_incognito", isIncognito)
+            startActivity(intent)
             closePanel()
         }
         
@@ -319,8 +332,10 @@ open class MainActivity : AppCompatActivity() {
     // History
     val historyBtn = findViewById<View>(R.id.btnPanelHistory)
         historyBtn.setOnClickListener {
-            val intent = android.content.Intent(this, HistoryActivity::class.java)
-            intent.putExtra("is_incognito", isIncognito)
+            val activityClass: Class<out HistoryActivity> = if (isIncognito) IncognitoHistoryActivity::class.java else HistoryActivity::class.java
+            val intent = android.content.Intent(this, activityClass)
+            intent.putExtra("is_incognito", isIncognito) // HistoryActivity specifically looks for this
+            intent.putExtra(EXTRA_IS_INCOGNITO, isIncognito) // For general consistency
             startActivity(intent)
             closePanel()
         }
@@ -346,7 +361,14 @@ open class MainActivity : AppCompatActivity() {
             } else {
                 val intent = android.content.Intent(this, IncognitoActivity::class.java)
                 intent.putExtra(EXTRA_IS_INCOGNITO, true)
-                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                // Use singleTask or similar? No, let's just add a debounce flag to the app object or similar
+                // For now, FLAG_ACTIVITY_CLEAR_TOP or FLAG_ACTIVITY_SINGLE_TOP might help if it was already launched
+                intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+                
+                // Debounce: Disable button for 1 second
+                incognitoBtn?.isEnabled = false
+                incognitoBtn?.postDelayed({ incognitoBtn?.isEnabled = true }, 1000)
+                
                 startActivity(intent)
                 closePanel()
             }
@@ -357,17 +379,26 @@ open class MainActivity : AppCompatActivity() {
         com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
             .setTitle("Exit Incognito?")
             .setMessage("All browsing activity, history, and tabs from this session will be permanently deleted.")
-            .setPositiveButton("Exit") { _, _ -> finish() }
+            .setPositiveButton("Exit") { _, _ -> 
+                performIncognitoCleanup()
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.LOLLIPOP) {
+                    finishAndRemoveTask()
+                } else {
+                    finish()
+                }
+            }
             .setNegativeButton("Cancel", null)
             .show()
     }
 
     private fun applyIncognitoUI() {
         val activeStatusBar = findViewById<View>(R.id.activeStatusBar)
-        activeStatusBar.setBackgroundColor(android.graphics.Color.parseColor("#FF1A0033")) // Deep Purple
+        activeStatusBar?.setBackgroundColor(android.graphics.Color.parseColor("#FF1A0033")) // Deep Purple
         
         val incognitoLabel = findViewById<android.widget.TextView>(R.id.tvIncognitoLabel)
         incognitoLabel?.visibility = View.VISIBLE
+
+        // FLAG_SECURE is now handled in onStart for better persistence
         incognitoLabel?.text = "incognito"
         
         // Maybe change the theme of the progress bar etc.
@@ -699,7 +730,7 @@ open class MainActivity : AppCompatActivity() {
             val tabs = TabManager.getTabs()
             tvHeader.text = "Pseudo Tabs (${tabs.size})"
 
-            tabs.forEachIndexed { index, tab ->
+            tabs.forEachIndexed { index, tab: com.squirrelly.slimbrowser.data.Tab ->
                 val row = layoutInflater.inflate(R.layout.item_tab_row, container, false)
                 
                 val tvTitle = row.findViewById<android.widget.TextView>(R.id.tvTitle)
@@ -979,6 +1010,47 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun performIncognitoCleanup() {
+        if (!isIncognito) return
+        
+        try {
+            // Aggressive Cleanup
+            webView.clearCache(true)
+            webView.clearFormData()
+            webView.clearHistory()
+            webView.clearSslPreferences()
+            
+            val cookieManager = android.webkit.CookieManager.getInstance()
+            cookieManager.removeAllCookies(null)
+            cookieManager.flush()
+            
+            // Delete Incognito History DB
+            historyManager.close()
+            deleteDatabase("history_incognito.db")
+            
+            // Wipe WebStorage (Local Storage, Service Workers, IndexedDB)
+            android.webkit.WebStorage.getInstance().deleteAllData()
+
+            // Wipe isolated incognito tabs
+            val prefs = getSharedPreferences("slimbrowser_tabsincognito", MODE_PRIVATE)
+            prefs.edit().clear().apply()
+            
+            // Clear in-memory tabs
+            TabManager.clearTabs()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (isIncognito) {
+            window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        } else {
+            window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     override fun onStop() {
         super.onStop()
         // "Aggressive Tab/Memory Control -> Auto-suspend"
@@ -993,31 +1065,32 @@ open class MainActivity : AppCompatActivity() {
     
     override fun onNewIntent(intent: android.content.Intent?) {
         super.onNewIntent(intent)
-        setIntent(intent) // Update the stored intent
+        if (intent == null) return
+        setIntent(intent)
         
-        val newIsIncognito = intent?.getBooleanExtra(EXTRA_IS_INCOGNITO, false) ?: false
-        if (newIsIncognito != isIncognito) {
-            isIncognito = newIsIncognito
-            if (isIncognito) {
-                applyIncognitoUI()
-                TabManager.clearTabs()
-            } else {
-                // Revert UI? Transitioning from incognito to regular in same activity is rare
-                // but let's handle it by reloading state
-                recreate() 
-            }
+        val newIsIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
+        
+        // Process Isolation Enforcement:
+        // If we are in the wrong activity type for the incognito request, relaunch the correct one.
+        if (newIsIncognito && !isIncognito && this !is IncognitoActivity) {
+            val incogIntent = android.content.Intent(intent)
+            incogIntent.setClass(this, IncognitoActivity::class.java)
+            incogIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
+            startActivity(incogIntent)
+            return
+        } else if (!newIsIncognito && isIncognito && this is IncognitoActivity) {
+            val mainIntent = android.content.Intent(intent)
+            mainIntent.setClass(this, MainActivity::class.java)
+            mainIntent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK or android.content.Intent.FLAG_ACTIVITY_CLEAR_TOP)
+            startActivity(mainIntent)
+            return
         }
-    
-        // Handle incoming URLs (e.g. from History)
-        if (intent?.data != null) {
+
+        // If we are in the correct activity, just load the URL if present
+        if (intent.data != null) {
             val url = intent.data.toString()
             if (url.isNotEmpty()) {
                 webView.loadUrl(url)
-                
-                // Also ensure we are showing the browser if we were in "CustomView" mode (unlikely but safe)
-                if (customView != null) {
-                    webView.webChromeClient?.onHideCustomView()
-                }
             }
         }
     }
@@ -1138,26 +1211,12 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
         if (isIncognito) {
-            // Aggressive Cleanup
-            webView.clearCache(true)
-            webView.clearFormData()
-            webView.clearHistory()
-            webView.clearSslPreferences()
-            
-            val cookieManager = android.webkit.CookieManager.getInstance()
-            cookieManager.removeAllCookies(null)
-            cookieManager.flush()
-            
-            // Delete Incognito History DB
-            try {
-                historyManager.close()
-                deleteDatabase("history_incognito.db")
-            } catch (e: Exception) { e.printStackTrace() }
+            performIncognitoCleanup()
         } else {
              TabManager.saveState(this)
         }
+        super.onDestroy()
         videoPlayerManager.release()
         webView.destroy()
     }

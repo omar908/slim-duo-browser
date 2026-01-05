@@ -17,8 +17,13 @@ object TabManager {
     private const val KEY_CURRENT_INDEX = "current_tab_index"
 
     private val tabs = mutableListOf<Tab>()
+    private var prefsSuffix = ""
     var currentTabIndex = 0
         private set
+
+    fun setStorageSuffix(suffix: String) {
+        prefsSuffix = suffix
+    }
 
     fun getTabs(): List<Tab> = tabs.toList()
 
@@ -63,9 +68,9 @@ object TabManager {
             currentTabIndex = (currentTabIndex - 1).coerceAtLeast(0)
         }
         
-        // If all closed, ensure at least one new tab (optional, or handle empty state in UI)
+        // If all closed, ensure at least one new tab
         if (tabs.isEmpty()) {
-            addTab("https://www.google.com", "New Tab") // Default
+            addTab("https://www.google.com", "New Tab")
         }
     }
 
@@ -75,24 +80,16 @@ object TabManager {
         
         if (title.isNullOrBlank()) return
         
-        // Smart Title Update:
-        // Avoid overwriting a good title (e.g. "Google") with a raw URL (e.g. "https://google.com...")
-        // which often happens during redirects or video loading.
-        
-        // Check if the new title looks like a generic URL
         val isUrlLike = title.startsWith("http") || title.startsWith("file:") || title == "about:blank"
-        
-        // Check if we currently have a "placeholder" title that needs replacing
         val isCurrentPlaceholder = tab.title == "New Tab" || tab.title == "about:blank" || tab.title.isEmpty()
         
-        // Update if the new title is "Real" OR if we only have a placeholder
         if (!isUrlLike || isCurrentPlaceholder) {
             tab.title = title
         }
     }
 
     fun saveState(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME + prefsSuffix, Context.MODE_PRIVATE)
         val json = Gson().toJson(tabs)
         prefs.edit()
             .putString(KEY_TABS, json)
@@ -101,7 +98,7 @@ object TabManager {
     }
 
     fun restoreState(context: Context) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val prefs = context.getSharedPreferences(PREFS_NAME + prefsSuffix, Context.MODE_PRIVATE)
         val json = prefs.getString(KEY_TABS, null)
         val index = prefs.getInt(KEY_CURRENT_INDEX, 0)
 
@@ -116,7 +113,6 @@ object TabManager {
             }
         }
 
-        // Default if restore failed or was empty
         if (tabs.isEmpty()) {
             addTab("https://www.google.com", "New Tab")
         } else {
