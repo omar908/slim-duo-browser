@@ -474,7 +474,7 @@ open class MainActivity : AppCompatActivity() {
                 // 1. Video Pipeline Check (PRIORITY)
                 // We check for videos first because some legitimate video CDNs 
                 // might be in the blocklist due to serving ads on their main domain.
-                val isVideo = url.endsWith(".mp4") || url.endsWith(".m3u8") || url.contains(".m3u8?") || url.contains(".mp4?")
+                val isVideo = VideoPlayerManager.isVideoUrl(url)
                 
                 if (isVideo && !isAdUrl(url)) {
                     addVideoToQueue(url)
@@ -553,7 +553,7 @@ open class MainActivity : AppCompatActivity() {
 
                 // 1. Allow Trusted Video Links (Internal Logic)
                 // Filter out Ad Videos!
-                if ((url.endsWith(".mp4") || url.endsWith(".m3u8")) && !isAdUrl(url)) {
+                if (VideoPlayerManager.isVideoUrl(url) && !isAdUrl(url)) {
                     launchNativePlayer(url)
                     return true
                 }
@@ -597,7 +597,7 @@ open class MainActivity : AppCompatActivity() {
                  val host = uri.host ?: return false
                  
                  val lowerUrl = url.lowercase()
-                 val isVideoFile = lowerUrl.contains(".mp4") || lowerUrl.contains(".m3u8")
+                 val isVideoFile = VideoPlayerManager.isVideoUrl(lowerUrl)
 
                  // 1. Check NetworkManager Blocklist (ONLY if not a video file)
                  // We are more lenient with video files because video CDNs are often "grey"

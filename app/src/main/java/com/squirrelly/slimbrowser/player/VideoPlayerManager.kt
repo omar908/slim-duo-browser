@@ -100,4 +100,19 @@ class VideoPlayerManager(private val context: Context) {
     fun pause() {
         player?.pause()
     }
+
+    companion object {
+        val VIDEO_EXTENSIONS = listOf(
+            ".mp4", ".m4v", ".3gp", ".webm", ".mkv", // Standard
+            ".m3u8", ".mpd", // Streaming
+            ".mov", ".avi", ".flv", ".ts", ".wmv" // Legacy/Other
+        )
+
+        fun isVideoUrl(url: String): Boolean {
+            val lowerUrl = url.lowercase()
+            return VIDEO_EXTENSIONS.any { ext -> 
+                lowerUrl.endsWith(ext) || lowerUrl.contains("$ext?") 
+            }
+        }
+    }
 }
