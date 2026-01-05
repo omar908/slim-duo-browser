@@ -101,6 +101,7 @@ open class SettingsActivity : AppCompatActivity() {
                 switchAutoUpdate?.visibility = v
                 btnUpdate.visibility = v
                 tvStatus.visibility = v
+                findViewById<View>(R.id.btnManageSources).visibility = v
             }
         }
 
@@ -189,20 +190,16 @@ open class SettingsActivity : AppCompatActivity() {
     
     private fun showManageSourcesDialog() {
         val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_dns_selection, null)
+        val view = layoutInflater.inflate(R.layout.dialog_adblock_sources, null)
         dialog.setContentView(view)
 
-        val tvTitle = view.findViewById<TextView>(R.id.tvHeaderTitle)
-        tvTitle.text = "AdBlock Repositories"
-        
-        val btnAdd = view.findViewById<Button>(R.id.btnCustomDns)
-        btnAdd.text = "+ Add Custom Filter URL"
+        val btnAdd = view.findViewById<Button>(R.id.btnAddAdBlockSource)
         btnAdd.setOnClickListener {
             dialog.dismiss()
             showAddSourceDialog()
         }
 
-        val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDnsProviders)
+        val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvAdBlockSources)
         val sources = NetworkManager.getAllSources(this)
 
         rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
@@ -217,10 +214,10 @@ open class SettingsActivity : AppCompatActivity() {
                 holder.tvName.text = source.name
                 holder.tvUrl.text = source.url
                 
+                holder.switchEnabled.setOnCheckedChangeListener(null) // PREVENT RECYCLING TRIGGER
                 holder.switchEnabled.isChecked = NetworkManager.isSourceEnabled(this@SettingsActivity, source.url)
                 holder.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
                     NetworkManager.setSourceEnabled(this@SettingsActivity, source.url, isChecked)
-                    android.widget.Toast.makeText(this@SettingsActivity, "Updated. Force Update to apply.", android.widget.Toast.LENGTH_SHORT).show()
                 }
 
                 if (!source.isDefault) {
@@ -467,6 +464,13 @@ open class SettingsActivity : AppCompatActivity() {
 
         tvStatus.text = "Rules Loaded: $countString\nLast Updated: $timeString"
         tvCurrentDns.text = "Current DNS: ${selectedDns.name}\n${selectedDns.url}"
+
+        val adBlockEnabled = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE).getBoolean("enable_ad_block", true)
+        val visibility = if (adBlockEnabled) View.VISIBLE else View.GONE
+        findViewById<View>(R.id.btnManageSources).visibility = visibility
+        findViewById<View>(R.id.switchAutoUpdate).visibility = visibility
+        btnUpdate.visibility = visibility
+        tvStatus.visibility = visibility
 
         if (isUpdating) {
             btnUpdate.text = "Cancel / Stop Update"

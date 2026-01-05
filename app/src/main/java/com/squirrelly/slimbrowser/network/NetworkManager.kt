@@ -384,20 +384,44 @@ object NetworkManager {
     private fun parseHostsStream(reader: java.io.BufferedReader, destination: HashSet<String>) {
         reader.forEachLine { line ->
             val trimmed = line.trim()
-            if (!trimmed.startsWith("#") && trimmed.isNotEmpty()) {
-                // Supports "0.0.0.0 domain.com" or just "domain.com" if source varies
-                // Standard hosts is "0.0.0.0 domain" or "127.0.0.1 domain"
+            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("!") || trimmed.startsWith("@@")) {
+                 return@forEachLine // Skip empty, comments, or exceptions
+            }
+
+            // 1. Handle Standard Hosts (0.0.0.0 domain) or raw domains
+            if (trimmed.contains(" ")) {
                 val parts = trimmed.split("\\s+".toRegex())
                 if (parts.size >= 2 && (parts[0] == "0.0.0.0" || parts[0] == "127.0.0.1")) {
-                    destination.add(parts[1])
+                    destination.add(parts[1].split("#")[0].trim()) // Strip inline comments
+                    return@forEachLine
                 }
-            } else if (trimmed.startsWith("||") && trimmed.endsWith("^")) {
-                // Support simple ABP domain rules: ||example.com^
-                val domain = trimmed.substring(2, trimmed.length - 1)
-                    .split("/")[0] // Avoid taking paths
-                    .split(":")[0] // Avoid taking ports
-                if (domain.isNotEmpty()) {
+            }
+
+            // 2. Handle ABP syntax: ||domain.com^ or ||domain.com^$options
+            if (trimmed.startsWith("||")) {
+                var domain = trimmed.substring(2)
+                // Strip options after $
+                if (domain.contains("$")) {
+                    domain = domain.substringBefore("$")
+                }
+                // Strip boundary ^
+                if (domain.endsWith("^")) {
+                    domain = domain.substring(0, domain.length - 1)
+                }
+                // Strip paths/ports
+                domain = domain.split("/")[0].split(":")[0].trim()
+                
+                if (domain.isNotEmpty() && !domain.contains("*")) {
                     destination.add(domain)
+                }
+                return@forEachLine
+            }
+
+            // 3. Handle Raw Domain lines (commonly found in some lists)
+            if (!trimmed.contains("/") && !trimmed.contains(":") && !trimmed.contains("*")) {
+                // If it looks like a domain (has a dot) and no weird characters
+                if (trimmed.contains(".") && trimmed.length > 3) {
+                    destination.add(trimmed)
                 }
             }
         }
