@@ -23,19 +23,7 @@
 
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 
-    <!-- Video Layer (Hidden by default) -->
-    <!-- Minimal implementation - Use standard PlayerView but can be stripped down further -->
-    <androidx.media3.ui.PlayerView
-        android:id="@+id/playerView"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone"
-        app:use_controller="true" 
-        app:surface_type="texture_view"
-        app:resize_mode="fit"
-        app:shutter_background_color="@android:color/black"
-        app:show_buffering="when_playing" 
-        app:controller_layout_id="@layout/custom_player_control_view" /> 
+
 
     <!-- Menu Overlay (Blocks underlying content when menu is open) -->
     <View
@@ -94,6 +82,7 @@
                  android:layout_gravity="center_vertical|end"
                  android:background="@drawable/badge_background"
                  android:visibility="gone" />
+
 
             <!-- Incognito Label (Top Right) -->
             <TextView
@@ -234,7 +223,7 @@
                     android:layout_height="0dp"
                     android:layout_weight="1" />
 
-                <!-- Video Queue Action -->
+
                 <!-- History Action -->
                 <ImageButton
                     android:id="@+id/btnPanelHistory"
@@ -244,7 +233,7 @@
                     android:src="@drawable/ic_history"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     app:tint="@android:color/white"
-                    android:contentDescription="History" 
+                    android:contentDescription="History"
                     android:layout_marginEnd="24dp"/>
 
                  <FrameLayout

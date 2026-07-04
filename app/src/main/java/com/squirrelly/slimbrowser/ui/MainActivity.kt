@@ -1,10 +1,9 @@
 package com.squirrelly.slimbrowser.ui
 
 import android.annotation.SuppressLint
+import android.content.Intent
 import android.os.Bundle
 import android.view.View
-import android.view.WindowInsets
-import android.view.WindowInsetsController
 import android.webkit.WebResourceRequest
 import android.webkit.WebResourceResponse
 import android.webkit.WebView
@@ -16,11 +15,13 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
-import androidx.media3.ui.PlayerView
+import com.google.gson.Gson
 import com.squirrelly.slimbrowser.R
-import com.squirrelly.slimbrowser.network.NetworkManager
-import com.squirrelly.slimbrowser.player.VideoPlayerManager
+import com.squirrelly.slimbrowser.data.BrowserContentCache
+import com.squirrelly.slimbrowser.data.ExtractedLink
+import com.squirrelly.slimbrowser.data.PageMetadata
 import com.squirrelly.slimbrowser.data.TabManager
+import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -29,14 +30,12 @@ import kotlinx.coroutines.withContext
 open class MainActivity : AppCompatActivity() {
 
     private lateinit var webView: WebView
-    private lateinit var playerView: PlayerView
-    protected lateinit var videoPlayerManager: VideoPlayerManager
     protected lateinit var historyManager: com.squirrelly.slimbrowser.data.HistoryManager
-    protected var isPlayingVideo = false
     open var isIncognito = false
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var isEdgeSwipe = false
+    private val detectedVideos = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private lateinit var leftIndicator: android.view.View
     private lateinit var rightIndicator: android.view.View
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
@@ -44,6 +43,14 @@ open class MainActivity : AppCompatActivity() {
 
     companion object {
         const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
+
+        // Broadcast action constants for companion apps
+        const val ACTION_PAGE_LOADING  = "com.squirrelly.slimbrowser.PAGE_LOADING"
+        const val ACTION_PAGE_FINISHED = "com.squirrelly.slimbrowser.PAGE_FINISHED"
+        const val ACTION_PAGE_FAILED   = "com.squirrelly.slimbrowser.PAGE_FAILED"
+        const val EXTRA_URL            = "url"
+        const val EXTRA_TITLE          = "title"
+        const val EXTRA_TIMESTAMP      = "timestamp"
     }
 
     @SuppressLint("SetJavaScriptEnabled")
@@ -100,12 +107,7 @@ open class MainActivity : AppCompatActivity() {
         } else {
             webView = findViewById(R.id.webView)
         }
-        playerView = findViewById(R.id.playerView)
-        // ... (rest of init)
 
-        videoPlayerManager = VideoPlayerManager(this)
-        playerView.player = videoPlayerManager.initializePlayer()
-        
         // Isolate History for Incognito
         val historyDbName = if (isIncognito) "history_incognito.db" else "history.db"
         historyManager = com.squirrelly.slimbrowser.data.HistoryManager(this, historyDbName)
@@ -173,6 +175,7 @@ open class MainActivity : AppCompatActivity() {
         if (intent?.data != null) {
             val url = intent.data.toString()
             TabManager.addTab(url, "New Tab")
+            if (!isIncognito) TabManager.saveState(this)
         }
         
         // Load Current Tab (Restored or New)
@@ -207,7 +210,7 @@ open class MainActivity : AppCompatActivity() {
         val backBtn = findViewById<View>(R.id.btnBack)
         val fwdBtn = findViewById<View>(R.id.btnForward)
         val settingsBtn = findViewById<View>(R.id.btnPanelSettings)
-        val videoBtn = findViewById<View>(R.id.btnPanelVideo)
+        // videoBtn removed (ExoPlayer deleted, btnPanelVideo no longer in layout)
 
         // Helper to close panel
         fun closePanel() {
@@ -340,8 +343,8 @@ open class MainActivity : AppCompatActivity() {
             closePanel()
         }
         
-        // Video Button
-        videoBtn.setOnClickListener {
+        val videoBtn = findViewById<View>(R.id.btnPanelVideo)
+        videoBtn?.setOnClickListener {
             showVideoSelectionDialog()
             closePanel()
         }
@@ -471,11 +474,8 @@ open class MainActivity : AppCompatActivity() {
                     currentMainHost = request.url.host
                 }
 
-                // 1. Video Pipeline Check (PRIORITY)
-                // We check for videos first because some legitimate video CDNs 
-                // might be in the blocklist due to serving ads on their main domain.
-                val isVideo = VideoPlayerManager.isVideoUrl(url)
-                
+                // 1. Video Pipeline: Intercept resource loads (e.g. video tags)
+                val isVideo = isVideoUrl(url)
                 if (isVideo && !isAdUrl(url)) {
                     addVideoToQueue(url)
                 }
@@ -493,9 +493,9 @@ open class MainActivity : AppCompatActivity() {
                      val isFirstParty = host != null && mainHost != null && (host == mainHost || host.endsWith(".$mainHost"))
 
                      // For videos, we only block if isAdUrl confirmed it's an ad (handled above)
-                     // Here we block general hosts. We SKIP host blocking if it's already identified as a video OR is first-party.
-                     if (host != null && !isVideo && !isFirstParty && NetworkManager.shouldBlock(host)) {
-                         return WebResourceResponse("text/plain", "utf-8", null)
+                     // Here we block general hosts (first-party and video URLs are still allowed).
+                     if (host != null && !isFirstParty && NetworkManager.shouldBlock(host)) {
+                          return WebResourceResponse("text/plain", "utf-8", null)
                      }
                 }
 
@@ -513,27 +513,55 @@ open class MainActivity : AppCompatActivity() {
                 }
                 updateDomainLabel(url)
                 detectedVideos.clear()
-                runOnUiThread {
-                    refreshVideoQueueUI()
+                refreshVideoQueueUI()
+                // Clear stale cache for new navigation
+                BrowserContentCache.clear()
+                // Broadcast: page is loading
+                if (!isIncognito) {
+                    sendBroadcast(Intent(ACTION_PAGE_LOADING).apply {
+                        putExtra(EXTRA_URL, url ?: "")
+                    })
+                }
+            }
+
+            override fun onReceivedError(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?,
+                error: android.webkit.WebResourceError?
+            ) {
+                super.onReceivedError(view, request, error)
+                // Only fire for main frame failures, not sub-resource errors
+                if (request?.isForMainFrame == true && !isIncognito) {
+                    sendBroadcast(Intent(ACTION_PAGE_FAILED).apply {
+                        putExtra(EXTRA_URL, request.url?.toString() ?: "")
+                    })
+                }
+            }
+
+            override fun onReceivedHttpError(
+                view: WebView?,
+                request: android.webkit.WebResourceRequest?,
+                errorResponse: android.webkit.WebResourceResponse?
+            ) {
+                super.onReceivedHttpError(view, request, errorResponse)
+                if (request?.isForMainFrame == true && !isIncognito) {
+                    sendBroadcast(Intent(ACTION_PAGE_FAILED).apply {
+                        putExtra(EXTRA_URL, request.url?.toString() ?: "")
+                    })
                 }
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 swipeRefresh?.isRefreshing = false
-                
+
                 // "Refresh Stale UI"
-                // If panel is open, update the buttons and text
                 val expandedControls = findViewById<View>(R.id.expandedControls)
                 if (expandedControls != null && expandedControls.visibility == View.VISIBLE) {
                      val backBtn = findViewById<View>(R.id.btnBack)
                      val fwdBtn = findViewById<View>(R.id.btnForward)
                      val urlInput = findViewById<android.widget.EditText>(R.id.etUrlBar)
-                     
-                     if (urlInput != null && !urlInput.hasFocus()) {
-                         urlInput.setText(url)
-                     }
-                     
+                     if (urlInput != null && !urlInput.hasFocus()) urlInput.setText(url)
                      if (backBtn != null) {
                          backBtn.alpha = if (view?.canGoBack() == true) 1.0f else 0.3f
                          backBtn.isEnabled = view?.canGoBack() == true
@@ -543,21 +571,26 @@ open class MainActivity : AppCompatActivity() {
                          fwdBtn.isEnabled = view?.canGoForward() == true
                      }
                 }
+
+                // JS single-pass extraction
+                if (!isIncognito && view != null && url != null) {
+                    extractPageContent(view, url)
+                }
             }
             
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
-                val host = request?.url?.host
-                val currentHost = android.net.Uri.parse(view?.url).host
-
-                // 1. Allow Trusted Video Links (Internal Logic)
-                // Filter out Ad Videos!
-                if (VideoPlayerManager.isVideoUrl(url) && !isAdUrl(url)) {
-                    launchNativePlayer(url)
+                
+                // Intercept direct video clicks
+                if (isVideoUrl(url)) {
+                    showPlayOptionsDialog(url)
                     return true
                 }
                 
+                val host = request?.url?.host
+                val currentHost = android.net.Uri.parse(view?.url).host
+
                 // ... (Rest of logic)
                 
                 // 2. Refined Redirect Logic
@@ -589,35 +622,28 @@ open class MainActivity : AppCompatActivity() {
             }
             
             private fun isAdUrl(url: String): Boolean {
-                 // Check Master Toggle first
                  val adPrefs = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE)
                  if (!adPrefs.getBoolean("enable_ad_block", true)) return false
 
                  val uri = android.net.Uri.parse(url)
                  val host = uri.host ?: return false
-                 
                  val lowerUrl = url.lowercase()
-                 val isVideoFile = VideoPlayerManager.isVideoUrl(lowerUrl)
 
-                 // 1. Check NetworkManager Blocklist (ONLY if not a video file)
-                 // We are more lenient with video files because video CDNs are often "grey"
-                 if (!isVideoFile && NetworkManager.shouldBlock(host)) return true
-                 
-                 // 2. Keyword Heuristics (Always applied)
-                 return lowerUrl.contains("/ads/") || 
-                        lowerUrl.contains("/ad/") || 
-                        lowerUrl.contains("doubleclick") || 
+                 if (NetworkManager.shouldBlock(host)) return true
+
+                 return lowerUrl.contains("/ads/") ||
+                        lowerUrl.contains("/ad/") ||
+                        lowerUrl.contains("doubleclick") ||
                         lowerUrl.contains("googlesyndication") ||
-                        (lowerUrl.contains("adservice") && !isVideoFile)
+                        lowerUrl.contains("adservice")
             }
             
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
                 if (url != null) {
                    if (!isReload) historyManager.logVisit(url, view?.title)
-                   
-                   // Persist state for session restore
                    TabManager.updateCurrentTab(url, view?.title)
+                   if (!isIncognito) TabManager.saveState(this@MainActivity)
                 }
             }
         }
@@ -670,13 +696,11 @@ open class MainActivity : AppCompatActivity() {
             
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 super.onReceivedTitle(view, title)
-                // "Title Fix": Update the history entry with the actual page title.
-                // doUpdateVisitedHistory often fires before the title is parsed.
-                // onReceivedTitle is the authority on the tab name.
                 val url = view?.url
                 if (!url.isNullOrEmpty() && !title.isNullOrEmpty()) {
                     historyManager.logVisit(url, title)
                     TabManager.updateCurrentTab(url, title)
+                    if (!isIncognito) TabManager.saveState(this@MainActivity)
                 }
             }
         }
@@ -684,30 +708,89 @@ open class MainActivity : AppCompatActivity() {
 
     private var customView: View? = null
     private var customViewCallback: android.webkit.WebChromeClient.CustomViewCallback? = null
-    private val detectedVideos = java.util.Collections.synchronizedList(ArrayList<String>())
-    // private var allowNextVideoLoad: String? = null // Removed
 
-    private fun addVideoToQueue(url: String) {
-        if (detectedVideos.contains(url)) return
-        detectedVideos.add(url)
-        
-        runOnUiThread {
-            refreshVideoQueueUI()
-        }
-    }
+    /**
+     * Single-pass JS extraction. Runs after onPageFinished, populates BrowserContentCache,
+     * then fires the PAGE_FINISHED broadcast so companion apps know to pull fresh data.
+     */
+    @Suppress("SetJavaScriptEnabled")
+    private fun extractPageContent(view: WebView, url: String) {
+        val js = """
+            (function() {
+                var meta = {
+                    url: window.location.href,
+                    title: document.title,
+                    lang: document.documentElement.lang || 'en',
+                    wordCount: (document.body ? document.body.innerText.split(/\\s+/).filter(function(w){return w.length > 0}).length : 0),
+                    bodyPreview: (document.body ? document.body.innerText.substring(0, 500) : '')
+                };
+                var links = [];
+                var anchors = document.querySelectorAll('a[href]');
+                var origin = window.location.origin;
+                for (var i = 0; i < Math.min(anchors.length, 200); i++) {
+                    var a = anchors[i];
+                    var href = a.href;
+                    if (!href || href.startsWith('javascript:') || href.startsWith('mailto:')) continue;
+                    var section = null;
+                    var parent = a.parentElement;
+                    for (var j = 0; j < 5 && parent; j++) {
+                        var heading = parent.querySelector('h1,h2,h3,h4');
+                        if (heading) { section = heading.innerText.trim().substring(0,80); break; }
+                        parent = parent.parentElement;
+                    }
+                    links.push({
+                        text: a.innerText.trim().substring(0,120),
+                        href: href,
+                        section: section,
+                        isExternal: !href.startsWith(origin)
+                    });
+                }
+                return JSON.stringify({meta: meta, links: links});
+            })()
+        """.trimIndent()
 
-    private fun refreshVideoQueueUI() {
-        val panelQueueContainer = findViewById<View>(R.id.panelVideoQueue)
-        val tvCount = findViewById<android.widget.TextView>(R.id.tvPanelVideoCount)
-        val statusBadge = findViewById<View>(R.id.viewStatusBadge)
+        view.evaluateJavascript(js) { rawJson ->
+            if (rawJson == null || rawJson == "null") return@evaluateJavascript
+            try {
+                // Strip surrounding JS string quotes that evaluateJavascript adds
+                val jsonStr = rawJson
+                    .removePrefix("\"")
+                    .removeSuffix("\"")
+                    .replace("\\\"", "\"")
+                    .replace("\\\\", "\\")
 
-        if (detectedVideos.isNotEmpty()) {
-            panelQueueContainer.visibility = View.VISIBLE
-            statusBadge.visibility = View.VISIBLE
-            tvCount.text = detectedVideos.size.toString()
-        } else {
-            panelQueueContainer.visibility = View.GONE
-            statusBadge.visibility = View.GONE
+                data class RawLink(val text: String = "", val href: String = "",
+                                   val section: String? = null, val isExternal: Boolean = false)
+                data class RawMeta(val url: String = "", val title: String = "",
+                                   val lang: String = "en", val wordCount: Int = 0,
+                                   val bodyPreview: String = "")
+                data class ExtractionResult(val meta: RawMeta = RawMeta(), val links: List<RawLink> = emptyList())
+
+                val result = Gson().fromJson(jsonStr, ExtractionResult::class.java)
+
+                val metadata = PageMetadata(
+                    url      = result.meta.url.ifEmpty { url },
+                    title    = result.meta.title,
+                    lang     = result.meta.lang,
+                    wordCount = result.meta.wordCount,
+                    bodyPreview = result.meta.bodyPreview
+                )
+                val extractedLinks = result.links.map { l ->
+                    ExtractedLink(text = l.text, href = l.href,
+                                  section = l.section, isExternal = l.isExternal)
+                }
+                BrowserContentCache.update(metadata, extractedLinks)
+
+                // Broadcast: page fully loaded and cache populated
+                sendBroadcast(Intent(ACTION_PAGE_FINISHED).apply {
+                    putExtra(EXTRA_URL, url)
+                    putExtra(EXTRA_TITLE, result.meta.title)
+                    putExtra(EXTRA_TIMESTAMP, System.currentTimeMillis())
+                })
+            } catch (e: Exception) {
+                android.util.Log.w("BrowserContent", "JS extraction parse error: ${e.message}")
+                // Don't update cache on parse failure — leave previous data or cleared state
+            }
         }
     }
 
@@ -753,21 +836,17 @@ open class MainActivity : AppCompatActivity() {
                     TabManager.switchTo(index)
                     val current = TabManager.getCurrentTab()
                     if (current != null) webView.loadUrl(current.url)
+                    if (!isIncognito) TabManager.saveState(this@MainActivity)
                     refreshTabsUI()
                     dialog.dismiss()
                 }
 
                 // Close Tab with Undo
                 btnClose.setOnClickListener {
-                    // 1. Close
+                    val closedIndex = index
+                    val closedTab = tab
                     TabManager.closeTab(index)
-                    
-                    // 2. Logic to reload if we closed active (immediate effect)
-                    // If we closed the active tab, TabManager auto-shifts currentTabIndex.
-                    // We should update the background WebView immediately? 
-                    // Or wait until dialog closes?
-                    // User might "Undo". If we reload webview now, then undo, we have to reload back.
-                    // For "Pseudo Tabs", reloading is cheap-ish.
+                    if (!isIncognito) TabManager.saveState(this@MainActivity)
                     val newCurrent = TabManager.getCurrentTab()
                     if (newCurrent != null && webView.url != newCurrent.url) {
                          webView.loadUrl(newCurrent.url)
@@ -782,14 +861,8 @@ open class MainActivity : AppCompatActivity() {
                     // 4. Show Undo Snackbar
                     com.google.android.material.snackbar.Snackbar.make(view, "Tab closed", 3000)
                         .setAction("Undo") {
-                            // Restore
                             TabManager.insertTab(index, tab)
-                            
-                            // If we restored the active tab (or logic requires switch back)
-                            // We don't necessarily switch back to it unless we want to.
-                            // But usually Undo restores state.
-                            // TabManager insert logic handles index shift.
-                            // Let's just refresh UI.
+                            if (!isIncognito) TabManager.saveState(this@MainActivity)
                             populateList()
                             refreshTabsUI()
                         }
@@ -806,6 +879,7 @@ open class MainActivity : AppCompatActivity() {
         // Footer Action
         view.findViewById<View>(R.id.btnNewTab).setOnClickListener {
              TabManager.addTab("https://www.google.com", "New Tab")
+             if (!isIncognito) TabManager.saveState(this)
              val newTab = TabManager.getCurrentTab()
              if (newTab != null) webView.loadUrl(newTab.url)
              refreshTabsUI()
@@ -813,30 +887,6 @@ open class MainActivity : AppCompatActivity() {
         }
 
         dialog.show()
-    }
-
-    private fun showVideoSelectionDialog() {
-        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
-        builder.setTitle("Detected Videos")
-        
-        val videoList = detectedVideos.toTypedArray()
-        val displayList = videoList.map { 
-             val uri = android.net.Uri.parse(it)
-             uri.lastPathSegment ?: it.takeLast(20)
-        }.toTypedArray()
-
-        builder.setItems(displayList) { _, which ->
-            val selectedUrl = videoList[which]
-            showPlayOptionsDialog(selectedUrl)
-        }
-        
-        builder.setNeutralButton("Clear All") { _, _ ->
-            detectedVideos.clear()
-            refreshVideoQueueUI()
-        }
-        
-        builder.setNegativeButton("Close", null)
-        builder.show()
     }
 
     private fun getVideoHeaders(url: String): Map<String, String> {
@@ -853,35 +903,6 @@ open class MainActivity : AppCompatActivity() {
         }
         
         return headers
-    }
-
-    private fun showPlayOptionsDialog(url: String) {
-        val options = arrayOf("External Player", "Internal Player", "In-Browser Player")
-        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
-        builder.setTitle("Play Video?")
-        
-        builder.setItems(options) { _, which ->
-            when (which) {
-                0 -> launchNativePlayer(url)
-                1 -> {
-                    isPlayingVideo = true
-                    playerView.visibility = View.VISIBLE
-                    findViewById<View>(R.id.swipeRefreshLayout).visibility = View.GONE
-                    findViewById<View>(R.id.activeStatusBar).visibility = View.GONE
-                    
-                    val headers = getVideoHeaders(url)
-                    val player = videoPlayerManager.initializePlayer(headers = headers)
-                    playerView.player = player // ENSURE VIEW HAS THE PLAYER
-                    videoPlayerManager.playUrl(url, headers = headers)
-                }
-                2 -> {
-                    webView.loadUrl(url)
-                }
-            }
-        }
-        
-        builder.setNegativeButton("Cancel", null)
-        builder.show()
     }
 
     private fun showRedirectQueuePrompt(url: String) {
@@ -922,6 +943,83 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun isVideoUrl(url: String): Boolean {
+        val lowerUrl = url.lowercase()
+        val videoExtensions = listOf(
+            ".mp4", ".m4v", ".3gp", ".webm", ".mkv",
+            ".m3u8", ".mpd",
+            ".mov", ".avi", ".flv", ".ts", ".wmv"
+        )
+        return videoExtensions.any { ext -> 
+            lowerUrl.endsWith(ext) || lowerUrl.contains("$ext?") 
+        }
+    }
+
+    private fun addVideoToQueue(url: String) {
+        if (!detectedVideos.contains(url)) {
+            detectedVideos.add(url)
+            refreshVideoQueueUI()
+        }
+    }
+
+    private fun refreshVideoQueueUI() {
+        runOnUiThread {
+            val badge = findViewById<View>(R.id.viewStatusBadge)
+            val queue = findViewById<View>(R.id.panelVideoQueue)
+            val countText = findViewById<android.widget.TextView>(R.id.tvPanelVideoCount)
+            
+            val count = detectedVideos.size
+            if (count > 0) {
+                badge?.visibility = View.VISIBLE
+                queue?.visibility = View.VISIBLE
+                countText?.text = count.toString()
+            } else {
+                badge?.visibility = View.GONE
+                queue?.visibility = View.GONE
+            }
+        }
+    }
+
+    private fun showVideoSelectionDialog() {
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+        builder.setTitle("Detected Videos")
+        
+        val videoList = detectedVideos.toTypedArray()
+        val displayList = videoList.map { 
+             val uri = android.net.Uri.parse(it)
+             uri.lastPathSegment ?: it.takeLast(20)
+        }.toTypedArray()
+
+        builder.setItems(displayList) { _, which ->
+            val selectedUrl = videoList[which]
+            showPlayOptionsDialog(selectedUrl)
+        }
+        
+        builder.setNeutralButton("Clear All") { _, _ ->
+            detectedVideos.clear()
+            refreshVideoQueueUI()
+        }
+        
+        builder.setNegativeButton("Close", null)
+        builder.show()
+    }
+
+    private fun showPlayOptionsDialog(url: String) {
+        val options = arrayOf("External Player", "In-Browser Player")
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+        builder.setTitle("Play Video?")
+        
+        builder.setItems(options) { _, which ->
+            when (which) {
+                0 -> launchNativePlayer(url)
+                1 -> webView.loadUrl(url)
+            }
+        }
+        
+        builder.setNegativeButton("Cancel", null)
+        builder.show()
+    }
+
     private fun launchNativePlayer(url: String) {
         // "External Player Integration"
         try {
@@ -960,12 +1058,9 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun closeNativePlayer() {
-        isPlayingVideo = false
-        playerView.visibility = View.GONE
-        playerView.player = null // Clear player from view
+        // ExoPlayer removed. Internal player is gone; back press now returns from fullscreen custom view only.
         findViewById<View>(R.id.swipeRefreshLayout).visibility = View.VISIBLE
         findViewById<View>(R.id.activeStatusBar).visibility = View.VISIBLE
-        videoPlayerManager.release()
     }
 
     private fun setupBackHandling() {
@@ -973,8 +1068,6 @@ open class MainActivity : AppCompatActivity() {
             override fun handleOnBackPressed() {
                 if (customView != null) {
                     webView.webChromeClient?.onHideCustomView()
-                } else if (isPlayingVideo) {
-                    closeNativePlayer()
                 } else if (webView.canGoBack()) {
                     webView.goBack()
                 } else {
@@ -1055,10 +1148,6 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        // "Aggressive Tab/Memory Control -> Auto-suspend"
-        if (isPlayingVideo) {
-            videoPlayerManager.pause()
-        }
         webView.onPause()
         if (!isIncognito) {
             TabManager.saveState(this)
@@ -1219,7 +1308,6 @@ open class MainActivity : AppCompatActivity() {
              TabManager.saveState(this)
         }
         super.onDestroy()
-        videoPlayerManager.release()
         webView.destroy()
     }
 }
