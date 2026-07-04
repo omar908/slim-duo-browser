@@ -469,8 +469,11 @@ open class MainActivity : AppCompatActivity() {
                     currentMainHost = request.url.host
                 }
 
-                // 1. Video Pipeline removed — video URLs are handled by system intent
-                // (launchNativePlayer is still available for manual deeplinks)
+                // 1. Video Pipeline: Intercept resource loads (e.g. video tags) and prompt user
+                val isVideo = isVideoUrl(url)
+                if (isVideo && !isAdUrl(url)) {
+                    promptExternalPlayer(url)
+                }
 
                 // 2. Ad Blocking (Master Toggle)
                 val adPrefs = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE)
@@ -571,6 +574,13 @@ open class MainActivity : AppCompatActivity() {
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
+                
+                // Intercept direct video clicks
+                if (isVideoUrl(url)) {
+                    launchNativePlayer(url)
+                    return true
+                }
+                
                 val host = request?.url?.host
                 val currentHost = android.net.Uri.parse(view?.url).host
 
@@ -923,6 +933,56 @@ open class MainActivity : AppCompatActivity() {
                      }
                  }, 4000)
              }
+        }
+    }
+
+    private fun isVideoUrl(url: String): Boolean {
+        val lowerUrl = url.lowercase()
+        val videoExtensions = listOf(
+            ".mp4", ".m4v", ".3gp", ".webm", ".mkv",
+            ".m3u8", ".mpd",
+            ".mov", ".avi", ".flv", ".ts", ".wmv"
+        )
+        return videoExtensions.any { ext -> 
+            lowerUrl.endsWith(ext) || lowerUrl.contains("$ext?") 
+        }
+    }
+
+    private fun promptExternalPlayer(url: String) {
+        runOnUiThread {
+            val snackContainer = findViewById<android.widget.LinearLayout>(R.id.redirectContainer)
+            if (snackContainer != null) {
+                val tag = "video_prompt_${url.hashCode()}"
+                if (snackContainer.findViewWithTag<View>(tag) != null) return@runOnUiThread
+
+                val tv = android.widget.TextView(this)
+                tv.tag = tag
+                tv.text = "Video detected: ${url.substringAfterLast("/").take(30)}... [PLAY EXTERNALLY]"
+                tv.setTextColor(android.graphics.Color.WHITE)
+                tv.setBackgroundColor(android.graphics.Color.parseColor("#3700B3"))
+                tv.setPadding(16, 16, 16, 16)
+                
+                tv.setOnClickListener {
+                    launchNativePlayer(url)
+                    snackContainer.removeView(tv)
+                    if (snackContainer.childCount == 0) {
+                        snackContainer.visibility = View.GONE
+                    }
+                }
+                
+                snackContainer.removeAllViews()
+                snackContainer.addView(tv)
+                snackContainer.visibility = View.VISIBLE
+                
+                tv.postDelayed({
+                    if (snackContainer.indexOfChild(tv) != -1) {
+                        snackContainer.removeView(tv)
+                        if (snackContainer.childCount == 0) {
+                            snackContainer.visibility = View.GONE
+                        }
+                    }
+                }, 6000)
+            }
         }
     }
 
