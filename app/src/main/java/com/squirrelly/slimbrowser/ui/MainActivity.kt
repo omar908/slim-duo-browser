@@ -35,6 +35,7 @@ open class MainActivity : AppCompatActivity() {
     private var touchStartX = 0f
     private var touchStartY = 0f
     private var isEdgeSwipe = false
+    private val detectedVideos = java.util.Collections.synchronizedSet(mutableSetOf<String>())
     private lateinit var leftIndicator: android.view.View
     private lateinit var rightIndicator: android.view.View
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
@@ -342,7 +343,11 @@ open class MainActivity : AppCompatActivity() {
             closePanel()
         }
         
-        // Video button removed (ExoPlayer deleted)
+        val videoBtn = findViewById<View>(R.id.btnPanelVideo)
+        videoBtn?.setOnClickListener {
+            showVideoSelectionDialog()
+            closePanel()
+        }
 
         // Incognito Button
         val incognitoBtn = findViewById<android.widget.ImageButton>(R.id.btnIncognito)
@@ -469,10 +474,10 @@ open class MainActivity : AppCompatActivity() {
                     currentMainHost = request.url.host
                 }
 
-                // 1. Video Pipeline: Intercept resource loads (e.g. video tags) and prompt user
+                // 1. Video Pipeline: Intercept resource loads (e.g. video tags)
                 val isVideo = isVideoUrl(url)
                 if (isVideo && !isAdUrl(url)) {
-                    promptExternalPlayer(url)
+                    addVideoToQueue(url)
                 }
 
                 // 2. Ad Blocking (Master Toggle)
@@ -490,7 +495,7 @@ open class MainActivity : AppCompatActivity() {
                      // For videos, we only block if isAdUrl confirmed it's an ad (handled above)
                      // Here we block general hosts (first-party and video URLs are still allowed).
                      if (host != null && !isFirstParty && NetworkManager.shouldBlock(host)) {
-                         return WebResourceResponse("text/plain", "utf-8", null)
+                          return WebResourceResponse("text/plain", "utf-8", null)
                      }
                 }
 
@@ -507,6 +512,8 @@ open class MainActivity : AppCompatActivity() {
                     currentMainHost = android.net.Uri.parse(it).host
                 }
                 updateDomainLabel(url)
+                detectedVideos.clear()
+                refreshVideoQueueUI()
                 // Clear stale cache for new navigation
                 BrowserContentCache.clear()
                 // Broadcast: page is loading
@@ -577,7 +584,7 @@ open class MainActivity : AppCompatActivity() {
                 
                 // Intercept direct video clicks
                 if (isVideoUrl(url)) {
-                    launchNativePlayer(url)
+                    showPlayOptionsDialog(url)
                     return true
                 }
                 
@@ -948,42 +955,69 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun promptExternalPlayer(url: String) {
-        runOnUiThread {
-            val snackContainer = findViewById<android.widget.LinearLayout>(R.id.redirectContainer)
-            if (snackContainer != null) {
-                val tag = "video_prompt_${url.hashCode()}"
-                if (snackContainer.findViewWithTag<View>(tag) != null) return@runOnUiThread
+    private fun addVideoToQueue(url: String) {
+        if (!detectedVideos.contains(url)) {
+            detectedVideos.add(url)
+            refreshVideoQueueUI()
+        }
+    }
 
-                val tv = android.widget.TextView(this)
-                tv.tag = tag
-                tv.text = "Video detected: ${url.substringAfterLast("/").take(30)}... [PLAY EXTERNALLY]"
-                tv.setTextColor(android.graphics.Color.WHITE)
-                tv.setBackgroundColor(android.graphics.Color.parseColor("#3700B3"))
-                tv.setPadding(16, 16, 16, 16)
-                
-                tv.setOnClickListener {
-                    launchNativePlayer(url)
-                    snackContainer.removeView(tv)
-                    if (snackContainer.childCount == 0) {
-                        snackContainer.visibility = View.GONE
-                    }
-                }
-                
-                snackContainer.removeAllViews()
-                snackContainer.addView(tv)
-                snackContainer.visibility = View.VISIBLE
-                
-                tv.postDelayed({
-                    if (snackContainer.indexOfChild(tv) != -1) {
-                        snackContainer.removeView(tv)
-                        if (snackContainer.childCount == 0) {
-                            snackContainer.visibility = View.GONE
-                        }
-                    }
-                }, 6000)
+    private fun refreshVideoQueueUI() {
+        runOnUiThread {
+            val badge = findViewById<View>(R.id.viewStatusBadge)
+            val queue = findViewById<View>(R.id.panelVideoQueue)
+            val countText = findViewById<android.widget.TextView>(R.id.tvPanelVideoCount)
+            
+            val count = detectedVideos.size
+            if (count > 0) {
+                badge?.visibility = View.VISIBLE
+                queue?.visibility = View.VISIBLE
+                countText?.text = count.toString()
+            } else {
+                badge?.visibility = View.GONE
+                queue?.visibility = View.GONE
             }
         }
+    }
+
+    private fun showVideoSelectionDialog() {
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+        builder.setTitle("Detected Videos")
+        
+        val videoList = detectedVideos.toTypedArray()
+        val displayList = videoList.map { 
+             val uri = android.net.Uri.parse(it)
+             uri.lastPathSegment ?: it.takeLast(20)
+        }.toTypedArray()
+
+        builder.setItems(displayList) { _, which ->
+            val selectedUrl = videoList[which]
+            showPlayOptionsDialog(selectedUrl)
+        }
+        
+        builder.setNeutralButton("Clear All") { _, _ ->
+            detectedVideos.clear()
+            refreshVideoQueueUI()
+        }
+        
+        builder.setNegativeButton("Close", null)
+        builder.show()
+    }
+
+    private fun showPlayOptionsDialog(url: String) {
+        val options = arrayOf("External Player", "In-Browser Player")
+        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+        builder.setTitle("Play Video?")
+        
+        builder.setItems(options) { _, which ->
+            when (which) {
+                0 -> launchNativePlayer(url)
+                1 -> webView.loadUrl(url)
+            }
+        }
+        
+        builder.setNegativeButton("Cancel", null)
+        builder.show()
     }
 
     private fun launchNativePlayer(url: String) {
