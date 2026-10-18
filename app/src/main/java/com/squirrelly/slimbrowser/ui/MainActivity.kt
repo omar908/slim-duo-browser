@@ -1087,7 +1087,9 @@ open class MainActivity : AppCompatActivity() {
     private fun setupBackHandling() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (customView != null) {
+                if (isNavigatorVisible()) {
+                    collapseNavigator()
+                } else if (customView != null) {
                     webView.webChromeClient?.onHideCustomView()
                 } else if (webView.canGoBack()) {
                     webView.goBack()
@@ -1402,20 +1404,6 @@ open class MainActivity : AppCompatActivity() {
                 linkNavigatorViewModel.onNavigationHandled()
             }
         }
-
-        // Handle Back Press to collapse navigator if open
-        onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (isNavigatorVisible()) {
-                    collapseNavigator()
-                } else if (webView.canGoBack()) {
-                    webView.goBack()
-                } else {
-                    isEnabled = false
-                    onBackPressedDispatcher.onBackPressed()
-                }
-            }
-        })
     }
 
     private fun setupNavigatorForMode(mode: DisplayModeHelper.Mode, panel: View) {
@@ -1456,17 +1444,9 @@ open class MainActivity : AppCompatActivity() {
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
 
-        if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN) {
-            if (navigatorBottomSheet != null) {
-                navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
-            } else {
-                panel.visibility = View.GONE
-                coordinator?.visibility = View.GONE
-            }
-        } else {
-            panel.visibility = View.GONE
-            coordinator?.visibility = View.GONE
-        }
+        navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
+        panel.visibility = View.GONE
+        coordinator?.visibility = View.GONE
     }
 
     private fun isNavigatorVisible(): Boolean {
