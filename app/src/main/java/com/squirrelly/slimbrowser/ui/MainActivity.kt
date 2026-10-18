@@ -1352,6 +1352,7 @@ open class MainActivity : AppCompatActivity() {
         }
 
         // BottomSheetBehavior setup for single screen mode
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         try {
             navigatorBottomSheet = BottomSheetBehavior.from(panel)
             navigatorBottomSheet?.isHideable = true
@@ -1360,13 +1361,14 @@ open class MainActivity : AppCompatActivity() {
             navigatorBottomSheet?.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
                 override fun onStateChanged(bottomSheet: View, newState: Int) {
                     if (newState == BottomSheetBehavior.STATE_HIDDEN) {
+                        coordinator?.visibility = View.GONE
                         panel.visibility = View.GONE
                     }
                 }
                 override fun onSlide(bottomSheet: View, slideOffset: Float) {}
             })
         } catch (e: Exception) {
-            // Panel might not be a direct child of CoordinatorLayout if layout modified
+            // Fallback if not inside CoordinatorLayout
         }
 
         // Entry point button in expanded controls
@@ -1404,7 +1406,7 @@ open class MainActivity : AppCompatActivity() {
         // Handle Back Press to collapse navigator if open
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (isNavigatorVisible() && currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN) {
+                if (isNavigatorVisible()) {
                     collapseNavigator()
                 } else if (webView.canGoBack()) {
                     webView.goBack()
@@ -1434,27 +1436,46 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun expandNavigator() {
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
+        coordinator?.visibility = View.VISIBLE
         panel.visibility = View.VISIBLE
+
         if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN) {
-            navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+            navigatorBottomSheet?.let { sheet ->
+                sheet.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+            }
         } else {
-            navigatorBottomSheet?.state = BottomSheetBehavior.STATE_EXPANDED
+            navigatorBottomSheet?.let { sheet ->
+                sheet.state = BottomSheetBehavior.STATE_EXPANDED
+            }
         }
     }
 
     private fun collapseNavigator() {
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
+
         if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN) {
-            navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
+            if (navigatorBottomSheet != null) {
+                navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
+            } else {
+                panel.visibility = View.GONE
+                coordinator?.visibility = View.GONE
+            }
+        } else {
+            panel.visibility = View.GONE
+            coordinator?.visibility = View.GONE
         }
-        // In dual-screen mode, navigator stays visible as companion
     }
 
     private fun isNavigatorVisible(): Boolean {
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return false
-        return panel.visibility == View.VISIBLE &&
-                (navigatorBottomSheet == null || navigatorBottomSheet?.state != BottomSheetBehavior.STATE_HIDDEN)
+        val isCoordinatorVisible = coordinator == null || coordinator.visibility == View.VISIBLE
+        val isPanelVisible = panel.visibility == View.VISIBLE
+        val isSheetNotHidden = navigatorBottomSheet == null || navigatorBottomSheet?.state != BottomSheetBehavior.STATE_HIDDEN
+        return isCoordinatorVisible && isPanelVisible && isSheetNotHidden
     }
 
     override fun onDestroy() {
