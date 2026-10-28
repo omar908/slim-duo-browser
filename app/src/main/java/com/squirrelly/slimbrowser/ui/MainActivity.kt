@@ -15,6 +15,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import androidx.annotation.Keep
+import com.google.gson.annotations.SerializedName
 import androidx.activity.viewModels
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import androidx.core.widget.doAfterTextChanged
@@ -781,12 +783,28 @@ open class MainActivity : AppCompatActivity() {
                     rawJson.removePrefix("\"").removeSuffix("\"").replace("\\\"", "\"").replace("\\\\", "\\")
                 }
 
-                data class RawLink(val text: String = "", val href: String = "",
-                                   val section: String? = null, val isExternal: Boolean = false)
-                data class RawMeta(val url: String = "", val title: String = "",
-                                   val lang: String = "en", val wordCount: Int = 0,
-                                   val bodyPreview: String = "")
-                data class ExtractionResult(val meta: RawMeta = RawMeta(), val links: List<RawLink> = emptyList())
+                @Keep
+                data class RawLink(
+                    @SerializedName("text") val text: String = "",
+                    @SerializedName("href") val href: String = "",
+                    @SerializedName("section") val section: String? = null,
+                    @SerializedName("isExternal") val isExternal: Boolean = false
+                )
+
+                @Keep
+                data class RawMeta(
+                    @SerializedName("url") val url: String = "",
+                    @SerializedName("title") val title: String = "",
+                    @SerializedName("lang") val lang: String = "en",
+                    @SerializedName("wordCount") val wordCount: Int = 0,
+                    @SerializedName("bodyPreview") val bodyPreview: String = ""
+                )
+
+                @Keep
+                data class ExtractionResult(
+                    @SerializedName("meta") val meta: RawMeta = RawMeta(),
+                    @SerializedName("links") val links: List<RawLink> = emptyList()
+                )
 
                 val result = Gson().fromJson(jsonStr, ExtractionResult::class.java)
 
