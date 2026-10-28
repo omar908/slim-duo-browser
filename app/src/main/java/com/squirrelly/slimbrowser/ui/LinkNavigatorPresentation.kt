@@ -2,9 +2,10 @@ package com.squirrelly.slimbrowser.ui
 
 import android.app.Presentation
 import android.content.Context
-import android.content.ContextWrapper
-import android.content.res.Resources
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
+import android.util.Log
 import android.view.Display
 import android.view.View
 import androidx.core.widget.doAfterTextChanged
@@ -21,11 +22,12 @@ import com.squirrelly.slimbrowser.data.ExtractedLink
  * display (e.g., the AYN Thor's bottom 4" screen).
  *
  * Key design choices:
- * - Context is wrapped with [R.style.Theme_SlimBrowser] so Material Components inflate correctly.
- *   Without this, [android.app.Presentation] uses the secondary display's bare system theme,
- *   causing [IllegalArgumentException] when inflating [TextInputLayout] or [TextInputEditText].
- * - Lifecycle observation is guarded to skip updates if the owner is no longer STARTED, preventing
- *   crashes when the Presentation is dismissed mid-delivery.
+ * - Uses the 3-argument [Presentation] constructor with [R.style.Theme_SlimBrowser] so that
+ *   Material Components resolve their required theme attributes correctly. The default 2-arg
+ *   constructor uses the secondary display's bare system theme via the internal
+ *   [android.app.Presentation.createPresentationContext] path, which resolves `presentationTheme`
+ *   from the system — not our app theme. Passing the theme ID directly bypasses that lookup.
+ * - Lifecycle observation is guarded to skip updates if the owner is no longer STARTED.
  */
 class LinkNavigatorPresentation(
     outerContext: Context,
@@ -33,17 +35,23 @@ class LinkNavigatorPresentation(
     private val lifecycleOwner: LifecycleOwner,
     private val viewModel: LinkNavigatorViewModel,
     private val onLinkTapped: (ExtractedLink) -> Unit
-) : Presentation(wrapWithAppTheme(outerContext), display) {
+) : Presentation(outerContext, display, R.style.Theme_SlimBrowser) {
 
     private lateinit var adapter: LinkNavigatorAdapter
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContentView(R.layout.panel_link_navigator)
+
+        try {
+            setContentView(R.layout.panel_link_navigator)
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to inflate panel_link_navigator on secondary display", e)
+            return
+        }
 
         // On the dedicated physical bottom screen:
         // - Hide the drag handle pill (not a bottom sheet)
-        // - Hide the close button (permanent companion, user doesn't dismiss it)
+        // - Hide the close button (permanent companion, user never dismisses it)
         findViewById<View>(R.id.sheetDragHandle)?.visibility = View.GONE
         findViewById<View>(R.id.btnCloseNavigator)?.visibility = View.GONE
 
@@ -58,9 +66,6 @@ class LinkNavigatorPresentation(
             viewModel.setQuery(text?.toString() ?: "")
         }
 
-        // Guard: only observe while the host Activity lifecycle is at least STARTED.
-        // Presentation.show() is called from onResume so this is normally satisfied, but
-        // defensive guarding prevents edge-case crashes during rapid rotation/display changes.
         viewModel.displayItems.observe(lifecycleOwner) { items ->
             if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
                 adapter.submitList(items)
@@ -76,18 +81,37 @@ class LinkNavigatorPresentation(
     }
 
     companion object {
+        private const val TAG = "LinkNavPresentation"
+
         /**
-         * Wraps [context] with [R.style.Theme_SlimBrowser] so that Material Components
-         * (TextInputLayout, TextInputEditText, etc.) can resolve their required theme attributes
-         * when inflated inside a [Presentation] on a secondary display.
+         * Shows a [LinkNavigatorPresentation] safely by deferring [show] to the next main-thread
+         * message loop iteration. This avoids a race where the host Activity window has not yet
+         * been fully attached to the WindowManager at the point [setupNavigatorForMode] is called
+         * inside [android.app.Activity.onCreate].
+         *
+         * @return The created presentation (already queued to show).
          */
-        private fun wrapWithAppTheme(context: Context): Context =
-            object : ContextWrapper(context) {
-                override fun getTheme(): android.content.res.Resources.Theme {
-                    val theme = super.getTheme()
-                    theme.applyStyle(R.style.Theme_SlimBrowser, true)
-                    return theme
+        fun createAndShow(
+            outerContext: Context,
+            display: Display,
+            lifecycleOwner: LifecycleOwner,
+            viewModel: LinkNavigatorViewModel,
+            onLinkTapped: (ExtractedLink) -> Unit
+        ): LinkNavigatorPresentation {
+            val presentation = LinkNavigatorPresentation(
+                outerContext, display, lifecycleOwner, viewModel, onLinkTapped
+            )
+            // Post to next looper cycle so the Activity window is fully ready
+            Handler(Looper.getMainLooper()).post {
+                try {
+                    if (!presentation.isShowing) {
+                        presentation.show()
+                    }
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to show LinkNavigatorPresentation on display ${display.displayId}", e)
                 }
             }
+            return presentation
+        }
     }
 }

@@ -1454,7 +1454,7 @@ open class MainActivity : AppCompatActivity() {
                 val secondaryDisplay = displayModeHelper.getSecondaryDisplay()
                 if (secondaryDisplay != null && (linkNavigatorPresentation == null || linkNavigatorPresentation?.display != secondaryDisplay)) {
                     linkNavigatorPresentation?.dismiss()
-                    linkNavigatorPresentation = LinkNavigatorPresentation(
+                    linkNavigatorPresentation = LinkNavigatorPresentation.createAndShow(
                         outerContext = this,
                         display = secondaryDisplay,
                         lifecycleOwner = this,
@@ -1462,9 +1462,7 @@ open class MainActivity : AppCompatActivity() {
                         onLinkTapped = { link ->
                             webView.loadUrl(link.href)
                         }
-                    ).apply {
-                        show()
-                    }
+                    )
                 }
             }
             DisplayModeHelper.Mode.FOLDABLE_DUAL_SCREEN -> {
