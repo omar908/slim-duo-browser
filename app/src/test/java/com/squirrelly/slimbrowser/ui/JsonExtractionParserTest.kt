@@ -58,18 +58,23 @@ class JsonExtractionParserTest {
 
     /**
      * Simulates the MainActivity parsing pipeline:
-     * strip JS quotes → Gson parse → map to domain types → update cache.
+     * robust unescape with JsonParser -> Gson parse -> map to domain types -> update cache.
      *
      * Returns the parsed [ExtractionResult] or null on failure.
      */
     private fun parseAndUpdate(rawJson: String, pageUrl: String = "https://fallback.com"): ExtractionResult? {
         if (rawJson == "null") return null
         return try {
-            val jsonStr = rawJson
-                .removePrefix("\"")
-                .removeSuffix("\"")
-                .replace("\\\"", "\"")
-                .replace("\\\\", "\\")
+            val jsonStr = try {
+                val parsedElement = com.google.gson.JsonParser.parseString(rawJson)
+                if (parsedElement.isJsonPrimitive && parsedElement.asJsonPrimitive.isString) {
+                    parsedElement.asString
+                } else {
+                    rawJson
+                }
+            } catch (e: Exception) {
+                rawJson.removePrefix("\"").removeSuffix("\"").replace("\\\"", "\"").replace("\\\\", "\\")
+            }
 
             val result = gson.fromJson(jsonStr, ExtractionResult::class.java)
 
@@ -210,5 +215,19 @@ class JsonExtractionParserTest {
         assertNotNull("Partial JSON should still parse meta", result)
         assertEquals("https://partial.com", BrowserContentCache.metadata.url)
         assertTrue("Links should be empty for partial JSON", BrowserContentCache.links.isEmpty())
+    }
+
+    @Test
+    fun `real world evaluateJavascript output with quotes and escapes parses cleanly`() {
+        // Simulates evaluateJavascript wrapping a stringified JSON containing escaped quotes and newlines
+        val rawWrappedJson = "\"{\\\"meta\\\":{\\\"url\\\":\\\"https://example.com\\\",\\\"title\\\":\\\"Article \\\\\\\"Breaking News\\\\\\\"\\\",\\\"lang\\\":\\\"en\\\",\\\"wordCount\\\":10,\\\"bodyPreview\\\":\\\"Line 1\\\\nLine 2\\\"},\\\"links\\\":[{\\\"text\\\":\\\"Click \\\\\\\"Here\\\\\\\"\\\",\\\"href\\\":\\\"https://example.com/page\\\",\\\"section\\\":\\\"Main\\\\nSection\\\",\\\"isExternal\\\":false}]}\""
+
+        val result = parseAndUpdate(rawWrappedJson)
+
+        assertNotNull("Complex escaped JSON from evaluateJavascript should parse without throwing", result)
+        assertEquals("Article \"Breaking News\"", BrowserContentCache.metadata.title)
+        assertEquals(1, BrowserContentCache.links.size)
+        assertEquals("Click \"Here\"", BrowserContentCache.links[0].text)
+        assertEquals("Main\nSection", BrowserContentCache.links[0].section)
     }
 }

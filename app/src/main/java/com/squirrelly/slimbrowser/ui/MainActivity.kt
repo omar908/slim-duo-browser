@@ -768,12 +768,18 @@ open class MainActivity : AppCompatActivity() {
         view.evaluateJavascript(js) { rawJson ->
             if (rawJson == null || rawJson == "null") return@evaluateJavascript
             try {
-                // Strip surrounding JS string quotes that evaluateJavascript adds
-                val jsonStr = rawJson
-                    .removePrefix("\"")
-                    .removeSuffix("\"")
-                    .replace("\\\"", "\"")
-                    .replace("\\\\", "\\")
+                // evaluateJavascript returns a JSON-encoded string (or stringified json).
+                // Use JsonParser to robustly unescape the outer string layer without breaking internal escapes.
+                val jsonStr = try {
+                    val parsedElement = com.google.gson.JsonParser.parseString(rawJson)
+                    if (parsedElement.isJsonPrimitive && parsedElement.asJsonPrimitive.isString) {
+                        parsedElement.asString
+                    } else {
+                        rawJson
+                    }
+                } catch (e: Exception) {
+                    rawJson.removePrefix("\"").removeSuffix("\"").replace("\\\"", "\"").replace("\\\\", "\\")
+                }
 
                 data class RawLink(val text: String = "", val href: String = "",
                                    val section: String? = null, val isExternal: Boolean = false)
@@ -1375,7 +1381,14 @@ open class MainActivity : AppCompatActivity() {
 
         // Entry point button in expanded controls
         findViewById<View>(R.id.btnPanelLinks)?.setOnClickListener {
-            linkNavigatorViewModel.loadFromCache()
+            // Immediately sync with the live DOM in addition to loading from cache
+            val currentUrl = webView.url ?: ""
+            if (currentUrl.isNotEmpty()) {
+                linkNavigatorViewModel.setLoading(true)
+                extractPageContent(webView, currentUrl)
+            } else {
+                linkNavigatorViewModel.loadFromCache()
+            }
             expandNavigator()
             // Close active status bar panel
             findViewById<View>(R.id.expandedControls)?.visibility = View.GONE
