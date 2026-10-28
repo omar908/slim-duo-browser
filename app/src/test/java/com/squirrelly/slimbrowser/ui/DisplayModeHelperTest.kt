@@ -2,9 +2,13 @@ package com.squirrelly.slimbrowser.ui
 
 import android.app.Activity
 import android.graphics.Rect
+import android.hardware.display.DisplayManager
+import android.view.Display
 import androidx.window.layout.FoldingFeature
 import androidx.window.layout.WindowLayoutInfo
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Before
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -19,16 +23,19 @@ import org.robolectric.annotation.Config
 class DisplayModeHelperTest {
 
     private lateinit var activity: Activity
+    private lateinit var displayManager: DisplayManager
     private lateinit var helper: DisplayModeHelper
 
     @Before
     fun setUp() {
         activity = Robolectric.buildActivity(Activity::class.java).setup().get()
-        helper = DisplayModeHelper(activity)
+        displayManager = mock(DisplayManager::class.java)
+        `when`(displayManager.displays).thenReturn(emptyArray())
+        helper = DisplayModeHelper(activity, displayManager = displayManager)
     }
 
     @Test
-    fun noFoldingFeature_emitsSingleScreenMode() {
+    fun noFoldingFeature_noSecondaryDisplay_emitsSingleScreenMode() {
         val windowLayoutInfo = mock(WindowLayoutInfo::class.java)
         `when`(windowLayoutInfo.displayFeatures).thenReturn(emptyList())
 
@@ -37,7 +44,51 @@ class DisplayModeHelperTest {
     }
 
     @Test
-    fun horizontalFoldFlat_emitsDualScreenMode() {
+    fun secondaryDisplayPresent_emitsSecondaryDisplayMode() {
+        val defaultDisplay = mock(Display::class.java)
+        `when`(defaultDisplay.displayId).thenReturn(Display.DEFAULT_DISPLAY)
+
+        val secondaryDisplay = mock(Display::class.java)
+        `when`(secondaryDisplay.displayId).thenReturn(1) // AYN Thor secondary display ID
+
+        `when`(displayManager.displays).thenReturn(arrayOf(defaultDisplay, secondaryDisplay))
+
+        val retrievedSecondary = helper.getSecondaryDisplay()
+        assertNotNull(retrievedSecondary)
+        assertEquals(1, retrievedSecondary?.displayId)
+
+        val mode = helper.determineMode(null)
+        assertEquals(DisplayModeHelper.Mode.SECONDARY_DISPLAY, mode)
+    }
+
+    @Test
+    fun secondaryDisplayPresent_takesPrecedenceOverFoldable() {
+        val secondaryDisplay = mock(Display::class.java)
+        `when`(secondaryDisplay.displayId).thenReturn(2)
+        `when`(displayManager.displays).thenReturn(arrayOf(secondaryDisplay))
+
+        val foldingFeature = mock(FoldingFeature::class.java)
+        `when`(foldingFeature.orientation).thenReturn(FoldingFeature.Orientation.HORIZONTAL)
+        `when`(foldingFeature.state).thenReturn(FoldingFeature.State.FLAT)
+
+        val windowLayoutInfo = mock(WindowLayoutInfo::class.java)
+        `when`(windowLayoutInfo.displayFeatures).thenReturn(listOf(foldingFeature))
+
+        val mode = helper.determineMode(windowLayoutInfo)
+        assertEquals(DisplayModeHelper.Mode.SECONDARY_DISPLAY, mode)
+    }
+
+    @Test
+    fun noSecondaryDisplay_returnsNullSecondaryDisplay() {
+        val defaultDisplay = mock(Display::class.java)
+        `when`(defaultDisplay.displayId).thenReturn(Display.DEFAULT_DISPLAY)
+        `when`(displayManager.displays).thenReturn(arrayOf(defaultDisplay))
+
+        assertNull(helper.getSecondaryDisplay())
+    }
+
+    @Test
+    fun horizontalFoldFlat_emitsFoldableDualScreenMode() {
         val foldingFeature = mock(FoldingFeature::class.java)
         `when`(foldingFeature.orientation).thenReturn(FoldingFeature.Orientation.HORIZONTAL)
         `when`(foldingFeature.state).thenReturn(FoldingFeature.State.FLAT)
@@ -47,11 +98,11 @@ class DisplayModeHelperTest {
         `when`(windowLayoutInfo.displayFeatures).thenReturn(listOf(foldingFeature))
 
         val mode = helper.determineMode(windowLayoutInfo)
-        assertEquals(DisplayModeHelper.Mode.DUAL_SCREEN, mode)
+        assertEquals(DisplayModeHelper.Mode.FOLDABLE_DUAL_SCREEN, mode)
     }
 
     @Test
-    fun horizontalFoldHalfOpened_emitsDualScreenMode() {
+    fun horizontalFoldHalfOpened_emitsFoldableDualScreenMode() {
         val foldingFeature = mock(FoldingFeature::class.java)
         `when`(foldingFeature.orientation).thenReturn(FoldingFeature.Orientation.HORIZONTAL)
         `when`(foldingFeature.state).thenReturn(FoldingFeature.State.HALF_OPENED)
@@ -61,7 +112,7 @@ class DisplayModeHelperTest {
         `when`(windowLayoutInfo.displayFeatures).thenReturn(listOf(foldingFeature))
 
         val mode = helper.determineMode(windowLayoutInfo)
-        assertEquals(DisplayModeHelper.Mode.DUAL_SCREEN, mode)
+        assertEquals(DisplayModeHelper.Mode.FOLDABLE_DUAL_SCREEN, mode)
     }
 
     @Test
@@ -83,17 +134,21 @@ class DisplayModeHelperTest {
         helper.startListening { mode ->
             observedMode = mode
         }
-        // Listener registered without throwing
+        assertEquals(DisplayModeHelper.Mode.SINGLE_SCREEN, observedMode)
         helper.stopListening()
     }
 
     @Test
-    fun stopListening_callbackNotFiredAfterStop() {
+    fun stopListening_cancelsJobAndUnregistersListener() {
         var callCount = 0
         helper.startListening {
             callCount++
         }
+        assertEquals(1, callCount) // Delivered initial mode
         helper.stopListening()
-        assertEquals(0, callCount)
+
+        // Calling stopListening again is safe and idempotent
+        helper.stopListening()
+        assertEquals(1, callCount)
     }
 }

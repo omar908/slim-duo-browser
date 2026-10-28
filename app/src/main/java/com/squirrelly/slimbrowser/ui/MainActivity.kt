@@ -54,6 +54,7 @@ open class MainActivity : AppCompatActivity() {
     private var currentDisplayMode = DisplayModeHelper.Mode.SINGLE_SCREEN
     private var navigatorBottomSheet: BottomSheetBehavior<View>? = null
     private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
+    private var linkNavigatorPresentation: LinkNavigatorPresentation? = null
 
     companion object {
         const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
@@ -1111,7 +1112,7 @@ open class MainActivity : AppCompatActivity() {
     private fun setupBackHandling() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (isNavigatorVisible()) {
+                if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN && isNavigatorVisible()) {
                     collapseNavigator()
                 } else if (customView != null) {
                     webView.webChromeClient?.onHideCustomView()
@@ -1195,6 +1196,8 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        linkNavigatorPresentation?.dismiss()
+        linkNavigatorPresentation = null
         if (::displayModeHelper.isInitialized) {
             displayModeHelper.stopListening()
         }
@@ -1439,13 +1442,43 @@ open class MainActivity : AppCompatActivity() {
 
     private fun setupNavigatorForMode(mode: DisplayModeHelper.Mode, panel: View) {
         val dragHandle = panel.findViewById<View>(R.id.sheetDragHandle)
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         when (mode) {
-            DisplayModeHelper.Mode.DUAL_SCREEN -> {
+            DisplayModeHelper.Mode.SECONDARY_DISPLAY -> {
+                // Secondary physical screen (AYN Thor bottom screen):
+                // Hide and dismiss in-window bottom sheet on primary screen
+                navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
+                panel.visibility = View.GONE
+                coordinator?.visibility = View.GONE
+
+                val secondaryDisplay = displayModeHelper.getSecondaryDisplay()
+                if (secondaryDisplay != null && (linkNavigatorPresentation == null || linkNavigatorPresentation?.display != secondaryDisplay)) {
+                    linkNavigatorPresentation?.dismiss()
+                    linkNavigatorPresentation = LinkNavigatorPresentation(
+                        outerContext = this,
+                        display = secondaryDisplay,
+                        lifecycleOwner = this,
+                        viewModel = linkNavigatorViewModel,
+                        onLinkTapped = { link ->
+                            webView.loadUrl(link.href)
+                        }
+                    ).apply {
+                        show()
+                    }
+                }
+            }
+            DisplayModeHelper.Mode.FOLDABLE_DUAL_SCREEN -> {
+                linkNavigatorPresentation?.dismiss()
+                linkNavigatorPresentation = null
+                coordinator?.visibility = View.VISIBLE
+                panel.visibility = View.VISIBLE
                 navigatorBottomSheet?.state = BottomSheetBehavior.STATE_EXPANDED
                 navigatorBottomSheet?.isDraggable = false
                 dragHandle?.visibility = View.GONE
             }
             DisplayModeHelper.Mode.SINGLE_SCREEN -> {
+                linkNavigatorPresentation?.dismiss()
+                linkNavigatorPresentation = null
                 navigatorBottomSheet?.isDraggable = true
                 navigatorBottomSheet?.peekHeight =
                     (resources.displayMetrics.heightPixels * 0.5).toInt()
@@ -1455,6 +1488,11 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun expandNavigator() {
+        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+            linkNavigatorViewModel.loadFromCache()
+            return
+        }
+
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
         coordinator?.visibility = View.VISIBLE
@@ -1475,12 +1513,17 @@ open class MainActivity : AppCompatActivity() {
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
 
-        navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
-        panel.visibility = View.GONE
-        coordinator?.visibility = View.GONE
+        if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN) {
+            navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
+            panel.visibility = View.GONE
+            coordinator?.visibility = View.GONE
+        }
     }
 
     private fun isNavigatorVisible(): Boolean {
+        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY && linkNavigatorPresentation?.isShowing == true) {
+            return true
+        }
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return false
         val isCoordinatorVisible = coordinator == null || coordinator.visibility == View.VISIBLE
