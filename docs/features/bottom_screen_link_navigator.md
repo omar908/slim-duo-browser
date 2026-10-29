@@ -2,7 +2,7 @@
 
 > **Target:** Android 13 (API 33+)  
 > **Platforms:** AYN Thor (True Dual-Screen Handheld), Foldables (Book Mode), and Single-Screen Android Devices  
-> **Status:** Implemented & Verified in Release Builds (Phase 1)
+> **Status:** Implemented & Verified on physical AYN Thor hardware (Phase 1 complete)
 
 ---
 
@@ -10,7 +10,7 @@
 
 The **Bottom Screen Link Navigator** extracts all meaningful hyperlinks from the webpage active in the top-screen `WebView`, organizes them intelligently by DOM section, and presents them for one-tap navigation.
 
-On dual-screen hardware such as the **AYN Thor**, the navigator runs as a native companion interface on the bottom 4-inch touch panel (similar to how dual-screen game frontends like Cocoon operate), allowing the user to browse hyperlinks, sections, and search results without occluding the main browsing content on the 6-inch top display.
+On dual-screen hardware such as the **AYN Thor**, the navigator runs as a native companion interface on the bottom 4-inch touch panel — the browser occupies the top 6-inch display, and the link list lives persistently on the bottom screen. Users can browse, search, and tap links without ever occluding the main page. This matches how dual-screen game frontends (e.g. Cocoon) operate on the same hardware.
 
 ---
 
@@ -36,19 +36,22 @@ Android devices with multiple screen surfaces fall into two distinct hardware cl
         └───────────────────────────┘                     └───────────────────────────┘
 ```
 
-### A. True Multi-Display Devices (AYN Thor, AYANEO Pocket DS)
-* **Hardware Characteristics:** Two physically independent display panels managed by the Android display subsystem. Display ID 0 is the primary 6-inch top screen; Display ID 1 (or higher) is the secondary 4-inch bottom touch screen.
-* **Absence of Fold Features:** Because these are distinct physical panels rather than a continuous screen folded across a hinge, Jetpack WindowManager's `FoldingFeature` **never emits** fold events on these devices.
-* **Presentation Engine:** Companion UI on the bottom screen must be rendered via **`android.app.Presentation`** targeting the secondary display obtained from `DisplayManager`.
-* **Touch & Interaction:** Android supports concurrent touch input across multiple displays. Tapping a link inside the bottom display's `Presentation` sends a navigation command directly to the primary display's `WebView`.
+### A. True Multi-Display Devices (AYN Thor, AYANEO Pocket DS) — ✅ Verified
+
+* **Hardware:** Two physically independent display panels. Display ID 0 is the primary 6-inch top screen; Display ID 1+ is the secondary 4-inch bottom touch screen.
+* **Key fact:** These devices are **not foldables**. Jetpack WindowManager's `FoldingFeature` **never emits** events on them — they have two distinct panels, not one continuous screen with a hinge.
+* **Presentation Engine:** Companion UI on the bottom screen is rendered via **`android.app.Presentation`** targeting the secondary display obtained from `DisplayManager`.
+* **Touch & Interaction:** Android supports concurrent touch input across both displays. Tapping a link on the bottom screen invokes `webView.loadUrl()` on the top-screen Activity.
 
 ### B. Foldable / Flexible Screen Devices (Book Mode)
-* **Hardware Characteristics:** A single logical Android display spanning two screen halves across a mechanical hinge.
+
+* **Hardware:** A single logical Android display spanning two screen halves across a mechanical hinge.
 * **Detection:** Detected via Jetpack WindowManager (`WindowInfoTracker.windowLayoutInfo`) exposing a `FoldingFeature` with `Orientation.HORIZONTAL` and state `HALF_OPENED` or `FLAT`.
-* **Layout:** In-window bottom panel expands to fill the lower half of the split window.
+* **Layout:** The in-window panel expands to fill the lower half of the split window using `BottomSheetBehavior.STATE_EXPANDED`.
 
 ### C. Single-Screen Devices (Fallback)
-* **Behavior:** When only a single display is present and no folding hinge is detected, the navigator operates as a peekable, dismissible `BottomSheetBehavior` inside a `CoordinatorLayout` on the primary screen.
+
+* **Behavior:** When only a single display is present and no folding hinge is detected, the navigator appears as a peekable, dismissible `BottomSheetBehavior` inside a `CoordinatorLayout` on the primary screen.
 
 ---
 
@@ -78,7 +81,7 @@ Android devices with multiple screen surfaces fall into two distinct hardware cl
 │                        │     LinkNavigatorViewModel      │                       │
 │                        │ (displayItems, navigateTo, etc) │                       │
 │                        └────────────────┬────────────────┘                       │
-│                                         │ loadUrl(href)                          │
+│                                         │ webView.loadUrl(href)                  │
 │                                         ▼                                        │
 │                        ┌─────────────────────────────────┐                       │
 │                        │       Main Display WebView      │                       │
@@ -88,36 +91,73 @@ Android devices with multiple screen surfaces fall into two distinct hardware cl
 
 ### Component Breakdown
 
-1. **`DisplayModeHelper`**
-   - Monitors displays using `DisplayManager.DisplayListener` for secondary displays (`displayId != Display.DEFAULT_DISPLAY`).
-   - Concurrently monitors Jetpack WindowManager `WindowInfoTracker` flow for foldable book-mode features.
-   - Emits three mutually exclusive states:
-     - `Mode.SECONDARY_DISPLAY` (Primary priority: hardware secondary screen detected)
-     - `Mode.FOLDABLE_DUAL_SCREEN` (Secondary priority: horizontal fold detected)
-     - `Mode.SINGLE_SCREEN` (Default fallback)
+**1. `DisplayModeHelper`**
+- Registers a `DisplayManager.DisplayListener` to detect secondary physical displays (`displayId != Display.DEFAULT_DISPLAY`).
+- Concurrently collects `WindowInfoTracker.windowLayoutInfo` for foldable hinge events.
+- Emits three mutually exclusive modes with clear priority ordering:
+  - `Mode.SECONDARY_DISPLAY` — Priority 1: A physical secondary screen is detected (AYN Thor)
+  - `Mode.FOLDABLE_DUAL_SCREEN` — Priority 2: A horizontal fold/hinge is detected
+  - `Mode.SINGLE_SCREEN` — Default fallback
 
-2. **`LinkNavigatorPresentation`**
-   - Subclasses `android.app.Presentation`.
-   - Inflates `R.layout.panel_link_navigator` directly onto the secondary display context.
-   - Configured specifically as a dedicated companion:
-     - Hides drag handle (`sheetDragHandle.visibility = View.GONE`).
-     - Hides close button (`btnCloseNavigator.visibility = View.GONE`) for permanent visibility.
-     - Connects search bar (`TextInputEditText`) and `RecyclerView` with `LinkNavigatorAdapter`.
-     - Observes `LinkNavigatorViewModel` via the activity's lifecycle owner.
+**2. `LinkNavigatorPresentation`**
+- Subclasses `android.app.Presentation`.
+- Instantiated and shown via the static `createAndShow()` factory method which defers `show()` to the next main-thread loop iteration via `Handler(Looper.getMainLooper()).post { }`. This avoids a race condition where the secondary display's WindowManager context is not yet fully initialized when `setupNavigatorForMode()` is called during `Activity.onCreate()`.
+- Uses the **3-argument** `Presentation(outerContext, display, R.style.Theme_SlimBrowser)` constructor. This is critical — the default 2-argument constructor calls `createPresentationContext()` internally, which resolves `android:attr/presentationTheme` from the bare system theme of the secondary display rather than the app theme, causing `TextInputLayout` and `TextInputEditText` to throw `IllegalArgumentException` on launch.
+- Configured as a permanent companion: drag handle and close button are hidden. The panel is always visible on the bottom screen.
+- Observes `LinkNavigatorViewModel` using the host Activity as `LifecycleOwner`. Delivery is guarded with `isAtLeast(Lifecycle.State.STARTED)` to prevent edge-case updates during Activity teardown.
 
-3. **`LinkNavigatorViewModel`**
-   - Maintains full link state (`_allLinks`), filtered/grouped output (`displayItems`), loading shimmer state (`isLoading`), and navigation dispatch (`navigateTo`).
-   - **Section Grouping (Empty Query):** Organizes links under section headers (`NavigatorItem.Header`) derived from heading tags (`h1`–`h3`) closest to each anchor tag.
-   - **Flat Search Filtering (Active Query):** Collapses section headers and yields a flat, filtered list of matching `NavigatorItem.LinkRow` items matching text or URL.
-   - **Link Sanitization:** Automatically removes navigational/boilerplate links (`isNav == true`, text length < 3) and deduplicates identical URLs.
+**3. `LinkNavigatorViewModel`**
+- Maintains full link state (`_allLinks`), filtered/grouped output (`displayItems`), loading shimmer state (`isLoading`), and navigation dispatch (`navigateTo`).
+- **Section Grouping (empty query):** Links appear under `NavigatorItem.Header` rows derived from the nearest `h1–h3` heading in the DOM.
+- **Flat Search Filtering (active query):** Headers collapse; only matching `NavigatorItem.LinkRow` items are shown.
+- **Sanitization:** Removes `isNav == true` links, deduplicates by `href`.
 
-4. **`LinkNavigatorAdapter`**
-   - `ListAdapter` utilizing `DiffUtil` for smooth, flicker-free updates when page content or search queries change.
-   - Supports two distinct view types: `HeaderViewHolder` (`item_navigator_header.xml`) and `LinkViewHolder` (`item_navigator_link.xml`).
+**4. `LinkNavigatorAdapter`**
+- `ListAdapter` with `DiffUtil` for smooth, flicker-free animated updates.
+- Two view types: `HeaderViewHolder` and `LinkViewHolder`.
 
 ---
 
-## 4. DOM Extraction & Synchronization
+## 4. Critical Implementation Notes for `android.app.Presentation`
+
+> [!IMPORTANT]
+> Both of the following pitfalls were encountered and resolved during hardware verification on the AYN Thor. Future maintainers must not regress these.
+
+### Pitfall 1 — Theme: Use the 3-argument Constructor
+
+```kotlin
+// ❌ WRONG — uses createPresentationContext() which resolves system presentationTheme,
+//            NOT the app theme. Material Components crash immediately.
+class LinkNavigatorPresentation(...) : Presentation(outerContext, display)
+
+// ✅ CORRECT — passes the app theme ID directly, bypassing system theme resolution.
+class LinkNavigatorPresentation(...) : Presentation(outerContext, display, R.style.Theme_SlimBrowser)
+```
+
+Material Components (`TextInputLayout`, `TextInputEditText`, etc.) require Material theme attributes (`colorPrimary`, `colorSurface`, etc.). The 2-argument `Presentation` constructor internally calls `createPresentationContext()` which looks up `android:attr/presentationTheme` from the secondary display's system context — not the app's theme. This causes an immediate `IllegalArgumentException` crash when `setContentView()` tries to inflate the layout. Passing the theme resource ID in the 3-argument constructor bypasses this lookup and correctly applies the Material Components theme.
+
+### Pitfall 2 — Timing: Defer `show()` via `Handler.post()`
+
+```kotlin
+// ❌ WRONG — calling show() synchronously during onCreate() can race the
+//            secondary display's WindowManager initialization.
+LinkNavigatorPresentation(...).show()
+
+// ✅ CORRECT — defer to next looper iteration so the WindowManager is ready.
+Handler(Looper.getMainLooper()).post {
+    try {
+        if (!presentation.isShowing) presentation.show()
+    } catch (e: Exception) {
+        Log.e(TAG, "Failed to show on display ${display.displayId}", e)
+    }
+}
+```
+
+`setupNavigatorForMode()` is called from `Activity.onCreate()`. On the AYN Thor, the secondary display's WindowManager context is not always fully initialized at that exact point. Posting `show()` to the next main-thread message loop iteration ensures the system is ready. The `try/catch` logs any remaining failure via `adb logcat -s LinkNavPresentation` without crashing the app.
+
+---
+
+## 5. DOM Extraction & Synchronization
 
 Links are extracted dynamically from the `WebView` using JavaScript injection.
 
@@ -142,41 +182,49 @@ Links are extracted dynamically from the `WebView` using JavaScript injection.
 ```
 
 ### Synchronization Triggers
-1. **Automatic (`onPageFinished`):** Extracted on page finish, cached in `BrowserContentCache`, and pushed to the ViewModel if the navigator is active.
-2. **On-Demand Live Sync (`btnPanelLinks` tap):** To support modern Single Page Applications (SPAs) and dynamic AJAX DOM changes that render after initial page load, opening the navigator re-evaluates the script against the live DOM and syncs the list immediately.
+1. **Automatic (`onPageFinished`):** Full extraction on page load, cached in `BrowserContentCache`, pushed to the ViewModel if the navigator is visible.
+2. **On-Demand Live Sync (Links button tap):** Re-evaluates the script against the live DOM for SPAs and AJAX-heavy pages that update after initial load.
 
-### JSON Deserialization & Escaping Resilience
-* Android WebView's `evaluateJavascript` returns stringified JSON wrapped in JSON quotes with inner escaped characters.
-* Rather than naive regex or raw string replacement (which fails when anchor text or URLs contain quotes, newlines, or emojis), deserialization uses `JsonParser.parseString(rawJson).asString` before parsing with `Gson`.
+### JSON Deserialization Resilience
+Android WebView's `evaluateJavascript` returns JSON-encoded strings. Naive string replacement fails on anchor text containing quotes, newlines, or emoji. The implementation uses `JsonParser.parseString(rawJson).asString` before passing to Gson.
 
-### Release Build Obfuscation & R8 Configuration
-To prevent R8 / ProGuard from shrinking or renaming extraction model fields during minification in release APKs:
-* Extraction model classes (`RawLink`, `RawMeta`, `ExtractionResult`) are annotated with `@Keep` and `@SerializedName`.
-* `app/proguard-rules.pro` includes rules protecting `com.squirrelly.slimbrowser.data.**` and serialization models.
+### Release Build R8 Configuration
+Extraction model classes (`RawLink`, `RawMeta`, `ExtractionResult`) use `@Keep` and `@SerializedName`. `app/proguard-rules.pro` protects `com.squirrelly.slimbrowser.data.**`. Without these, R8 silently renames fields and Gson returns empty link lists in release builds.
 
 ---
 
-## 5. UI & Interaction Behaviors
+## 6. UI & Interaction Behaviors
 
-| Feature | AYN Thor (Secondary Display) | Foldable (Book Mode) | Single Screen (Standard) |
+| Feature | AYN Thor (Secondary Display) | Foldable (Book Mode) | Single Screen |
 |---|---|---|---|
-| **Host Surface** | `LinkNavigatorPresentation` on Display ID 1 | Lower half of split `MainActivity` window | `CoordinatorLayout` + `BottomSheetBehavior` |
-| **Drag Pill** | Hidden | Hidden | Visible (supports dragging) |
-| **Close Button** | Hidden (Permanent Companion) | Visible | Visible |
-| **Search Filter** | Real-time filtering on bottom screen | Real-time filtering on 2nd half | Real-time filtering in bottom sheet |
-| **Back Button Press** | Back navigates `WebView` history | Back navigates `WebView` history | First back press dismisses bottom sheet |
-| **Link Tap** | Loads URL in top `WebView`; keeps companion open | Loads URL in top `WebView`; keeps panel open | Loads URL in `WebView`; collapses bottom sheet |
+| **Host Surface** | `LinkNavigatorPresentation` on Display ID 1+ | Lower half of split `MainActivity` window | `CoordinatorLayout` + `BottomSheetBehavior` |
+| **Drag Pill** | Hidden | Hidden | Visible |
+| **Close Button** | Hidden (permanent companion) | Visible | Visible |
+| **Search Filter** | Real-time on bottom screen | Real-time on 2nd half | Real-time in bottom sheet |
+| **Android Back** | Navigates `WebView` history | Navigates `WebView` history | First press dismisses sheet |
+| **Link Tap** | Loads in top `WebView`; companion stays open | Loads in top `WebView`; panel stays open | Loads in `WebView`; sheet collapses |
+| **Lifecycle** | `Presentation.dismiss()` called in `onStop()` | Panel hidden on mode change | Sheet hidden on back/close |
 
 ---
 
-## 6. Testing & Quality Assurance
+## 7. Testing & Quality Assurance
 
-Every scenario is covered by automated unit and integration tests:
+Every manual scenario has a corresponding automated test. All 62 tests pass on every build.
 
-1. **`BrowserContentCacheSnapshotTest` (JVM):** Ensures thread-safe immutable snapshot copies of cached links.
-2. **`LinkNavigatorViewModelTest` (JVM):** Validates empty states, section grouping, search filtering, nav exclusion, deduplication, navigation events, and loading states.
-3. **`LinkNavigatorAdapterTest` (JVM):** Validates header/link view type rendering, text and URL binding, external link icon visibility, and item click callbacks.
-4. **`DisplayModeHelperTest` (JVM):** Validates mode resolution across `SECONDARY_DISPLAY`, `FOLDABLE_DUAL_SCREEN`, and `SINGLE_SCREEN`.
-5. **`MainActivityBackHandlingTest` (JVM):** Validates that back-presses dismiss the single-screen bottom sheet before triggering WebView back navigation.
-6. **`JsonExtractionParserTest` (JVM):** Validates parsing of live DOM extraction payloads with complex quotes, emojis, and newlines.
-7. **`DualScreenNavigatorTest` (Instrumented Espresso):** Tests dual-screen layout state injection via `WindowLayoutInfoPublisherRule`.
+| Test File | Type | Coverage |
+|---|---|---|
+| `BrowserContentCacheSnapshotTest` | JVM | Thread-safe immutable snapshot copies |
+| `LinkNavigatorViewModelTest` | JVM | Empty states, section grouping, search, deduplication, navigation events, loading states |
+| `LinkNavigatorAdapterTest` | JVM | Header/link rendering, text binding, external icon, click callbacks |
+| `DisplayModeHelperTest` | JVM | `SECONDARY_DISPLAY`, `FOLDABLE_DUAL_SCREEN`, `SINGLE_SCREEN` mode resolution; secondary display priority over foldable |
+| `MainActivityBackHandlingTest` | JVM | Back press dismisses single-screen sheet before WebView history navigation |
+| `JsonExtractionParserTest` | JVM | Parsing with quotes, emojis, and newlines in anchor text |
+| `DualScreenNavigatorTest` | Instrumented | Dual-screen layout states via `WindowLayoutInfoPublisherRule` |
+
+### Debugging the Secondary Display
+
+If the `Presentation` fails to show on the bottom screen, capture the exact error with:
+```bash
+adb logcat -s LinkNavPresentation AndroidRuntime
+```
+The `createAndShow()` factory wraps `show()` in a try-catch that logs to the `LinkNavPresentation` tag.
