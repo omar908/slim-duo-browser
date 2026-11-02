@@ -32,7 +32,7 @@ The runner preserves existing `JAVA_TOOL_OPTIONS`, restores them afterward, remo
 
 ## Current regression coverage
 
-The full debug JVM suite passes: **69 tests across 13 suites, no failures or skips**. The run includes real Android resource processing and Kotlin compilation, superseding the earlier source-only checks.
+The full debug JVM suite passes: **218 tests across 20 suites, no failures or skips**. The run includes real Android resource processing and Kotlin compilation, superseding the earlier source-only checks.
 
 Recent regressions covered:
 
@@ -51,8 +51,45 @@ Robolectric coverage does not replace hardware checks. On the Thor, retain check
 
 The job runs `bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest` using the checked-in Gradle wrapper. Bash handles the wrapper's non-executable file mode. The Android SDK comes from the runner setup, so CI does not require a checked-in `local.properties`, emulator, signing keys, or the local Windows workaround.
 
+It also runs `:app:assembleDebugAndroidTest` to compile the instrumentation APK and catch
+device-test API/type errors. This compiles those tests; it does not execute them.
+
 The [Gradle setup action](https://github.com/gradle/actions/blob/main/docs/setup-gradle.md) caches Gradle dependencies and validates wrapper JARs. Pull requests only read the cache. The workflow grants read-only repository contents access, cancels older runs for the same ref, and limits jobs to 20 minutes. A failed test fails the job.
 
 HTML reports and JUnit XML results are uploaded as **jvm-test-reports**, including on test failures, and retained for 14 days. Find them under the workflow run's **Artifacts** section. If setup fails before reports exist, the upload step warns rather than obscuring the original failure.
 
 The workflow will start running after it is pushed. Making **JVM regression tests** a required merge check is a separate repository ruleset/branch-protection setting; this file does not change those settings. Device instrumentation and Thor hardware checks remain separate from this JVM pipeline.
+
+## Privacy policy and enforcement prototype
+
+The `privacy` JVM suites cover 36 combinations of independent global/site modes plus
+temporary overrides, content precedence, canonical identity, persistence/migration,
+incognito isolation, resets, concurrent snapshot reads, scoped rule matching, and
+compatibility exceptions. Run just these suites with:
+
+```powershell
+.\scripts\test.ps1 -TcpLoopback -Offline -TestFilter 'com.squirrelly.slimbrowser.privacy.*'
+```
+
+With a connected test device/emulator, run the real-WebView prototype:
+
+```powershell
+.\gradlew.bat :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.squirrelly.slimbrowser.privacy.WebViewPolicyPrototypeTest
+```
+
+On machines affected by the documented socket startup issue, use the same scoped Java
+TCP fallback when invoking device Gradle tasks. A healthy development environment does
+not need it. Running connected instrumentation installs the debug/test APKs; use a test
+device/profile. The three synthetic-page cases verify JavaScript enabled/disabled before
+load and prove that denying an external script request does not deny inline execution.
+They never request real site content. They are a first enforcement probe, not evidence
+for complete NoScript parity or coverage of redirects, workers, cache, or all navigation
+paths. Those need additional device fixtures before live enforcement is enabled.
+
+The device-test APK compiled successfully locally. It also required fixing the existing
+foldable fixture to use the installed Window testing 1.2 API (computed window bounds).
+No connected device/emulator was available to execute instrumentation in this phase.
+
+The user subsequently confirmed that the build retains existing behavior on physical
+AYN Thor hardware. The WebView enforcement prototype still requires its own instrumented
+test run; the compatibility confirmation does not establish new enforcement coverage.

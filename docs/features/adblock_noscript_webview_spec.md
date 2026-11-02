@@ -1,8 +1,59 @@
 # AdBlock & NoScript — Built-in Filtering and Site Policies
 
-> **Status:** Proposed architecture and implementation plan; not implemented.
+> **Status:** Policy foundation and constrained filter prototype implemented; production
+> enforcement, Settings/Site controls integration, and device validation remain pending.
 > **Purpose:** Revamp built-in ad/tracker filtering and add NoScript-style content
 > permissions, with global defaults and site-level overrides.
+
+## Implementation progress
+
+The phase-1 foundation is in `app/src/main/java/com/squirrelly/slimbrowser/privacy/`:
+
+- `ContentPolicy`: canonical origin/host keys, independent modes, content precedence,
+  scoped AdBlock exceptions, source-labelled decisions, immutable snapshots.
+- `ContentPolicyStore`: atomic publication, saved and per-tab temporary policies,
+  engine-specific reset/revoke, legacy default migration, and incognito isolation.
+- `PreferencesContentPolicyPersistence`: versioned explicit JSON encoding, corrupt-data
+  diagnostics, future-schema protection, and no serialization of temporary permissions.
+- `ContentPolicyEvaluator`: combined engine-neutral decisions, including both blocking
+  reasons when AdBlock and NoScript would deny the same request.
+- `DomainFilterRules`: an indexed, constrained compiler/evaluator that preserves the
+  supported rule scopes and exceptions rather than broadening them into host blocks.
+
+These components are **not yet connected** to live WebView/OkHttp interception, Settings,
+or tab lifecycle hooks. Existing browser behavior is unchanged. They provide the tested
+contract for those adapters; they do not implement a user-visible NoScript switch yet.
+
+The full JVM suite has **218 passing tests**, including 149 new policy/filter cases.
+`WebViewPolicyPrototypeTest` adds three instrumentation cases for whole-document script
+denial and external-request blocking versus inline execution. The instrumentation APK
+compiles, but no device/emulator was connected, so those cases have not been executed.
+Phase 1's device evidence gate therefore remains open. See [testing instructions](../testing.md#privacy-policy-and-enforcement-prototype).
+
+The user subsequently tested this build on physical AYN Thor hardware and confirmed that
+existing behavior still works as before. This is a compatibility check of the current
+app, not execution of the new WebView instrumentation prototype or validation of live
+NoScript enforcement, which is not connected yet.
+
+### Initial filter support matrix
+
+| Rule feature | Prototype behavior |
+| --- | --- |
+| Hosts/raw-domain lists | Exact host matches, aliases and comments; canonical hostnames |
+| `||host^` and `@@||host^` | Host-boundary/subdomain matching and exception precedence |
+| Literal paths, trailing `|` / `^` | Preserve prefix/end/separator semantics; no path broadening |
+| Resource-type options | `script`, `subdocument`, `font`, `media`, `image`, `stylesheet`, `document`, and negation; unknown types do not satisfy type restrictions |
+| `domain=` include/exclude | Preserve page-host scope with hostname boundaries |
+| `third-party` / `~third-party` | Use registrable-domain comparison, not substring checks |
+| Page-wide `@@...$document` exceptions | Unsupported; block activation of the entire candidate snapshot |
+| Other options, wildcards, arbitrary regex, cosmetics, scriptlets, rewrites | Unsupported, reported with source/line diagnostics |
+
+Any unsupported network exception prevents evaluation/activation (`canActivate=false`)
+instead of silently removing an unbreak rule. A future source updater must retain the
+previous good snapshot in that case. This intentionally means existing full EasyList,
+uBlock, and AdGuard source sets are not automatically compatible with this prototype.
+Before deployment, evaluate compatibility and performance against real source lists;
+choose between expanding this bounded engine or integrating a maintained engine.
 
 ## Scope and implementation order
 

@@ -44,6 +44,10 @@ jobs:
         # The wrapper is tracked without an executable bit; invoke it through Bash.
         run: bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
 
+      - name: Compile device regression tests
+        # Check instrumentation sources without requiring a connected device or emulator.
+        run: bash ./gradlew --no-daemon --stacktrace :app:assembleDebugAndroidTest
+
       - name: Upload test reports
         if: always()
         uses: actions/upload-artifact@v7
