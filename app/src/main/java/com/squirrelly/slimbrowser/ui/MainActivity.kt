@@ -146,44 +146,25 @@ open class MainActivity : AppCompatActivity() {
         val historyDbName = if (isIncognito) "history_incognito.db" else "history.db"
         historyManager = com.squirrelly.slimbrowser.data.HistoryManager(this, historyDbName)
 
-        // "Active Status Bar" - The Unorthodox UI
-        // We make the Status Bar area interactive and use it as the "Header".
-        // The WebView will be padded DOWN so it doesn't overlap.
-        
+        // Reserve the actual app header height, even when immersive system insets are zero.
         val activeStatusBar = findViewById<View>(R.id.activeStatusBar)
         val statusBarHeader = findViewById<View>(R.id.statusBarHeader)
-        val webView = findViewById<View>(R.id.webView)
         val swipeRefresh = findViewById<View>(R.id.swipeRefreshLayout)
+        val minimumHeaderHeight = statusBarHeader.minimumHeight
+
+        statusBarHeader.addOnLayoutChangeListener { header, _, _, _, _, _, _, _, _ ->
+            val params = swipeRefresh.layoutParams as android.widget.FrameLayout.LayoutParams
+            // Only reserve the persistent header; expanded controls remain an overlay.
+            if (params.topMargin != header.bottom) {
+                params.topMargin = header.bottom
+                swipeRefresh.layoutParams = params
+            }
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(activeStatusBar) { view, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            
-            // "Immersive / Beside Notch"
-            // We DO NOT pad the view down. We let it fill the status bar area.
-            // The content (text) will naturally center or we can add small padding if needed.
-            // We set the padding to 0 or very small to keep it strict.
-            view.setPadding(0, 0, 0, 0) // Full bleed
-            
-            // Adjust WebView to start just below this "Active Bar"
-            // If the Active Bar is *inside* the status bar area, we just need to push WebView down by the exact status bar height.
-            // NO EXTRA BUFFER to avoid "wasting space".
-            val params = swipeRefresh.layoutParams as android.widget.FrameLayout.LayoutParams
-            
-            // Exact System Bar Height
-            val headerHeight = insets.top
-            
-            params.topMargin = headerHeight
-            swipeRefresh.layoutParams = params
-            
-            // Update the ActiveStatusBar height to match. 
-            // It will act as the background for the status bar area.
-            view.minimumHeight = headerHeight
-            
-            // Should we set layout params height too?
-            // view.layoutParams.height = headerHeight 
-            // FrameLayout layout params are tricky to cast here without checking parent, 
-            // but minimumHeight + View adjustment usually works.
-            
+            view.setPadding(0, 0, 0, 0)
+            statusBarHeader.minimumHeight = maxOf(minimumHeaderHeight, insets.top)
             WindowInsetsCompat.CONSUMED
         }
 
