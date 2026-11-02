@@ -18,6 +18,8 @@ On other platforms, run `./gradlew :app:testDebugUnitTest` directly. Reports are
 
 ## Windows loopback startup workaround
 
+For automated runs, see the [GitHub Actions pipeline](#github-actions-pipeline) below; its Linux runner does not use this Windows-specific workaround.
+
 If Gradle fails before running tasks with `Unable to establish loopback connection` and a nested `UnixDomainSockets.connect` / `Invalid argument: connect` error, use:
 
 ```powershell
@@ -42,3 +44,15 @@ Recent regressions covered:
 - Existing cache snapshots, tab state, extraction parsing, display-mode resolution, list adapters, and single-screen Back handling.
 
 Robolectric coverage does not replace hardware checks. On the Thor, retain checks for correct display placement, touch/search/link interactions, leaving and returning to the app, and display reconnection. Foldable layout behavior and other physical devices require separate device or instrumentation checks.
+
+## GitHub Actions pipeline
+
+[`.github/workflows/tests.yml`](../.github/workflows/tests.yml) defines the **Android tests** workflow. Every branch push and pull request runs the **JVM regression tests** job on Ubuntu 24.04 with Temurin JDK 17, Android platform 34, and build tools 34.0.0. Manual dispatch is also available once the workflow is on the repository's default branch.
+
+The job runs `bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest` using the checked-in Gradle wrapper. Bash handles the wrapper's non-executable file mode. The Android SDK comes from the runner setup, so CI does not require a checked-in `local.properties`, emulator, signing keys, or the local Windows workaround.
+
+The [Gradle setup action](https://github.com/gradle/actions/blob/main/docs/setup-gradle.md) caches Gradle dependencies and validates wrapper JARs. Pull requests only read the cache. The workflow grants read-only repository contents access, cancels older runs for the same ref, and limits jobs to 20 minutes. A failed test fails the job.
+
+HTML reports and JUnit XML results are uploaded as **jvm-test-reports**, including on test failures, and retained for 14 days. Find them under the workflow run's **Artifacts** section. If setup fails before reports exist, the upload step warns rather than obscuring the original failure.
+
+The workflow will start running after it is pushed. Making **JVM regression tests** a required merge check is a separate repository ruleset/branch-protection setting; this file does not change those settings. Device instrumentation and Thor hardware checks remain separate from this JVM pipeline.
