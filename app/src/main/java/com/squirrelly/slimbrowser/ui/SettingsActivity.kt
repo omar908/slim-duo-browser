@@ -14,6 +14,8 @@ import okhttp3.Request
 import android.net.Uri
 import android.widget.Toast
 import android.content.Intent
+import com.squirrelly.slimbrowser.privacy.*
+import com.squirrelly.slimbrowser.ui.bottomscreen.SiteControlsView
 
 open class SettingsActivity : AppCompatActivity() {
 
@@ -23,6 +25,7 @@ open class SettingsActivity : AppCompatActivity() {
     private lateinit var btnUpdate: Button
     private lateinit var btnChangeDns: Button
     private lateinit var btnTestDns: Button
+    private lateinit var privacyProfile: PrivacyProfile
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Apply Dynamic Colors (Material You)
@@ -30,6 +33,7 @@ open class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         val isIncognito = intent.getBooleanExtra("is_incognito", false)
+        privacyProfile = BrowserPrivacy.profile(this, isIncognito)
         if (isIncognito) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
@@ -79,31 +83,46 @@ open class SettingsActivity : AppCompatActivity() {
         val switchAutoUpdate = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchAutoUpdate)
         
         if (switchEnableAdBlock != null) {
-            val isEnabled = adPrefs.getBoolean("enable_ad_block", true)
+            val isEnabled = privacyProfile.store.snapshot.global.adBlockEnabledByDefault
             switchEnableAdBlock.isChecked = isEnabled
+            switchEnableAdBlock.isEnabled = privacyProfile.canEdit
             
             // Initial Visibility
-            val visibility = if (isEnabled) View.VISIBLE else View.GONE
+            val visibility = View.VISIBLE // Site overrides can enable AdBlock even when the default is off.
             switchAutoUpdate?.visibility = visibility
             btnUpdate.visibility = visibility
             tvStatus.visibility = visibility
             
             switchEnableAdBlock.setOnCheckedChangeListener { _, isChecked ->
-                adPrefs.edit().putBoolean("enable_ad_block", isChecked).apply()
-                
-                if (!isChecked) {
-                    clearBrowserCache()
-                    android.widget.Toast.makeText(this, "AdBlocking Disabled & Cache Cleared", android.widget.Toast.LENGTH_SHORT).show()
+                if (privacyProfile.store.snapshot.global.adBlockEnabledByDefault != isChecked) {
+                    try { privacyProfile.setAdBlockDefault(isChecked) }
+                    catch (_: RuntimeException) {
+                        switchEnableAdBlock.isChecked = privacyProfile.store.snapshot.global.adBlockEnabledByDefault
+                        Toast.makeText(this, R.string.privacy_edit_error, Toast.LENGTH_LONG).show()
+                    }
                 }
-                
-                // Toggle dependencies
-                val v = if (isChecked) View.VISIBLE else View.GONE
-                switchAutoUpdate?.visibility = v
-                btnUpdate.visibility = v
-                tvStatus.visibility = v
-                findViewById<View>(R.id.btnManageSources).visibility = v
             }
         }
+
+        findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchQueueNavigation).apply {
+            isChecked = privacyProfile.queueAutomaticNavigations
+            setOnCheckedChangeListener { _, checked -> privacyProfile.setQueueAutomaticNavigations(checked) }
+        }
+        val site = intent.getStringExtra(PrivacyProfile.SITE_EXTRA)?.let { SiteKey.fromUrl(it) }
+        findViewById<View>(R.id.btnCurrentSitePolicy).apply {
+            isEnabled = site != null
+            setOnClickListener { if (site != null) showSiteControls(site, intent.getStringExtra(PrivacyProfile.TAB_EXTRA)) }
+        }
+        findViewById<View>(R.id.btnSavedSitePolicies).setOnClickListener {
+            val sites = privacyProfile.store.snapshot.sites.filterValues { it != SiteContentPolicy() }.keys.sortedBy { it.origin }
+            if (sites.isEmpty()) Toast.makeText(this, R.string.privacy_no_saved_sites, Toast.LENGTH_SHORT).show()
+            else androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_saved_sites)
+                .setItems(sites.map { it.origin }.toTypedArray()) { _, index ->
+                    val target = sites[index]
+                    showSiteControls(target, if (target == site) intent.getStringExtra(PrivacyProfile.TAB_EXTRA) else null)
+                }.show()
+        }
+        if (!privacyProfile.canEdit) findViewById<TextView>(R.id.tvPrivacyNotice).setText(R.string.privacy_storage_error)
 
         // Auto Update Blocklist Switch
         if (switchAutoUpdate != null) {
@@ -465,8 +484,7 @@ open class SettingsActivity : AppCompatActivity() {
         tvStatus.text = "Rules Loaded: $countString\nLast Updated: $timeString"
         tvCurrentDns.text = "Current DNS: ${selectedDns.name}\n${selectedDns.url}"
 
-        val adBlockEnabled = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE).getBoolean("enable_ad_block", true)
-        val visibility = if (adBlockEnabled) View.VISIBLE else View.GONE
+        val visibility = View.VISIBLE
         findViewById<View>(R.id.btnManageSources).visibility = visibility
         findViewById<View>(R.id.switchAutoUpdate).visibility = visibility
         btnUpdate.visibility = visibility
@@ -479,6 +497,22 @@ open class SettingsActivity : AppCompatActivity() {
             btnUpdate.text = "Force Update Blocklist"
             btnUpdate.isEnabled = true
         }
+    }
+
+    private fun showSiteControls(site: SiteKey, tabId: String?) {
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val page = BrowserPageContext(tabId, site.origin)
+        val controls = SiteControlsView(dialog.context, this, privacyProfile) {
+            if (tabId != null) {
+                privacyProfile.requestReload(page)
+                dialog.dismiss()
+                finish()
+            } else dialog.dismiss()
+        }
+        controls.bind(page)
+        dialog.setContentView(controls)
+        dialog.setOnDismissListener { controls.close() }
+        dialog.show()
     }
 
     override fun onStart() {

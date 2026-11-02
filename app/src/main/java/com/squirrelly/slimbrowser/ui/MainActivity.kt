@@ -18,6 +18,7 @@ import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
 import androidx.annotation.Keep
 import com.google.gson.annotations.SerializedName
 import androidx.activity.viewModels
+import androidx.lifecycle.MutableLiveData
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -34,6 +35,8 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
 import com.squirrelly.slimbrowser.ui.bottomscreen.LinkNavigatorModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.SiteControlsModule
+import com.squirrelly.slimbrowser.privacy.*
 import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -52,7 +55,11 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var leftIndicator: android.view.View
     private lateinit var rightIndicator: android.view.View
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
-    @Volatile private var currentMainHost: String? = null
+    private lateinit var privacyProfile: PrivacyProfile
+    @Volatile private var requestPage = BrowserPageContext(null, null)
+    private val privacyPage = MutableLiveData(requestPage)
+    private var appliedPrivacyRevision = 0L
+    private var appliedPrivacySnapshot = ContentPolicySnapshot()
 
     // Link Navigator components
     private val linkNavigatorViewModel: LinkNavigatorViewModel by viewModels()
@@ -64,13 +71,13 @@ open class MainActivity : AppCompatActivity() {
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
     // Register new built-in modules here; display/window code is independent of their UI.
     private val bottomScreenModules: List<BottomScreenModule> by lazy {
-        listOf(LinkNavigatorModule(linkNavigatorViewModel))
+        listOf(LinkNavigatorModule(linkNavigatorViewModel), SiteControlsModule(privacyProfile, privacyPage) { reloadBrowserPage() })
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
             override val page = bottomScreenViewModel.page
             override fun openUrl(url: String) {
-                if (url.isNotBlank()) webView.loadUrl(url)
+                if (url.isNotBlank()) loadBrowserUrl(url)
             }
         }
     }
@@ -95,6 +102,7 @@ open class MainActivity : AppCompatActivity() {
         hideSystemUI()
 
         isIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
+        privacyProfile = BrowserPrivacy.profile(this, isIncognito)
         
         if (isIncognito) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
@@ -172,7 +180,7 @@ open class MainActivity : AppCompatActivity() {
         
         swipeRefreshLayout = findViewById(R.id.swipeRefreshLayout)
         swipeRefreshLayout.setOnRefreshListener {
-            this.webView.reload()
+            reloadBrowserPage()
             // Also update domain just in case
             updateDomainLabel(this.webView.url)
         }
@@ -196,7 +204,7 @@ open class MainActivity : AppCompatActivity() {
         // Load Current Tab (Restored or New)
         val currentTab = TabManager.getCurrentTab()
         if (currentTab != null) {
-            this.webView.loadUrl(currentTab.url)
+            loadBrowserUrl(currentTab.url)
         }
         
         leftIndicator = findViewById(R.id.leftGestureIndicator)
@@ -215,7 +223,7 @@ open class MainActivity : AppCompatActivity() {
         setupLinkNavigator()
 
         // Auto-Update Blocklist (Silent)
-        NetworkManager.checkForUpdates(this)
+        NetworkManager.checkForUpdates(this, privacyProfile.adBlockMayBeUsed)
     }
 
     private fun setupActiveStatusBar() {
@@ -277,7 +285,7 @@ open class MainActivity : AppCompatActivity() {
         // Navigation Actions
         backBtn.setOnClickListener { 
             if (webView.canGoBack()) {
-                webView.goBack()
+                navigateBrowserHistory(-1)
                 // Update UI slightly later to reflect new state? 
                 // WebView state updates async. 
                 // onPageStarted will handle it.
@@ -286,7 +294,7 @@ open class MainActivity : AppCompatActivity() {
         
         fwdBtn.setOnClickListener { 
             if (webView.canGoForward()) {
-                 webView.goForward()
+                 navigateBrowserHistory(1)
             }
         }
         
@@ -306,7 +314,7 @@ open class MainActivity : AppCompatActivity() {
                      "https://www.google.com/search?q=${java.net.URLEncoder.encode(raw, "UTF-8")}"
                 }
                 
-                webView.loadUrl(url)
+                loadBrowserUrl(url)
                 closePanel()
             }
         }
@@ -340,6 +348,8 @@ open class MainActivity : AppCompatActivity() {
             val activityClass: Class<out SettingsActivity> = if (isIncognito) IncognitoSettingsActivity::class.java else SettingsActivity::class.java
             val intent = android.content.Intent(this, activityClass)
             intent.putExtra("is_incognito", isIncognito)
+            intent.putExtra(PrivacyProfile.SITE_EXTRA, SiteKey.fromUrl(webView.url ?: "")?.origin)
+            intent.putExtra(PrivacyProfile.TAB_EXTRA, TabManager.getCurrentTab()?.id)
             startActivity(intent)
             closePanel()
         }
@@ -488,33 +498,18 @@ open class MainActivity : AppCompatActivity() {
                 if (request == null) return null
                 val url = request.url.toString()
                 
-                if (request.isForMainFrame) {
-                    currentMainHost = request.url.host
-                }
-
                 // 1. Video Pipeline: Intercept resource loads (e.g. video tags)
                 val isVideo = isVideoUrl(url)
                 if (isVideo && !isAdUrl(url)) {
                     addVideoToQueue(url)
                 }
 
-                // 2. Ad Blocking (Master Toggle)
-                val adPrefs = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE)
-                val isAdBlockEnabled = adPrefs.getBoolean("enable_ad_block", true)
-
-                if (isAdBlockEnabled) {
-                     val host = request.url.host
-                     
-                     // FIRST-PARTY WHITELIST: Never block resources from the same site the user is visiting.
-                     // We use a volatile variable updated on the UI thread to avoid crashing background threads.
-                     val mainHost = currentMainHost
-                     val isFirstParty = host != null && mainHost != null && (host == mainHost || host.endsWith(".$mainHost"))
-
-                     // For videos, we only block if isAdUrl confirmed it's an ad (handled above)
-                     // Here we block general hosts (first-party and video URLs are still allowed).
-                     if (host != null && !isFirstParty && NetworkManager.shouldBlock(host)) {
-                          return WebResourceResponse("text/plain", "utf-8", null)
-                     }
+                // One site-aware gate before either native networking or the DoH proxy.
+                val decision = BrowserAdBlockPolicy.evaluate(privacyProfile.store.snapshot, requestPage,
+                    url, request.isForMainFrame, NetworkManager::shouldBlock)
+                if (decision.blocked) {
+                    return WebResourceResponse("text/plain", "utf-8", 403, "Blocked by AdBlock",
+                        mapOf("Cache-Control" to "no-store"), java.io.ByteArrayInputStream(byteArrayOf()))
                 }
 
                 // 3. DNS Enforcement (Proxy via OkHttp with DoH)
@@ -526,9 +521,7 @@ open class MainActivity : AppCompatActivity() {
             
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 super.onPageStarted(view, url, favicon)
-                url?.let {
-                    currentMainHost = android.net.Uri.parse(it).host
-                }
+                url?.let { preparePageContext(it) }
                 updateDomainLabel(url)
                 detectedVideos.clear()
                 refreshVideoQueueUI()
@@ -582,6 +575,7 @@ open class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                synchronizeCommittedPageContext(view, url)
                 swipeRefresh?.isRefreshing = false
 
                 // "Refresh Stale UI"
@@ -606,10 +600,21 @@ open class MainActivity : AppCompatActivity() {
                     extractPageContent(view, url)
                 }
             }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                synchronizeCommittedPageContext(view, url)
+            }
             
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                 val url = request?.url?.toString() ?: return false
+                // Embedded player/frame navigation is handled by request filtering, not a top-level queue.
+                if (!request.isForMainFrame) return false
+                fun allowNavigation(): Boolean {
+                    if (request.isForMainFrame) preparePageContext(url)
+                    return false
+                }
                 
                 // Intercept direct video clicks
                 if (isVideoUrl(url)) {
@@ -617,54 +622,31 @@ open class MainActivity : AppCompatActivity() {
                     return true
                 }
                 
-                val host = request?.url?.host
-                val currentHost = android.net.Uri.parse(view?.url).host
-
-                // ... (Rest of logic)
-                
-                // 2. Refined Redirect Logic
-                // ...
-                val trustedNavigations = listOf("google.com", "bing.com", "yahoo.com", "duckduckgo.com")
-                if (host != null && (trustedNavigations.any { host.contains(it) } || 
-                                     (currentHost != null && trustedNavigations.any { currentHost.contains(it) }) ||
-                                     host == currentHost)) {
-                    return false
-                }
-                
-                // ...
-                
                 // Check gesture for others
                 val hitType = view?.hitTestResult?.type ?: WebView.HitTestResult.UNKNOWN_TYPE
                 val isUserGesture = hitType == WebView.HitTestResult.SRC_ANCHOR_TYPE || 
                                     hitType == WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE
                 
-                // Check Redirect Block (Only if AdBlock is Enabled)
-                val adPrefs = this@MainActivity.getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE)
-                val isAdBlockEnabled = adPrefs.getBoolean("enable_ad_block", true)
-                
-                if (isAdBlockEnabled && !isUserGesture) {
+                // Navigation queuing has its own setting; it is not an AdBlock rule.
+                val isUserNavigation = request.hasGesture() || isUserGesture
+                if (BrowserNavigationPolicy.shouldQueue(url, view?.url, request.isForMainFrame,
+                        isUserNavigation, privacyProfile.queueAutomaticNavigations)) {
                     showRedirectQueuePrompt(url)
                     return true 
                 }
 
-                return false 
+                return allowNavigation()
             }
             
             private fun isAdUrl(url: String): Boolean {
-                 val adPrefs = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE)
-                 if (!adPrefs.getBoolean("enable_ad_block", true)) return false
-
-                 val uri = android.net.Uri.parse(url)
-                 val host = uri.host ?: return false
                  val lowerUrl = url.lowercase()
-
-                 if (NetworkManager.shouldBlock(host)) return true
-
-                 return lowerUrl.contains("/ads/") ||
+                 return BrowserAdBlockPolicy.evaluate(privacyProfile.store.snapshot, requestPage, url, false) { host ->
+                     NetworkManager.shouldBlock(host) || lowerUrl.contains("/ads/") ||
                         lowerUrl.contains("/ad/") ||
                         lowerUrl.contains("doubleclick") ||
                         lowerUrl.contains("googlesyndication") ||
                         lowerUrl.contains("adservice")
+                 }.blocked
             }
             
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -898,7 +880,7 @@ open class MainActivity : AppCompatActivity() {
                 row.setOnClickListener {
                     TabManager.switchTo(index)
                     val current = TabManager.getCurrentTab()
-                    if (current != null) webView.loadUrl(current.url)
+                    if (current != null) loadBrowserUrl(current.url)
                     if (!isIncognito) TabManager.saveState(this@MainActivity)
                     refreshTabsUI()
                     dialog.dismiss()
@@ -909,12 +891,13 @@ open class MainActivity : AppCompatActivity() {
                     val closedIndex = index
                     val closedTab = tab
                     TabManager.closeTab(index)
+                    privacyProfile.closeTab(tab.id)
                     if (!isIncognito) TabManager.saveState(this@MainActivity)
                     val newCurrent = TabManager.getCurrentTab()
                     if (newCurrent != null && webView.url != newCurrent.url) {
-                         webView.loadUrl(newCurrent.url)
+                         loadBrowserUrl(newCurrent.url)
                     } else if (newCurrent == null) {
-                        webView.loadUrl("https://www.google.com")
+                        loadBrowserUrl("https://www.google.com")
                     }
                     refreshTabsUI()
 
@@ -944,7 +927,7 @@ open class MainActivity : AppCompatActivity() {
              TabManager.addTab("https://www.google.com", "New Tab")
              if (!isIncognito) TabManager.saveState(this)
              val newTab = TabManager.getCurrentTab()
-             if (newTab != null) webView.loadUrl(newTab.url)
+             if (newTab != null) loadBrowserUrl(newTab.url)
              refreshTabsUI()
              dialog.dismiss()
         }
@@ -985,7 +968,7 @@ open class MainActivity : AppCompatActivity() {
                  
                  // 2. Click to Open
                  tv.setOnClickListener {
-                     webView.loadUrl(url)
+                     loadBrowserUrl(url)
                      snackContainer.removeView(tv)
                      snackContainer.visibility = View.GONE
                  }
@@ -1075,7 +1058,7 @@ open class MainActivity : AppCompatActivity() {
         builder.setItems(options) { _, which ->
             when (which) {
                 0 -> launchNativePlayer(url)
-                1 -> webView.loadUrl(url)
+                1 -> loadBrowserUrl(url)
             }
         }
         
@@ -1116,7 +1099,7 @@ open class MainActivity : AppCompatActivity() {
             startActivity(chooser)
         } catch (e: Exception) {
             android.widget.Toast.makeText(this, "No external video player found", android.widget.Toast.LENGTH_SHORT).show()
-            webView.loadUrl(url)
+            loadBrowserUrl(url)
         }
     }
 
@@ -1134,7 +1117,7 @@ open class MainActivity : AppCompatActivity() {
                 } else if (customView != null) {
                     webView.webChromeClient?.onHideCustomView()
                 } else if (webView.canGoBack()) {
-                    webView.goBack()
+                    navigateBrowserHistory(-1)
                 } else {
                     isEnabled = false
                     onBackPressedDispatcher.onBackPressed()
@@ -1152,10 +1135,57 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun synchronizeCommittedPageContext(view: WebView?, callbackUrl: String?) {
+        if (view == null || view !== webView) return
+        val visibleUrl = view.url ?: return
+        val visibleSite = SiteKey.fromUrl(visibleUrl) ?: return
+        // Ignore an old page's late completion after navigation to another origin.
+        if (callbackUrl?.let { SiteKey.fromUrl(it) } != visibleSite) return
+        if (requestPage.url != visibleUrl || requestPage.tabId != TabManager.getCurrentTab()?.id)
+            preparePageContext(visibleUrl)
+    }
+
+    private fun preparePageContext(url: String) {
+        requestPage = BrowserPageContext(TabManager.getCurrentTab()?.id, url)
+        privacyPage.value = requestPage
+        appliedPrivacyRevision = privacyProfile.revision
+        appliedPrivacySnapshot = privacyProfile.store.snapshot
+    }
+
+    private fun loadBrowserUrl(url: String) {
+        preparePageContext(url)
+        webView.loadUrl(url)
+    }
+
+    private fun reloadBrowserPage() {
+        preparePageContext(webView.url ?: requestPage.url ?: "about:blank")
+        webView.reload()
+    }
+
+    private fun navigateBrowserHistory(offset: Int) {
+        val history = webView.copyBackForwardList()
+        val target = history.currentIndex + offset
+        if (target in 0 until history.size) preparePageContext(history.getItemAtIndex(target).url)
+        if (offset < 0) webView.goBack() else webView.goForward()
+    }
+
     override fun onResume() {
         super.onResume()
         webView.onResume()
         hideSystemUI()
+        if (appliedPrivacyRevision != privacyProfile.revision)
+            NetworkManager.checkForUpdates(this, privacyProfile.adBlockMayBeUsed)
+        val approvedReload = privacyProfile.consumeReloadRequest(requestPage)
+        if (approvedReload) reloadBrowserPage()
+        else if (appliedPrivacyRevision != privacyProfile.revision) {
+            val needsReload = BrowserAdBlockPolicy.requiresReload(appliedPrivacySnapshot, privacyProfile.store.snapshot, requestPage)
+            appliedPrivacyRevision = privacyProfile.revision
+            appliedPrivacySnapshot = privacyProfile.store.snapshot
+            if (needsReload) androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_reload_title)
+                .setMessage(R.string.privacy_reload_warning)
+                .setPositiveButton(R.string.privacy_reload) { _, _ -> reloadBrowserPage() }
+                .setNegativeButton(android.R.string.cancel, null).show()
+        }
         
         // Re-apply settings (Data Saver)
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
@@ -1172,6 +1202,7 @@ open class MainActivity : AppCompatActivity() {
 
     private fun performIncognitoCleanup() {
         if (!isIncognito) return
+        BrowserPrivacy.endPrivateSession()
         
         try {
             // Aggressive Cleanup
@@ -1260,7 +1291,7 @@ open class MainActivity : AppCompatActivity() {
         if (intent.data != null) {
             val url = intent.data.toString()
             if (url.isNotEmpty()) {
-                webView.loadUrl(url)
+                loadBrowserUrl(url)
             }
         }
     }
@@ -1336,13 +1367,13 @@ open class MainActivity : AppCompatActivity() {
                     if (deltaY < maxSwipeY && Math.abs(deltaX) > minSwipeX) {
                         if (touchStartX < edgeWidth && deltaX > minSwipeX) {
                             if (webView.canGoBack()) {
-                                webView.goBack()
+                                navigateBrowserHistory(-1)
                                 hideIndicators()
                                 return true 
                             }
                         } else if (touchStartX > (screenWidth - edgeWidth) && deltaX < -minSwipeX) {
                             if (webView.canGoForward()) {
-                                webView.goForward()
+                                navigateBrowserHistory(1)
                                 hideIndicators()
                                 return true
                             }
@@ -1460,7 +1491,7 @@ open class MainActivity : AppCompatActivity() {
 
         linkNavigatorViewModel.navigateTo.observe(this) { url ->
             if (!url.isNullOrBlank()) {
-                webView.loadUrl(url)
+                loadBrowserUrl(url)
                 linkNavigatorViewModel.onNavigationHandled()
             }
         }

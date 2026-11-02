@@ -152,7 +152,7 @@
         android:id="@+id/switchEnableAdBlock"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="Enable Ad Blocking"
+        android:text="@string/privacy_adblock_default"
         android:textSize="16sp"
         android:textStyle="bold"
         android:textColor="?android:attr/textColorPrimary"
@@ -160,6 +160,42 @@
         android:checked="true"
         android:background="?attr/selectableItemBackground"
         android:layout_marginBottom="8dp"/>
+
+    <TextView
+        android:id="@+id/tvPrivacyNotice"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_defaults_help"
+        android:layout_marginBottom="8dp" />
+
+    <Button
+        android:id="@+id/btnCurrentSitePolicy"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_site_controls" />
+
+    <Button
+        android:id="@+id/btnSavedSitePolicies"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_saved_sites" />
+
+    <com.google.android.material.switchmaterial.SwitchMaterial
+        android:id="@+id/switchQueueNavigation"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_navigation_queue" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_navigation_help" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_noscript_pending"
+        android:layout_marginBottom="16dp" />
 
     <!-- Auto Update Blocklist -->
     <com.google.android.material.switchmaterial.SwitchMaterial

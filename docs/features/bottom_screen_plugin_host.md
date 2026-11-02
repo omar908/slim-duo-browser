@@ -2,7 +2,10 @@
 
 ## Scope
 
-The secondary display now hosts trusted, compiled-in UI modules. The Link Navigator is the first registered module. Adding another module does not require changing display detection, Presentation theming, or foreground restoration.
+The secondary display hosts trusted, compiled-in UI modules. Links and Site controls are
+registered in `MainActivity`. Adding another module does not require changing display
+detection, Presentation theming, or foreground restoration. The user verified saved site
+policy persistence and per-site AdBlock overrides in the updated release APK on Thor.
 
 This is an in-process extension interface, not an APK loader or a third-party plugin SDK. The existing exported Content Provider and page broadcasts are a separate companion-app interface; their permission model is unchanged by this refactor. Single-screen bottom-sheet and foldable layouts continue using the existing Link Navigator UI directly.
 
@@ -34,8 +37,14 @@ Source files live in `app/src/main/java/com/squirrelly/slimbrowser/ui/bottomscre
 | `BottomScreenModuleHost` | Registry validation, tool selector, mounting, and per-module lifecycle |
 | `BottomScreenPresentation` | Explicitly themed secondary-display window and deferred show/cancellation |
 | `LinkNavigatorModule` | Existing link layout, adapter, search, loading state, and navigation binding |
+| `SiteControlsModule` / `SiteControlsView` | AdBlock site-policy UI, shared with the Settings bottom sheet |
 
 The selector is hidden with one registered module. With multiple modules, a spinner lists their localized titles. IDs must be nonblank and unique; an unknown saved ID falls back to the first registered module. Only the selected module is mounted.
+
+Site controls receives an injected profile command facade, observable tab/page context, and
+a reload callback. It does not own the WebView. Its view has a per-mount lifecycle and is
+disposed on unmount or sheet dismissal. The module currently edits AdBlock modes only;
+NoScript enforcement remains gated. See [the blocking spec](adblock_noscript_webview_spec.md).
 
 ## Browser data and actions
 
@@ -99,7 +108,7 @@ Use the provided lifecycle owner for page observation and lifecycle-aware work. 
 
 Automated coverage includes registry selection/fallback, switching modules, observer removal, background delivery suspension, action routing, and secondary-window recreation on the same Activity. The Link Navigator module test checks shared data, search restoration, loading state, and link taps through the host services. The existing Link Navigator tests continue covering search/grouping/navigation behavior. Presentation tests also cover cancellation of queued show and disposal of page observers on dismissal.
 
-The initial refactor was checked with an offline Kotlin type-check because Gradle startup was blocked by a Java Unix-domain socket error. A scoped TCP loopback fallback now lets Gradle run normally: all 69 JVM tests pass, including these module-host tests, real resource processing, and application/test compilation. See [Running regression tests](../testing.md) for commands, the optional Windows workaround, and coverage details.
+The initial refactor was checked with an offline Kotlin type-check because Gradle startup was blocked by a Java Unix-domain socket error. A scoped TCP loopback fallback now lets Gradle run normally: the full JVM suite passes, including these module-host tests, real resource processing, and application/test compilation. See [Running regression tests](../testing.md) for commands, the optional Windows workaround, and coverage details.
 
 The user confirmed that this plugin-host refactor works on physical AYN Thor hardware, following the earlier confirmations of the link-only Presentation and foreground fix. This confirms the refactor's working Thor behavior without implying that every regression scenario below was exercised.
 

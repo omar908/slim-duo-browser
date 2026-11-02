@@ -8,7 +8,7 @@ interface ContentPolicyPersistence {
 
 /**
  * One instance per browser profile/session, shared by that profile's future consumers.
- * Incognito loads a private copy and never writes to persistence. Not yet wired to UI.
+ * Incognito loads a private copy and never writes to persistence. BrowserPrivacy shares it with UI.
  */
 class ContentPolicyStore(private val persistence: ContentPolicyPersistence, private val incognito: Boolean = false) {
     @Volatile var snapshot: ContentPolicySnapshot = persistence.load().let { ContentPolicySnapshot(it.global, it.sites) }

@@ -1,0 +1,31 @@
+<resources>
+    <string name="privacy_site_controls">Site controls</string>
+    <string name="privacy_saved_sites">Saved site policies</string>
+    <string name="privacy_no_saved_sites">No saved site policies yet.</string>
+    <string name="privacy_adblock_default">Enable AdBlock by default</string>
+    <string name="privacy_defaults_help">Sites can override the global AdBlock default. Source management remains available when the default is off.</string>
+    <string name="privacy_noscript_pending">NoScript is not active yet. Its WebView enforcement still needs device validation; script permissions are unchanged.</string>
+    <string name="privacy_navigation_queue">Queue automatic cross-site navigation</string>
+    <string name="privacy_navigation_help">Separate from AdBlock. Turning this off permits automatic cross-site navigation and may allow unwanted redirects.</string>
+    <string name="privacy_inherit">Use global setting</string>
+    <string name="privacy_enable_site">Enable for this site</string>
+    <string name="privacy_disable_site">Disable for this site</string>
+    <string name="privacy_temporary">Only in this tab until it closes</string>
+    <string name="privacy_apply">Apply and reload…</string>
+    <string name="privacy_reset_site">Reset AdBlock for this site…</string>
+    <string name="privacy_reload_title">Reload this page?</string>
+    <string name="privacy_reload_warning">New requests use the current policy. Reload to refresh existing content. Unsaved page input may be lost.</string>
+    <string name="privacy_reload">Reload</string>
+    <string name="privacy_on">On</string>
+    <string name="privacy_off">Off</string>
+    <string name="privacy_source_global">global default</string>
+    <string name="privacy_source_site">saved site policy</string>
+    <string name="privacy_source_private_site">private-session site policy</string>
+    <string name="privacy_private_session_help">Private mode: changes here last only for this private session. Regular saved policies are not changed.</string>
+    <string name="privacy_source_temporary">temporary tab policy</string>
+    <string name="privacy_effective_adblock">AdBlock: %1$s · %2$s</string>
+    <string name="privacy_no_site">Open an HTTP or HTTPS page to manage its policy.</string>
+    <string name="privacy_site_help">This applies to the site’s requests, including third-party players. Filtering DNS providers can still block domains. NoScript policies are not changed.</string>
+    <string name="privacy_storage_error">Saved policy could not be read safely. Editing is unavailable; the original data has been preserved.</string>
+    <string name="privacy_edit_error">Could not save this policy. No changes were applied.</string>
+</resources>

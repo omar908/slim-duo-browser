@@ -1,7 +1,7 @@
 # AdBlock & NoScript — Built-in Filtering and Site Policies
 
-> **Status:** Policy foundation and constrained filter prototype implemented; production
-> enforcement, Settings/Site controls integration, and device validation remain pending.
+> **Status:** AdBlock site-policy persistence and per-site overrides verified by the user
+> in a release APK on AYN Thor. NoScript enforcement and the new filter compiler remain gated.
 > **Purpose:** Revamp built-in ad/tracker filtering and add NoScript-style content
 > permissions, with global defaults and site-level overrides.
 
@@ -20,20 +20,76 @@ The phase-1 foundation is in `app/src/main/java/com/squirrelly/slimbrowser/priva
 - `DomainFilterRules`: an indexed, constrained compiler/evaluator that preserves the
   supported rule scopes and exceptions rather than broadening them into host blocks.
 
-These components are **not yet connected** to live WebView/OkHttp interception, Settings,
-or tab lifecycle hooks. Existing browser behavior is unchanged. They provide the tested
-contract for those adapters; they do not implement a user-visible NoScript switch yet.
+The policy model is now connected to live **AdBlock** decisions through `BrowserPrivacy`,
+`PrivacyProfile`, and `BrowserAdBlockPolicy`. Settings and the browser share one regular
+profile; private sessions get isolated policy state. Saved/temporary AdBlock modes apply
+to a site's third-party requests before either native networking or the DoH proxy. Closing
+a tab revokes its temporary policies; process restart drops all temporary policies.
 
-The full JVM suite has **218 passing tests**, including 149 new policy/filter cases.
+The duplicate context-free OkHttp blocker has been removed. Legacy domain rules now use
+exact matching at every list size, and replacement publishes an entire domain-set snapshot.
+The existing first-party compatibility exemption is retained consistently in this slice.
+The legacy rule parser, source defaults, cache/updater format, and proxy response conversion
+are otherwise still in use; the constrained compiler has **not** replaced downloaded-list
+handling yet. Its unsupported-exception activation guard still prevents a silent migration.
+
+Settings exposes the AdBlock default, current/saved site editors, and a separate automatic
+cross-site navigation setting. List management stays available, and auto-update eligibility
+includes enabled site overrides when the global default is off. Navigation queuing no longer
+depends on AdBlock, never queues embedded-frame loads, and uses host-boundary search checks.
+
+`SiteControlsView` is reused in the secondary-display `SiteControlsModule` and the Settings
+bottom sheet. It shows effective policy/source, saved or temporary site modes, and an
+AdBlock-only reset. Apply/reset asks before reloading; stale confirmations and dismissed
+views cannot apply changes. Returning from Settings offers reload only if the current
+site's effective AdBlock policy changed. Explicitly approved reloads are origin/tab scoped.
+
+**NoScript is not active yet**, and the UI says so. Its settings/enforcement adapters and
+resource-level controls remain pending the WebView prototype/device evidence below.
+This integration does not claim NoScript-only browsing is enabled in the running app yet.
+
+The full JVM suite has **252 passing tests**, including the policy/filter and live integration cases.
 `WebViewPolicyPrototypeTest` adds three instrumentation cases for whole-document script
 denial and external-request blocking versus inline execution. The instrumentation APK
 compiles, but no device/emulator was connected, so those cases have not been executed.
 Phase 1's device evidence gate therefore remains open. See [testing instructions](../testing.md#privacy-policy-and-enforcement-prototype).
 
-The user subsequently tested this build on physical AYN Thor hardware and confirmed that
+The user tested the earlier policy-foundation build on physical AYN Thor hardware and confirmed that
 existing behavior still works as before. This is a compatibility check of the current
 app, not execution of the new WebView instrumentation prototype or validation of live
 NoScript enforcement, which is not connected yet.
+
+The newer live AdBlock/UI integration needs the next manual check. See
+[the current validation checklist](../testing.md#live-adblock-integration-manual-check).
+
+### Follow-up: site override and restart report
+
+The user reported that an exception showed “Off · saved site policy” in memory, but did
+not restore playback and disappeared after a full app restart. The exact affected URL
+and device-side storage state were not available for diagnosis.
+
+A regression reproduced a navigation-context defect: after a redirect, the controls could
+still use the initial HTTP/origin while the actual page was on a different HTTPS/host
+origin. Context now synchronizes at page commit and completion against the WebView's
+visible URL, and ignores late completion callbacks from another origin. Confirmed site
+choices also survive path/query changes within the same origin and tab.
+
+Persistence is hardened separately: `browser_content_policies` is now the authoritative
+policy preferences file, with only the regular profile writing it. Valid legacy JSON is
+migrated without deleting the original. New saved policy is committed to disk before
+publishing it in memory or reloading; failed writes are reported instead of acknowledged
+as saved. Legacy list/settings writers cannot erase the authoritative policy document.
+See [Android's SharedPreferences limitations](https://developer.android.com/reference/android/content/SharedPreferences)
+for asynchronous durability and cross-process constraints. This addresses storage risks;
+it does not establish which risk caused the original Thor report.
+
+Private mode now labels its site choices “private-session site policy” and explains
+their ephemeral lifetime. The cold-restart regression tests cover legacy-file replacement,
+dedicated-file migration, regular/private isolation, and exception matching after redirects.
+Debug, device-test, and minified release builds compile. The user subsequently tested the
+updated release APK on physical AYN Thor hardware and confirmed that site policies now
+persist and per-site AdBlock overrides work. This resolves the reported policy issue;
+it does not establish NoScript enforcement coverage or completion of every device scenario.
 
 ### Initial filter support matrix
 

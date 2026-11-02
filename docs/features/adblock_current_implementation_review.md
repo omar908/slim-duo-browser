@@ -1,5 +1,30 @@
 # Current AdBlock Compatibility Review
 
+## Remediation progress
+
+The findings below describe the audit baseline before the live policy integration.
+The working-tree follow-up now addresses:
+
+- Finding 3: navigation queuing has a separate setting and ignores embedded-frame loads;
+  search exemptions now match hostname boundaries.
+- Finding 4: one site-aware WebView gate precedes native/DoH handling, and the duplicate
+  context-free OkHttp blocker is removed.
+- Finding 6: the list-size-dependent substring matcher is removed.
+- Finding 8 (memory only): a replacement publishes a complete domain-set snapshot rather
+  than clearing/refilling a shared mutable set.
+- Site-level AdBlock recovery is available through Settings and the secondary-display
+  Site controls module, with saved/temporary scope and an AdBlock-only reset.
+
+The legacy scoped-rule/exception parsing defects, broad source defaults, per-source cache
+recovery, proxy header/redirect issues, and full request diagnostics remain unresolved in
+the live path. The new constrained compiler tests scoped rules/exceptions but is not yet
+used to load downloaded lists. The user has verified saved site-policy persistence and
+working per-site AdBlock overrides in the updated release APK on physical AYN Thor;
+see [the manual checklist](../testing.md#live-adblock-integration-manual-check).
+
+Code citations in the audit below refer to the original baseline, not necessarily current
+line locations after those changes.
+
 ## Scope and evidence
 
 This reviews the current `NetworkManager`, WebView interception/navigation, and Settings
@@ -21,7 +46,7 @@ used. Other findings are source review, not device reproductions.
 
 ### 1. Scoped rules become entire-host blocks — P1
 
-**Code:** [NetworkManager.parseHostsStream](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L400), lines 400–415.
+**Code:** [NetworkManager.parseHostsStream](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L400), lines 400–415.
 
 The parser removes everything after `$`, then removes paths and ports. It retains only
 a hostname, discarding conditions such as resource type, first/third-party scope, and
@@ -41,7 +66,7 @@ unsupported rules. Never approximate a narrowly scoped rule with a broader host 
 
 ### 2. Compatibility exceptions are discarded — P1
 
-**Code:** [NetworkManager.parseHostsStream](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L387), lines 387–388.
+**Code:** [NetworkManager.parseHostsStream](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L387), lines 387–388.
 
 All `@@` exception rules are skipped. Loading an “Unbreak” source therefore cannot
 restore requests through its exception rules. This combines with finding 1: broad
@@ -59,7 +84,7 @@ independent from NoScript trust and explain the matched source/rule in diagnosti
 
 ### 3. The AdBlock switch also blocks unrelated navigation — P1
 
-**Code:** [MainActivity.shouldOverrideUrlLoading](../../app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt#L608), especially lines 623–646.
+**Code:** [MainActivity.shouldOverrideUrlLoading](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt#L608), especially lines 623–646.
 
 After its search-site/same-host checks and direct-video special case, the navigation
 callback queues cross-host navigation whenever AdBlock is enabled and the current
@@ -77,8 +102,8 @@ popup behavior separately; do not simply remove navigation safeguards.
 
 ### 4. DoH adds a second blocker that ignores the first-party exemption — P1
 
-**Code:** [MainActivity interception](../../app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt#L505), lines 505–522;
-[OkHttp interceptor and proxy](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L450), lines 450–502.
+**Code:** [MainActivity interception](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt#L505), lines 505–522;
+[OkHttp interceptor and proxy](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L450), lines 450–502.
 
 The WebView layer explicitly permits first-party resources, but an enabled non-system
 DNS selection sends GET requests through an OkHttp client whose interceptor blocks the
@@ -96,8 +121,8 @@ silently change application-level exception behavior.
 
 ### 5. Proxied redirects become errors — P1, separate networking defect
 
-**Code:** [OkHttp construction](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L486), lines 486–487;
-[response conversion](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L577), lines 577–595.
+**Code:** [OkHttp construction](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L486), lines 486–487;
+[response conversion](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L577), lines 577–595.
 
 OkHttp redirect following is disabled, but `proxyRequest` forwards the resulting 3xx
 status into `WebResourceResponse`. Android explicitly disallows 3xx response status
@@ -113,7 +138,7 @@ origin/security semantics, or the user's DNS choice. Add local-server redirect f
 
 ### 6. Small lists use substring matching — P2
 
-**Code:** [NetworkManager.shouldBlock](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L430), lines 430–447.
+**Code:** [NetworkManager.shouldBlock](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L430), lines 430–447.
 
 When the list contains fewer than 100 entries, `host.contains(domain)` becomes an
 additional blocking rule. A list containing `tracker.example` blocks the unrelated
@@ -126,8 +151,8 @@ Test unrelated suffixes, true subdomains, case/IDNs, and transitions across the 
 
 ### 7. Defaults combine many sources while updates always restore the baseline — P2
 
-**Code:** [default sources and enablement](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L122), lines 122–148 and 185–201;
-[update baseline](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L270), lines 270–286.
+**Code:** [default sources and enablement](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L122), lines 122–148 and 185–201;
+[update baseline](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L270), lines 270–286.
 
 New configurations enable every built-in source, including annoyance, cookie, regional,
 and anti-adblock lists, despite the parser supporting only a small subset of their
@@ -144,8 +169,8 @@ whole-service exceptions.
 
 ### 8. Rule updates are not atomic and lose per-source recovery — P2
 
-**Code:** [shared set](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L111);
-[download/update](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L266), lines 266–320.
+**Code:** [shared set](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L111);
+[download/update](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L266), lines 266–320.
 
 Request threads read a mutable `HashSet` while update/clear paths mutate it without
 synchronization. Updates publish via `clear()` then `addAll()`, permitting transient
@@ -162,8 +187,8 @@ per source. Test failure/cancellation and concurrent requests during replacement
 
 ### 9. Proxy request metadata and media heuristics need separate fixtures — P2, hypotheses
 
-**Code:** [proxy headers](../../app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L529), lines 529–537;
-[MainActivity.isAdUrl](../../app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt#L653), lines 653–667.
+**Code:** [proxy headers](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/network/NetworkManager.kt#L529), lines 529–537;
+[MainActivity.isAdUrl](https://github.com/omar908/VBrowser/blob/3b7946d/app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt#L653), lines 653–667.
 
 For headers missing from WebView requests, the proxy synthesizes document/navigation
 fetch metadata even for scripts, API calls, and media requests. Server-side checks may

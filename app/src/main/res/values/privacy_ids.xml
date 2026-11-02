@@ -1,0 +1,8 @@
+<resources>
+    <item name="privacy_site_title" type="id" />
+    <item name="privacy_effective_status" type="id" />
+    <item name="privacy_adblock_mode" type="id" />
+    <item name="privacy_temporary" type="id" />
+    <item name="privacy_apply" type="id" />
+    <item name="privacy_reset" type="id" />
+</resources>

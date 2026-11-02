@@ -2,9 +2,9 @@ package com.squirrelly.slimbrowser.network
 
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
-import okhttp3.Interceptor
+
 import okhttp3.OkHttpClient
-import okhttp3.Response
+
 import okhttp3.dnsoverhttps.DnsOverHttps
 import kotlinx.coroutines.*
 import java.io.File
@@ -15,7 +15,7 @@ import java.util.concurrent.TimeUnit
  * Centralized Network Manager providing an optimal OkHttpClient.
  * Features:
  * 1. Configurable DNS over HTTPS (Cloudflare, Google, AdGuard, Quad9, etc.).
- * 2. AdBlock Interceptor to strip ads and trackers.
+ * 2. Domain lists consumed by the browser's site-aware request policy.
  * 3. Connection Pooling (HTTP/2).
  */
 object NetworkManager {
@@ -108,7 +108,7 @@ object NetworkManager {
         return builder.build()
     }
 
-    private val blockedDomains = HashSet<String>()
+    @Volatile private var blockedDomains: Set<String> = emptySet()
     private var updateJob: kotlinx.coroutines.Job? = null
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
     
@@ -224,7 +224,9 @@ object NetworkManager {
         val cacheFile = File(context.filesDir, CACHE_FILE)
         if (cacheFile.exists()) {
             try {
-                cacheFile.forEachLine { line -> blockedDomains.add(line) }
+                val loaded = HashSet<String>()
+                cacheFile.forEachLine { line -> loaded.add(line) }
+                blockedDomains = loaded.toSet()
                 return
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -234,15 +236,17 @@ object NetworkManager {
         // 2. Fallback to assets (Shipped version)
         try {
             context.assets.open("hosts.txt").bufferedReader().use { reader ->
-                parseHostsStream(reader, blockedDomains)
+                val loaded = HashSet<String>()
+                parseHostsStream(reader, loaded)
+                blockedDomains = loaded.toSet()
             }
         } catch (e: Exception) {
             e.printStackTrace()
             // 3. Ultimate Fallback
-            blockedDomains.addAll(setOf(
+            blockedDomains = setOf(
                "doubleclick.net", "googleadservices.com", "googlesyndication.com",
                "adservice.google.com", "facebook.com", "analytics.google.com"
-            ))
+            )
         }
     }
 
@@ -308,8 +312,7 @@ object NetworkManager {
                 }
 
                 // 4. Update Memory & Timestamp
-                blockedDomains.clear()
-                blockedDomains.addAll(tempSet)
+                blockedDomains = tempSet.toSet()
                 
                 context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
                     .edit()
@@ -333,7 +336,7 @@ object NetworkManager {
 
     fun clearBlocklist(context: android.content.Context) {
         // 1. Clear Memory
-        blockedDomains.clear()
+        blockedDomains = emptySet()
         
         // 2. Create Empty Cache File (Prevents fallback to assets)
         val cacheFile = File(context.filesDir, CACHE_FILE)
@@ -350,11 +353,11 @@ object NetworkManager {
             .apply()
     }
 
-    fun checkForUpdates(context: android.content.Context) {
+    fun checkForUpdates(context: android.content.Context, adBlockInUse: Boolean? = null) {
         val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
         
         // Respect Master Toggle
-        if (!prefs.getBoolean("enable_ad_block", true)) return
+        if (!(adBlockInUse ?: prefs.getBoolean("enable_ad_block", true))) return
         
         val autoUpdate = prefs.getBoolean("auto_update_blocklist", true)
         
@@ -428,49 +431,9 @@ object NetworkManager {
     }
 
     fun shouldBlock(host: String): Boolean {
-        // 1. Check strict Set
-        if (blockedDomains.contains(host)) return true
-        
-        // 2. Check contains (for subdomains if not strictly matched above, 
-        // though our naive loader does exact matches mostly. 
-        // We'll stick to a stricter check or use the 'any' approach if the set is small, 
-        // but for 150k rules, 'any' is slow. 
-        // For this streamlined browser, we assume the hosts file has the specific domains 
-        // or we rely on the interceptor's logic which used 'any' (which might be slow for large lists).
-        // Let's refine the interceptor to use this method too.
-        
-        // Optimization: If the hosts file is standard (0.0.0.0 domain), it's exact.
-        // But often ad servers are 'ads.google.com'.
-        // Let's stick to the set lookup for O(1).
-        return blockedDomains.contains(host) 
-               // Or partial match if essential (but risky for performance on large lists)
-               || (blockedDomains.size < 100 && blockedDomains.any { domain -> host.contains(domain) })
+        val canonical = com.squirrelly.slimbrowser.privacy.ResourceHost.from(host)?.value ?: return false
+        return blockedDomains.contains(canonical)
     }
-
-    private fun createAdBlockInterceptor(context: android.content.Context) = Interceptor { chain ->
-        // Check Master Toggle
-        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-        if (!prefs.getBoolean("enable_ad_block", true)) {
-             return@Interceptor chain.proceed(chain.request())
-        }
-
-        val url = chain.request().url
-        val host = url.host
-
-        if (shouldBlock(host)) {
-            return@Interceptor Response.Builder()
-                .code(403)
-                .protocol(okhttp3.Protocol.HTTP_2)
-                .message("Blocked by SlimAdBlock")
-                .addHeader("Cache-Control", "no-store") // Prevent caching of blocks
-                .body(okhttp3.ResponseBody.create(null, ""))
-                .request(chain.request())
-                .build()
-        }
-        
-        chain.proceed(chain.request())
-    }
-
     fun provideOkHttpClient(context: android.content.Context): OkHttpClient {
         cachedClient?.let { return it }
         
@@ -478,7 +441,7 @@ object NetworkManager {
         
         val client = OkHttpClient.Builder()
             .dns(getDns(context)) 
-            .addInterceptor(createAdBlockInterceptor(context)) 
+            // AdBlock is resolved once in the site-aware WebView request gate.
             .cache(okhttp3.Cache(context.cacheDir, CACHE_SIZE)) 
             .connectTimeout(15, java.util.concurrent.TimeUnit.SECONDS)
             .readTimeout(20, java.util.concurrent.TimeUnit.SECONDS)

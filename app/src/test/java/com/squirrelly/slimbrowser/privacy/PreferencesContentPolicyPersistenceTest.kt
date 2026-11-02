@@ -8,6 +8,9 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.annotation.Config
+import android.content.SharedPreferences
+import org.mockito.Mockito.*
+import org.mockito.ArgumentMatchers.anyString
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
@@ -86,5 +89,19 @@ class PreferencesContentPolicyPersistenceTest {
         private.setGlobal(GlobalContentPolicy(false, true))
         private.setSiteMode(site, BlockingEngine.ADBLOCK, SiteMode.DISABLE)
         assertEquals(before, prefs.getString(PreferencesContentPolicyPersistence.KEY, null))
+    }
+
+    @Test fun failedDurableCommitDoesNotPublishASavedPolicy() {
+        val prefs = mock(SharedPreferences::class.java)
+        val editor = mock(SharedPreferences.Editor::class.java)
+        `when`(prefs.edit()).thenReturn(editor)
+        `when`(editor.putString(anyString(), anyString())).thenReturn(editor)
+        `when`(editor.commit()).thenReturn(false)
+        val store = ContentPolicyStore(PreferencesContentPolicyPersistence(prefs))
+        val before = store.snapshot
+        try { store.setSiteMode(site, BlockingEngine.ADBLOCK, SiteMode.DISABLE); fail("Must report an unconfirmed disk write") }
+        catch (_: IllegalStateException) { }
+        assertSame(before, store.snapshot)
+        verify(editor).commit()
     }
 }

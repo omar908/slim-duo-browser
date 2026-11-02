@@ -8,14 +8,19 @@ import com.google.gson.JsonParser
 enum class PolicyLoadStatus { LOADED, LEGACY_DEFAULTS, CORRUPT, UNSUPPORTED_VERSION }
 
 /** Explicit versioned JSON codec; no reflection or enum ordinals to break under R8. */
-class PreferencesContentPolicyPersistence(private val prefs: SharedPreferences) : ContentPolicyPersistence {
+class PreferencesContentPolicyPersistence(
+    private val prefs: SharedPreferences,
+    private val legacyPrefs: SharedPreferences = prefs
+) : ContentPolicyPersistence {
     var loadStatus = PolicyLoadStatus.LEGACY_DEFAULTS
         private set
 
     override fun load(): ContentPolicySnapshot {
         val fallback = ContentPolicySnapshot(GlobalContentPolicy(
-            adBlockEnabledByDefault = prefs.getBoolean("enable_ad_block", true)))
-        val raw = prefs.getString(KEY, null) ?: run { loadStatus = PolicyLoadStatus.LEGACY_DEFAULTS; return fallback }
+            adBlockEnabledByDefault = legacyPrefs.getBoolean("enable_ad_block", true)))
+        val raw = prefs.getString(KEY, null)
+            ?: if (legacyPrefs !== prefs) legacyPrefs.getString(KEY, null) else null
+        if (raw == null) { loadStatus = PolicyLoadStatus.LEGACY_DEFAULTS; return fallback }
         return try {
             require(raw.length <= 1_000_000) { "Policy document is too large" }
             val root = JsonParser.parseString(raw).asJsonObject
@@ -86,8 +91,9 @@ class PreferencesContentPolicyPersistence(private val prefs: SharedPreferences) 
         })
         val raw = root.toString()
         require(raw.length <= 1_000_000) { "Policy document is too large" }
-        // SharedPreferences.apply schedules the disk write; request readers use the store snapshot.
-        prefs.edit().putString(KEY, raw).apply()
+        // A user-confirmed saved policy must reach disk before publication/reload.
+        // This small, bounded write is never performed from request-interception threads.
+        check(prefs.edit().putString(KEY, raw).commit()) { "Could not durably save content policy" }
     }
 
     private fun readBoolean(value: JsonObject, name: String): Boolean {
