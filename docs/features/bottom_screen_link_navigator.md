@@ -6,6 +6,24 @@
 
 ---
 
+## Confirmed Working Approach — AYN Thor (2026-11-01)
+
+The user confirmed on physical AYN Thor hardware that the latest fix allows the app to open successfully, with the browser on the top screen and the link navigator panel on the bottom screen. This is the working baseline for future dual-screen changes.
+
+The implementation uses the following path:
+
+1. `DisplayModeHelper` discovers the first display whose ID differs from `Display.DEFAULT_DISPLAY` through `DisplayManager`. Secondary-display mode takes priority over foldable and single-screen modes; the bottom screen ID is discovered rather than hard-coded.
+2. `MainActivity.setupNavigatorForMode()` hides the primary screen's navigator bottom sheet and its coordinator, keeping the top display dedicated to the browser.
+3. `LinkNavigatorPresentation` renders `panel_link_navigator` on the discovered secondary display within the same app. It uses `Presentation(outerContext, display, R.style.Theme_SlimBrowser)` to supply the Material theme explicitly.
+4. `createAndShow()` queues `show()` with `Handler(Looper.getMainLooper()).post { ... }`, allowing the host Activity window to become ready before showing the companion. Preserve both the explicit theme and deferred show from fix `dd6d7e6`.
+5. The bottom panel shares `LinkNavigatorViewModel` with the host Activity, hides its drag handle and close button, and forwards link taps to the top screen's `webView.loadUrl(link.href)`.
+
+This built-in companion does not require a separate Activity or companion app, or the proposed third-party broadcast/Content Provider contract in [Dual Screen Browser Companion](dual_screen_browser_companion.md).
+
+**Verification scope:** This confirmation covers successful app launch and the correct placement of the browser and link panel on the two screens. Link tapping, search, page refresh, background/resume, and display reconnection remain useful regression checks; this report does not establish that those scenarios were all exercised.
+
+---
+
 ## 1. Overview & Dual-Screen Vision
 
 The **Bottom Screen Link Navigator** extracts all meaningful hyperlinks from the webpage active in the top-screen `WebView`, organizes them intelligently by DOM section, and presents them for one-tap navigation.

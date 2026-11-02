@@ -2,7 +2,7 @@
 
 > A design document exploring a **Third-Party Content Stream Contract** for a dual-screen Android WebView browser.
 > 
-> *Note: The **Bottom Screen Link Navigator** has been split into its own dedicated design document: [bottom_screen_link_navigator.md](file:///c:/Users/Squirrelly/Documents/Coding/Projects/Android/slim-browser/bottom_screen_link_navigator.md). It can be implemented as a built-in feature or as a separate companion app leveraging the content stream described below.*
+> *Current implementation: The built-in **Bottom Screen Link Navigator** is documented in [bottom_screen_link_navigator.md](bottom_screen_link_navigator.md). On 2026-11-01, the user confirmed successful launch on physical AYN Thor hardware, with the browser on the top screen and the link panel on the bottom screen. The working approach uses `DisplayManager` and an explicitly themed `android.app.Presentation` with deferred `show()`. The third-party content stream below is a separate integration design, not a requirement for this built-in dual-screen UI.*
 
 ---
 
