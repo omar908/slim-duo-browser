@@ -22,6 +22,16 @@ This built-in companion does not require a separate Activity or companion app, o
 
 **Verification scope:** This confirmation covers successful app launch and the correct placement of the browser and link panel on the two screens. Link tapping, search, page refresh, background/resume, and display reconnection remain useful regression checks; this report does not establish that those scenarios were all exercised.
 
+### Foreground restoration follow-up
+
+The user subsequently reported that leaving the app and returning to the existing Activity did not restore the bottom panel. `onStop()` dismissed the Presentation and stopped display monitoring, while monitoring previously started only in `onCreate()`.
+
+Display monitoring now starts in `onStart()` and stops in `onStop()`. Each foreground entry re-evaluates the connected displays and recreates the secondary Presentation when appropriate. The explicit theme and deferred `show()` remain in place; the queued show also checks that the host is still at least `STARTED` to avoid opening a stale panel after backgrounding. This follows Activity visibility rather than individual window-focus changes, which can occur while interacting with the bottom panel or dialogs.
+
+The user confirmed on physical AYN Thor hardware that this fix restores the bottom panel when returning to the app without closing it. Automated test execution was blocked by Gradle's "Unable to establish loopback connection" startup error.
+
+Hardware regression check: launch on the Thor, press Home or switch to another app, then return through Recents without closing Slim Browser. Confirm that the bottom panel reappears, the top page is retained, and link taps still navigate the top WebView. Repeat the round trip and check background/resume with the secondary screen unavailable.
+
 ---
 
 ## 1. Overview & Dual-Screen Vision

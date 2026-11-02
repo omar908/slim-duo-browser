@@ -103,6 +103,10 @@ class LinkNavigatorPresentation(
             )
             // Post to next looper cycle so the Activity window is fully ready
             Handler(Looper.getMainLooper()).post {
+                // The Activity may have stopped before this queued show runs.
+                if (!lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                    return@post
+                }
                 try {
                     if (!presentation.isShowing) {
                         presentation.show()

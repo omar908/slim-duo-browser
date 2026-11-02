@@ -1187,6 +1187,15 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        // onStop dismisses the companion and stops monitoring. Re-evaluate displays on
+        // every foreground entry, including returning to this existing Activity.
+        if (::displayModeHelper.isInitialized) {
+            val panel = findViewById<View>(R.id.linkNavigatorPanel)
+            displayModeHelper.startListening { mode ->
+                currentDisplayMode = mode
+                setupNavigatorForMode(mode, panel)
+            }
+        }
         if (isIncognito) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         } else {
@@ -1416,11 +1425,8 @@ open class MainActivity : AppCompatActivity() {
             findViewById<View>(R.id.menuOverlay)?.visibility = View.GONE
         }
 
-        // Display mode detection & adaptation
-        displayModeHelper.startListening { mode ->
-            currentDisplayMode = mode
-            setupNavigatorForMode(mode, panel)
-        }
+        // Display mode monitoring is paired with onStart/onStop so the companion
+        // is recreated when this Activity returns from the background.
 
         // ViewModel Observers
         linkNavigatorViewModel.displayItems.observe(this) { items ->
