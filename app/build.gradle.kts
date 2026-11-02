@@ -71,4 +71,21 @@ dependencies {
     
     // Swipe Refresh
     implementation("androidx.swiperefreshlayout:swiperefreshlayout:1.1.0")
+
+    // ViewModel + LiveData
+    implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.7.0")
+    implementation("androidx.lifecycle:lifecycle-livedata-ktx:2.7.0")
+
+    // by viewModels() delegate
+    implementation("androidx.activity:activity-ktx:1.8.2")
+
+    // Jetpack WindowManager — foldable / dual-screen detection
+    implementation("androidx.window:window:1.2.0")
+    implementation("androidx.window:window-java:1.2.0")
+
+    // JVM test helpers
+    testImplementation("androidx.arch.core:core-testing:2.2.0")
+
+    // Instrumented test helpers
+    androidTestImplementation("androidx.window:window-testing:1.2.0")
 }

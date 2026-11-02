@@ -224,6 +224,17 @@
                     android:layout_weight="1" />
 
 
+                <!-- Links Action -->
+                <ImageButton
+                    android:id="@+id/btnPanelLinks"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:src="@drawable/ic_link"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    app:tint="@android:color/white"
+                    android:contentDescription="Page Links"
+                    android:layout_marginEnd="24dp" />
+
                 <!-- History Action -->
                 <ImageButton
                     android:id="@+id/btnPanelHistory"
@@ -371,4 +382,22 @@
             app:tint="@android:color/white" />
     </FrameLayout>
 
+    <!-- CoordinatorLayout wrapper for BottomSheetBehavior on linkNavigatorPanel -->
+    <androidx.coordinatorlayout.widget.CoordinatorLayout
+        android:id="@+id/navigatorCoordinator"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:elevation="18dp"
+        android:visibility="gone">
+
+        <include
+            android:id="@+id/linkNavigatorPanel"
+            layout="@layout/panel_link_navigator"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            app:layout_behavior="com.google.android.material.bottomsheet.BottomSheetBehavior" />
+
+    </androidx.coordinatorlayout.widget.CoordinatorLayout>
+
 </FrameLayout>
+

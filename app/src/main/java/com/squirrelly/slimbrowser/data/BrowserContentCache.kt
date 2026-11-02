@@ -75,4 +75,14 @@ object BrowserContentCache {
             links.clear()
         }
     }
+
+    /**
+     * Returns an immutable copy of the current cached links.
+     * Thread-safe snapshot for UI consumers (e.g. LinkNavigatorViewModel).
+     */
+    fun snapshot(): List<ExtractedLink> {
+        return synchronized(links) {
+            links.toList()
+        }
+    }
 }

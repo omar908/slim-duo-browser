@@ -1,0 +1,107 @@
+package com.squirrelly.slimbrowser.ui.bottomscreen
+
+import android.content.Context
+import android.view.View
+import android.widget.AdapterView
+import android.widget.ArrayAdapter
+import android.widget.FrameLayout
+import android.widget.LinearLayout
+import android.widget.Spinner
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+
+/** Generic module container. Display/window ownership stays outside individual modules. */
+class BottomScreenModuleHost(
+    context: Context,
+    private val owner: LifecycleOwner,
+    private val modules: List<BottomScreenModule>,
+    private val services: BottomScreenServices,
+    selectedId: String,
+    private val onSelected: (String) -> Unit
+) : LinearLayout(context), AutoCloseable {
+    private class MountOwner : LifecycleOwner {
+        val registry = LifecycleRegistry(this)
+        override val lifecycle: Lifecycle get() = registry
+    }
+
+    private val content = FrameLayout(context)
+    private val selector: Spinner
+    private var mount: MountOwner? = null
+    private var activeId: String? = null
+    private var closed = false
+    private val observer = object : DefaultLifecycleObserver {
+        override fun onStart(owner: LifecycleOwner) {
+            mount?.registry?.currentState = Lifecycle.State.STARTED
+        }
+        override fun onStop(owner: LifecycleOwner) {
+            mount?.registry?.currentState = Lifecycle.State.CREATED
+        }
+        override fun onDestroy(owner: LifecycleOwner) = close()
+    }
+
+    init {
+        require(modules.isNotEmpty()) { "At least one bottom-screen module is required" }
+        require(modules.map { it.id }.distinct().size == modules.size) { "Module IDs must be unique" }
+        require(modules.none { it.id.isBlank() }) { "Module IDs must not be blank" }
+        orientation = VERTICAL
+        val initial = modules.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: 0
+        selector = Spinner(context).apply {
+            contentDescription = context.getString(com.squirrelly.slimbrowser.R.string.bottom_screen_module_selector)
+            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+                modules.map { context.getString(it.titleRes) })
+            visibility = if (modules.size > 1) View.VISIBLE else View.GONE
+            setSelection(initial)
+            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
+                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
+                    selectModule(modules[position].id)
+                }
+                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
+            }
+        }
+        addView(selector, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+        selectModule(modules[initial].id)
+        owner.lifecycle.addObserver(observer)
+    }
+
+    /** Unknown IDs are rejected without disturbing the current module. */
+    fun selectModule(id: String): Boolean {
+        if (closed) return false
+        val module = modules.firstOrNull { it.id == id } ?: return false
+        if (activeId == id) return true
+        unmount()
+        val newOwner = MountOwner()
+        newOwner.registry.currentState = Lifecycle.State.CREATED
+        mount = newOwner
+        try {
+            val view = module.createView(context, content, newOwner, services)
+            content.addView(view, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        } catch (e: Exception) {
+            unmount()
+            throw e
+        }
+        activeId = id
+        selector.setSelection(modules.indexOf(module))
+        if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+            newOwner.registry.currentState = Lifecycle.State.STARTED
+        }
+        onSelected(id)
+        return true
+    }
+
+    private fun unmount() {
+        mount?.registry?.currentState = Lifecycle.State.DESTROYED
+        mount = null
+        content.removeAllViews()
+        activeId = null
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        owner.lifecycle.removeObserver(observer)
+        unmount()
+    }
+}

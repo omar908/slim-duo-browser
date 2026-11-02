@@ -15,12 +15,25 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.swiperefreshlayout.widget.SwipeRefreshLayout
+import androidx.annotation.Keep
+import com.google.gson.annotations.SerializedName
+import androidx.activity.viewModels
+import com.google.android.material.bottomsheet.BottomSheetBehavior
+import androidx.core.widget.doAfterTextChanged
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.RecyclerView
 import com.google.gson.Gson
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.data.BrowserContentCache
 import com.squirrelly.slimbrowser.data.ExtractedLink
 import com.squirrelly.slimbrowser.data.PageMetadata
 import com.squirrelly.slimbrowser.data.TabManager
+import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenPresentation
+import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
+import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
+import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
+import com.squirrelly.slimbrowser.ui.bottomscreen.LinkNavigatorModule
 import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,6 +53,27 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var rightIndicator: android.view.View
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     @Volatile private var currentMainHost: String? = null
+
+    // Link Navigator components
+    private val linkNavigatorViewModel: LinkNavigatorViewModel by viewModels()
+    private lateinit var displayModeHelper: DisplayModeHelper
+    private var currentDisplayMode = DisplayModeHelper.Mode.SINGLE_SCREEN
+    private var navigatorBottomSheet: BottomSheetBehavior<View>? = null
+    private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
+    private var bottomScreenPresentation: BottomScreenPresentation? = null
+    private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
+    // Register new built-in modules here; display/window code is independent of their UI.
+    private val bottomScreenModules: List<BottomScreenModule> by lazy {
+        listOf(LinkNavigatorModule(linkNavigatorViewModel))
+    }
+    private val bottomScreenServices: BottomScreenServices by lazy {
+        object : BottomScreenServices {
+            override val page = bottomScreenViewModel.page
+            override fun openUrl(url: String) {
+                if (url.isNotBlank()) webView.loadUrl(url)
+            }
+        }
+    }
 
     companion object {
         const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
@@ -112,44 +146,25 @@ open class MainActivity : AppCompatActivity() {
         val historyDbName = if (isIncognito) "history_incognito.db" else "history.db"
         historyManager = com.squirrelly.slimbrowser.data.HistoryManager(this, historyDbName)
 
-        // "Active Status Bar" - The Unorthodox UI
-        // We make the Status Bar area interactive and use it as the "Header".
-        // The WebView will be padded DOWN so it doesn't overlap.
-        
+        // Reserve the actual app header height, even when immersive system insets are zero.
         val activeStatusBar = findViewById<View>(R.id.activeStatusBar)
         val statusBarHeader = findViewById<View>(R.id.statusBarHeader)
-        val webView = findViewById<View>(R.id.webView)
         val swipeRefresh = findViewById<View>(R.id.swipeRefreshLayout)
+        val minimumHeaderHeight = statusBarHeader.minimumHeight
+
+        statusBarHeader.addOnLayoutChangeListener { header, _, _, _, _, _, _, _, _ ->
+            val params = swipeRefresh.layoutParams as android.widget.FrameLayout.LayoutParams
+            // Only reserve the persistent header; expanded controls remain an overlay.
+            if (params.topMargin != header.bottom) {
+                params.topMargin = header.bottom
+                swipeRefresh.layoutParams = params
+            }
+        }
 
         ViewCompat.setOnApplyWindowInsetsListener(activeStatusBar) { view, windowInsets ->
             val insets = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars() or WindowInsetsCompat.Type.displayCutout())
-            
-            // "Immersive / Beside Notch"
-            // We DO NOT pad the view down. We let it fill the status bar area.
-            // The content (text) will naturally center or we can add small padding if needed.
-            // We set the padding to 0 or very small to keep it strict.
-            view.setPadding(0, 0, 0, 0) // Full bleed
-            
-            // Adjust WebView to start just below this "Active Bar"
-            // If the Active Bar is *inside* the status bar area, we just need to push WebView down by the exact status bar height.
-            // NO EXTRA BUFFER to avoid "wasting space".
-            val params = swipeRefresh.layoutParams as android.widget.FrameLayout.LayoutParams
-            
-            // Exact System Bar Height
-            val headerHeight = insets.top
-            
-            params.topMargin = headerHeight
-            swipeRefresh.layoutParams = params
-            
-            // Update the ActiveStatusBar height to match. 
-            // It will act as the background for the status bar area.
-            view.minimumHeight = headerHeight
-            
-            // Should we set layout params height too?
-            // view.layoutParams.height = headerHeight 
-            // FrameLayout layout params are tricky to cast here without checking parent, 
-            // but minimumHeight + View adjustment usually works.
-            
+            view.setPadding(0, 0, 0, 0)
+            statusBarHeader.minimumHeight = maxOf(minimumHeaderHeight, insets.top)
             WindowInsetsCompat.CONSUMED
         }
 
@@ -196,6 +211,9 @@ open class MainActivity : AppCompatActivity() {
 
         refreshTabsUI()
         
+        // Setup Bottom Screen Link Navigator
+        setupLinkNavigator()
+
         // Auto-Update Blocklist (Silent)
         NetworkManager.checkForUpdates(this)
     }
@@ -516,6 +534,11 @@ open class MainActivity : AppCompatActivity() {
                 refreshVideoQueueUI()
                 // Clear stale cache for new navigation
                 BrowserContentCache.clear()
+                bottomScreenViewModel.publish(BrowserPageState(
+                    metadata = PageMetadata(url = url ?: ""),
+                    status = BrowserPageState.Status.LOADING
+                ))
+                linkNavigatorViewModel.setLoading(true)
                 // Broadcast: page is loading
                 if (!isIncognito) {
                     sendBroadcast(Intent(ACTION_PAGE_LOADING).apply {
@@ -531,6 +554,9 @@ open class MainActivity : AppCompatActivity() {
             ) {
                 super.onReceivedError(view, request, error)
                 // Only fire for main frame failures, not sub-resource errors
+                if (request?.isForMainFrame == true) {
+                    publishBottomScreenFailure(request.url?.toString() ?: "")
+                }
                 if (request?.isForMainFrame == true && !isIncognito) {
                     sendBroadcast(Intent(ACTION_PAGE_FAILED).apply {
                         putExtra(EXTRA_URL, request.url?.toString() ?: "")
@@ -544,6 +570,9 @@ open class MainActivity : AppCompatActivity() {
                 errorResponse: android.webkit.WebResourceResponse?
             ) {
                 super.onReceivedHttpError(view, request, errorResponse)
+                if (request?.isForMainFrame == true) {
+                    publishBottomScreenFailure(request.url?.toString() ?: "")
+                }
                 if (request?.isForMainFrame == true && !isIncognito) {
                     sendBroadcast(Intent(ACTION_PAGE_FAILED).apply {
                         putExtra(EXTRA_URL, request.url?.toString() ?: "")
@@ -750,21 +779,46 @@ open class MainActivity : AppCompatActivity() {
         """.trimIndent()
 
         view.evaluateJavascript(js) { rawJson ->
-            if (rawJson == null || rawJson == "null") return@evaluateJavascript
+            if (rawJson == null || rawJson == "null") {
+                publishBottomScreenFailure(url)
+                return@evaluateJavascript
+            }
             try {
-                // Strip surrounding JS string quotes that evaluateJavascript adds
-                val jsonStr = rawJson
-                    .removePrefix("\"")
-                    .removeSuffix("\"")
-                    .replace("\\\"", "\"")
-                    .replace("\\\\", "\\")
+                // evaluateJavascript returns a JSON-encoded string (or stringified json).
+                // Use JsonParser to robustly unescape the outer string layer without breaking internal escapes.
+                val jsonStr = try {
+                    val parsedElement = com.google.gson.JsonParser.parseString(rawJson)
+                    if (parsedElement.isJsonPrimitive && parsedElement.asJsonPrimitive.isString) {
+                        parsedElement.asString
+                    } else {
+                        rawJson
+                    }
+                } catch (e: Exception) {
+                    rawJson.removePrefix("\"").removeSuffix("\"").replace("\\\"", "\"").replace("\\\\", "\\")
+                }
 
-                data class RawLink(val text: String = "", val href: String = "",
-                                   val section: String? = null, val isExternal: Boolean = false)
-                data class RawMeta(val url: String = "", val title: String = "",
-                                   val lang: String = "en", val wordCount: Int = 0,
-                                   val bodyPreview: String = "")
-                data class ExtractionResult(val meta: RawMeta = RawMeta(), val links: List<RawLink> = emptyList())
+                @Keep
+                data class RawLink(
+                    @SerializedName("text") val text: String = "",
+                    @SerializedName("href") val href: String = "",
+                    @SerializedName("section") val section: String? = null,
+                    @SerializedName("isExternal") val isExternal: Boolean = false
+                )
+
+                @Keep
+                data class RawMeta(
+                    @SerializedName("url") val url: String = "",
+                    @SerializedName("title") val title: String = "",
+                    @SerializedName("lang") val lang: String = "en",
+                    @SerializedName("wordCount") val wordCount: Int = 0,
+                    @SerializedName("bodyPreview") val bodyPreview: String = ""
+                )
+
+                @Keep
+                data class ExtractionResult(
+                    @SerializedName("meta") val meta: RawMeta = RawMeta(),
+                    @SerializedName("links") val links: List<RawLink> = emptyList()
+                )
 
                 val result = Gson().fromJson(jsonStr, ExtractionResult::class.java)
 
@@ -780,6 +834,13 @@ open class MainActivity : AppCompatActivity() {
                                   section = l.section, isExternal = l.isExternal)
                 }
                 BrowserContentCache.update(metadata, extractedLinks)
+                bottomScreenViewModel.publish(BrowserPageState(
+                    metadata, extractedLinks, BrowserPageState.Status.READY
+                ))
+                linkNavigatorViewModel.setLoading(false)
+                if (isNavigatorVisible()) {
+                    linkNavigatorViewModel.loadFromCache()
+                }
 
                 // Broadcast: page fully loaded and cache populated
                 sendBroadcast(Intent(ACTION_PAGE_FINISHED).apply {
@@ -788,7 +849,9 @@ open class MainActivity : AppCompatActivity() {
                     putExtra(EXTRA_TIMESTAMP, System.currentTimeMillis())
                 })
             } catch (e: Exception) {
+                linkNavigatorViewModel.setLoading(false)
                 android.util.Log.w("BrowserContent", "JS extraction parse error: ${e.message}")
+                publishBottomScreenFailure(url)
                 // Don't update cache on parse failure — leave previous data or cleared state
             }
         }
@@ -1066,7 +1129,9 @@ open class MainActivity : AppCompatActivity() {
     private fun setupBackHandling() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (customView != null) {
+                if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN && isNavigatorVisible()) {
+                    collapseNavigator()
+                } else if (customView != null) {
                     webView.webChromeClient?.onHideCustomView()
                 } else if (webView.canGoBack()) {
                     webView.goBack()
@@ -1139,6 +1204,15 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        // onStop dismisses the companion and stops monitoring. Re-evaluate displays on
+        // every foreground entry, including returning to this existing Activity.
+        if (::displayModeHelper.isInitialized) {
+            val panel = findViewById<View>(R.id.linkNavigatorPanel)
+            displayModeHelper.startListening { mode ->
+                currentDisplayMode = mode
+                setupNavigatorForMode(mode, panel)
+            }
+        }
         if (isIncognito) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         } else {
@@ -1148,6 +1222,11 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        bottomScreenPresentation?.dismiss()
+        bottomScreenPresentation = null
+        if (::displayModeHelper.isInitialized) {
+            displayModeHelper.stopListening()
+        }
         webView.onPause()
         if (!isIncognito) {
             TabManager.saveState(this)
@@ -1301,6 +1380,189 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    // --- Link Navigator Setup & Management ---
+
+    private fun setupLinkNavigator() {
+        val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
+        displayModeHelper = DisplayModeHelper(this)
+
+        // RecyclerView & Adapter
+        linkNavigatorAdapter = LinkNavigatorAdapter { link ->
+            linkNavigatorViewModel.onLinkTapped(link)
+            collapseNavigator()
+        }
+        val rvLinks = panel.findViewById<RecyclerView>(R.id.rvLinks)
+        rvLinks.layoutManager = LinearLayoutManager(this)
+        rvLinks.adapter = linkNavigatorAdapter
+
+        // Search text watcher
+        val etSearch = panel.findViewById<com.google.android.material.textfield.TextInputEditText>(R.id.etLinkSearch)
+        etSearch?.doAfterTextChanged { text ->
+            linkNavigatorViewModel.setQuery(text?.toString() ?: "")
+        }
+
+        // Close button
+        panel.findViewById<View>(R.id.btnCloseNavigator)?.setOnClickListener {
+            collapseNavigator()
+        }
+
+        // BottomSheetBehavior setup for single screen mode
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
+        try {
+            navigatorBottomSheet = BottomSheetBehavior.from(panel)
+            navigatorBottomSheet?.isHideable = true
+            navigatorBottomSheet?.skipCollapsed = false
+            navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
+            navigatorBottomSheet?.addBottomSheetCallback(object : BottomSheetBehavior.BottomSheetCallback() {
+                override fun onStateChanged(bottomSheet: View, newState: Int) {
+                    if (newState == BottomSheetBehavior.STATE_HIDDEN) {
+                        coordinator?.visibility = View.GONE
+                        panel.visibility = View.GONE
+                    }
+                }
+                override fun onSlide(bottomSheet: View, slideOffset: Float) {}
+            })
+        } catch (e: Exception) {
+            // Fallback if not inside CoordinatorLayout
+        }
+
+        // Entry point button in expanded controls
+        findViewById<View>(R.id.btnPanelLinks)?.setOnClickListener {
+            // Immediately sync with the live DOM in addition to loading from cache
+            val currentUrl = webView.url ?: ""
+            if (currentUrl.isNotEmpty()) {
+                bottomScreenViewModel.page.value?.let { page ->
+                    bottomScreenViewModel.publish(page.copy(status = BrowserPageState.Status.LOADING))
+                }
+                linkNavigatorViewModel.setLoading(true)
+                extractPageContent(webView, currentUrl)
+            } else {
+                linkNavigatorViewModel.loadFromCache()
+            }
+            expandNavigator()
+            // Close active status bar panel
+            findViewById<View>(R.id.expandedControls)?.visibility = View.GONE
+            findViewById<View>(R.id.menuOverlay)?.visibility = View.GONE
+        }
+
+        // Display mode monitoring is paired with onStart/onStop so the companion
+        // is recreated when this Activity returns from the background.
+
+        // ViewModel Observers
+        linkNavigatorViewModel.displayItems.observe(this) { items ->
+            linkNavigatorAdapter.submitList(items)
+        }
+
+        linkNavigatorViewModel.isLoading.observe(this) { loading ->
+            panel.findViewById<View>(R.id.shimmerGroup)?.visibility =
+                if (loading) View.VISIBLE else View.GONE
+        }
+
+        linkNavigatorViewModel.navigateTo.observe(this) { url ->
+            if (!url.isNullOrBlank()) {
+                webView.loadUrl(url)
+                linkNavigatorViewModel.onNavigationHandled()
+            }
+        }
+    }
+
+    private fun setupNavigatorForMode(mode: DisplayModeHelper.Mode, panel: View) {
+        val dragHandle = panel.findViewById<View>(R.id.sheetDragHandle)
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
+        when (mode) {
+            DisplayModeHelper.Mode.SECONDARY_DISPLAY -> {
+                // Secondary physical screen (AYN Thor bottom screen):
+                // Hide and dismiss in-window bottom sheet on primary screen
+                navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
+                panel.visibility = View.GONE
+                coordinator?.visibility = View.GONE
+
+                val secondaryDisplay = displayModeHelper.getSecondaryDisplay()
+                if (secondaryDisplay != null && (bottomScreenPresentation == null || bottomScreenPresentation?.display != secondaryDisplay)) {
+                    bottomScreenPresentation?.dismiss()
+                    bottomScreenPresentation = BottomScreenPresentation.createAndShow(
+                        outerContext = this,
+                        display = secondaryDisplay,
+                        lifecycleOwner = this,
+                        modules = bottomScreenModules,
+                        services = bottomScreenServices,
+                        selectedId = bottomScreenViewModel.selectedModuleId,
+                        onSelected = { bottomScreenViewModel.selectedModuleId = it }
+                    )
+                }
+            }
+            DisplayModeHelper.Mode.FOLDABLE_DUAL_SCREEN -> {
+                bottomScreenPresentation?.dismiss()
+                bottomScreenPresentation = null
+                coordinator?.visibility = View.VISIBLE
+                panel.visibility = View.VISIBLE
+                navigatorBottomSheet?.state = BottomSheetBehavior.STATE_EXPANDED
+                navigatorBottomSheet?.isDraggable = false
+                dragHandle?.visibility = View.GONE
+            }
+            DisplayModeHelper.Mode.SINGLE_SCREEN -> {
+                bottomScreenPresentation?.dismiss()
+                bottomScreenPresentation = null
+                navigatorBottomSheet?.isDraggable = true
+                navigatorBottomSheet?.peekHeight =
+                    (resources.displayMetrics.heightPixels * 0.5).toInt()
+                dragHandle?.visibility = View.VISIBLE
+            }
+        }
+    }
+
+    private fun expandNavigator() {
+        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+            linkNavigatorViewModel.loadFromCache()
+            return
+        }
+
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
+        val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
+        coordinator?.visibility = View.VISIBLE
+        panel.visibility = View.VISIBLE
+
+        if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN) {
+            navigatorBottomSheet?.let { sheet ->
+                sheet.state = BottomSheetBehavior.STATE_HALF_EXPANDED
+            }
+        } else {
+            navigatorBottomSheet?.let { sheet ->
+                sheet.state = BottomSheetBehavior.STATE_EXPANDED
+            }
+        }
+    }
+
+    private fun collapseNavigator() {
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
+        val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
+
+        if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN) {
+            navigatorBottomSheet?.state = BottomSheetBehavior.STATE_HIDDEN
+            panel.visibility = View.GONE
+            coordinator?.visibility = View.GONE
+        }
+    }
+
+    private fun publishBottomScreenFailure(url: String) {
+        bottomScreenViewModel.publish(BrowserPageState(
+            metadata = PageMetadata(url = url), status = BrowserPageState.Status.FAILED
+        ))
+        linkNavigatorViewModel.setLoading(false)
+    }
+
+    private fun isNavigatorVisible(): Boolean {
+        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY && bottomScreenPresentation?.isShowing == true) {
+            return true
+        }
+        val coordinator = findViewById<View>(R.id.navigatorCoordinator)
+        val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return false
+        val isCoordinatorVisible = coordinator == null || coordinator.visibility == View.VISIBLE
+        val isPanelVisible = panel.visibility == View.VISIBLE
+        val isSheetNotHidden = navigatorBottomSheet == null || navigatorBottomSheet?.state != BottomSheetBehavior.STATE_HIDDEN
+        return isCoordinatorVisible && isPanelVisible && isSheetNotHidden
+    }
+
     override fun onDestroy() {
         if (isIncognito) {
             performIncognitoCleanup()
@@ -1311,3 +1573,4 @@ open class MainActivity : AppCompatActivity() {
         webView.destroy()
     }
 }
+
