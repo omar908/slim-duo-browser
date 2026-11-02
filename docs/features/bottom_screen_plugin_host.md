@@ -99,9 +99,7 @@ Use the provided lifecycle owner for page observation and lifecycle-aware work. 
 
 Automated coverage includes registry selection/fallback, switching modules, observer removal, background delivery suspension, action routing, and secondary-window recreation on the same Activity. The Link Navigator module test checks shared data, search restoration, loading state, and link taps through the host services. The existing Link Navigator tests continue covering search/grouping/navigation behavior. Presentation tests also cover cancellation of queued show and disposal of page observers on dismissal.
 
-Gradle test execution during this refactor is blocked before compilation by the environment's `Unable to establish loopback connection` error, reproduced with the installed JDK 17 and JDK 20. These new tests have not yet run successfully here.
-
-As an additional static check, all application and JVM unit-test Kotlin sources passed an offline Kotlin 1.9.20 type-check using cached dependency jars and temporary resource-ID stubs under `app/build/module-host-check`. This checks source/type compatibility, not Android resource linking, APK packaging, or test runtime behavior. It does not replace the Gradle build or hardware checks.
+The initial refactor was checked with an offline Kotlin type-check because Gradle startup was blocked by a Java Unix-domain socket error. A scoped TCP loopback fallback now lets Gradle run normally: all 69 JVM tests pass, including these module-host tests, real resource processing, and application/test compilation. See [Running regression tests](../testing.md) for commands, the optional Windows workaround, and coverage details.
 
 The user confirmed that this plugin-host refactor works on physical AYN Thor hardware, following the earlier confirmations of the link-only Presentation and foreground fix. This confirms the refactor's working Thor behavior without implying that every regression scenario below was exercised.
 
