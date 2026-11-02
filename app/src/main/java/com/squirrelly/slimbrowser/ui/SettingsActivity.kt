@@ -213,6 +213,7 @@ open class SettingsActivity : AppCompatActivity() {
         dialog.setContentView(view)
 
         val btnAdd = view.findViewById<Button>(R.id.btnAddAdBlockSource)
+        btnAdd.isEnabled = !privacyProfile.incognito
         btnAdd.setOnClickListener {
             dialog.dismiss()
             showAddSourceDialog()
@@ -231,15 +232,22 @@ open class SettingsActivity : AppCompatActivity() {
             override fun onBindViewHolder(holder: AdBlockViewHolder, position: Int) {
                 val source = sources[position]
                 holder.tvName.text = source.name
-                holder.tvUrl.text = source.url
+                val report = NetworkManager.getSourceReports(this@SettingsActivity)[source.url]
+                holder.tvUrl.text = source.url + (report?.let {
+                    "\n${it.status}: ${it.accepted} supported, ${it.skipped} skipped" +
+                        (it.message?.let { message -> "\n$message" } ?: "")
+                } ?: "\nDisabled or cleared")
+                holder.switchEnabled.isEnabled = !privacyProfile.incognito
                 
                 holder.switchEnabled.setOnCheckedChangeListener(null) // PREVENT RECYCLING TRIGGER
                 holder.switchEnabled.isChecked = NetworkManager.isSourceEnabled(this@SettingsActivity, source.url)
                 holder.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
                     NetworkManager.setSourceEnabled(this@SettingsActivity, source.url, isChecked)
+                    notifyItemChanged(position)
+                    refreshUI()
                 }
 
-                if (!source.isDefault) {
+                if (!source.isDefault && !privacyProfile.incognito) {
                     holder.btnDelete.visibility = View.VISIBLE
                     holder.btnDelete.setOnClickListener {
                         androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
@@ -281,12 +289,12 @@ open class SettingsActivity : AppCompatActivity() {
             .setView(input)
             .setPositiveButton("Add") { _, _ ->
                 val url = input.text.toString().trim()
-                if (url.isNotEmpty() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                if (url.startsWith("https://") && Uri.parse(url).host != null && NetworkManager.getAllSources(this).size < FilterSourceRepository.MAX_SOURCES) {
                     NetworkManager.addCustomSource(this, url)
                     android.widget.Toast.makeText(this, "Added. Force Update to apply.", android.widget.Toast.LENGTH_SHORT).show()
                     showManageSourcesDialog() // Re-open
                 } else {
-                    android.widget.Toast.makeText(this, "Invalid URL", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(this, "Use a valid HTTPS URL (maximum 40 sources)", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Cancel") { _, _ -> showManageSourcesDialog() }
@@ -324,25 +332,17 @@ open class SettingsActivity : AppCompatActivity() {
 
             override fun onFinished(success: Boolean, count: Int) {
                 runOnUiThread {
-                    tvProgress.visibility = View.GONE
+                    tvProgress.visibility = View.VISIBLE
                     
                     // Explicitly reset button state because job might still be structurally "active"
                     btnUpdate.text = "Force Update Blocklist"
                     btnUpdate.isEnabled = true
                     
-                    val msg = if (success) "Update Complete! $count rules." else "Update Failed."
+                    val msg = if (success) "Update Complete! $count rules." else "Some sources failed or update cancelled. See Manage Sources."
                     android.widget.Toast.makeText(this@SettingsActivity, msg, android.widget.Toast.LENGTH_LONG).show()
                     
-                    // Refresh labels (timestamps etc)
-                    // We call refreshUI but prevent it from reverting the button if checking isUpdating
-                    // Actually, refreshUI checks isUpdating.
-                    // If isUpdating is TRUE, it reverts to CANCEL.
-                    // So we must rely on NetworkManager finishing soon.
-                    // Or we assume that by the time we click again, it's done.
-                    // Let's just update the status text manually here to be safe.
-                    val timeString = DateUtils.getRelativeTimeSpanString(System.currentTimeMillis())
-                    val countString = NumberFormat.getInstance().format(count.toLong())
-                    tvStatus.text = "Rules Loaded: $countString\nLast Updated: $timeString"
+                    refreshUI()
+                    btnUpdate.text = "Force Update Blocklist"
                 }
             }
         })
@@ -473,8 +473,8 @@ open class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshUI() {
-        val count = NetworkManager.getBlocklistCount()
         val lastUpdated = NetworkManager.getLastUpdated(this)
+        val count = NetworkManager.getBlocklistCount()
         val isUpdating = NetworkManager.isUpdating()
         val selectedDns = NetworkManager.getSelectedDns(this)
 
@@ -489,6 +489,13 @@ open class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.switchAutoUpdate).visibility = visibility
         btnUpdate.visibility = visibility
         tvStatus.visibility = visibility
+        findViewById<View>(R.id.btnClearBlocklist).isEnabled = !privacyProfile.incognito
+        findViewById<View>(R.id.switchAutoUpdate).isEnabled = !privacyProfile.incognito
+        if (privacyProfile.incognito) {
+            btnUpdate.isEnabled = false
+            tvStatus.append("\nSource management is available in regular Settings.")
+            return
+        }
 
         if (isUpdating) {
             btnUpdate.text = "Cancel / Stop Update"

@@ -504,9 +504,16 @@ open class MainActivity : AppCompatActivity() {
                     addVideoToQueue(url)
                 }
 
+                // Capture the page once for policy and filter scope on this request thread.
+                val page = requestPage
                 // One site-aware gate before either native networking or the DoH proxy.
-                val decision = BrowserAdBlockPolicy.evaluate(privacyProfile.store.snapshot, requestPage,
-                    url, request.isForMainFrame, NetworkManager::shouldBlock)
+                val decision = BrowserAdBlockPolicy.evaluate(privacyProfile.store.snapshot, page,
+                    url, request.isForMainFrame) {
+                        NetworkManager.evaluate(com.squirrelly.slimbrowser.privacy.FilterRequest(
+                            url, page.url,
+                            com.squirrelly.slimbrowser.privacy.FilterRequestClassifier.classify(
+                                url, request.isForMainFrame, request.requestHeaders))).blocked
+                    }
                 if (decision.blocked) {
                     return WebResourceResponse("text/plain", "utf-8", 403, "Blocked by AdBlock",
                         mapOf("Cache-Control" to "no-store"), java.io.ByteArrayInputStream(byteArrayOf()))
@@ -639,13 +646,10 @@ open class MainActivity : AppCompatActivity() {
             }
             
             private fun isAdUrl(url: String): Boolean {
-                 val lowerUrl = url.lowercase()
-                 return BrowserAdBlockPolicy.evaluate(privacyProfile.store.snapshot, requestPage, url, false) { host ->
-                     NetworkManager.shouldBlock(host) || lowerUrl.contains("/ads/") ||
-                        lowerUrl.contains("/ad/") ||
-                        lowerUrl.contains("doubleclick") ||
-                        lowerUrl.contains("googlesyndication") ||
-                        lowerUrl.contains("adservice")
+                 val page = requestPage
+                 return BrowserAdBlockPolicy.evaluate(privacyProfile.store.snapshot, page, url, false) {
+                     NetworkManager.evaluate(com.squirrelly.slimbrowser.privacy.FilterRequest(
+                         url, page.url, com.squirrelly.slimbrowser.privacy.FilterResourceType.MEDIA)).blocked
                  }.blocked
             }
             
@@ -1604,4 +1608,3 @@ open class MainActivity : AppCompatActivity() {
         webView.destroy()
     }
 }
-

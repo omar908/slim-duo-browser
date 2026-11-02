@@ -32,7 +32,10 @@ The runner preserves existing `JAVA_TOOL_OPTIONS`, restores them afterward, remo
 
 ## Current regression coverage
 
-The full debug JVM suite passes: **252 tests across 26 suites, no failures or skips**. The run includes real Android resource processing and Kotlin compilation, superseding the earlier source-only checks.
+The debug JVM suite passes **278 tests across 30 suites, with no failures or skips**.
+It includes real Android resource processing and Kotlin compilation,
+superseding the earlier source-only checks. See the current results under
+`app/build/test-results/testDebugUnitTest/`.
 
 Recent regressions covered:
 
@@ -97,8 +100,8 @@ test run; the compatibility confirmation does not establish new enforcement cove
 ## Live AdBlock integration manual check
 
 The latest debug APK is at `app/build/outputs/apk/debug/app-debug.apk`. The live integration
-adds AdBlock site policies and shared controls; it does not activate NoScript or replace
-the legacy downloaded-list parser with the new filter prototype.
+includes AdBlock site policies, shared controls and validated original-rule source snapshots.
+It does not activate NoScript.
 
 1. On Thor, confirm the host selector has **Links** and **Site controls**. Switch between
    them, tap links, and leave/return to the app with each module selected.
@@ -126,8 +129,56 @@ stale-page protection, and observer disposal. These tests do not execute real Do
 or real video players; those are hardware/network checks above.
 
 NoScript remains visibly unavailable pending the instrumented WebView checks. Request
-diagnostic inventories, narrow resource editors, parser/source migration, atomic per-source
-disk caches, cosmetics, and existing DoH redirect conversion issues are still follow-up work.
+diagnostic inventories, narrow resource editors, cosmetics, and existing DoH redirect
+conversion issues are still follow-up work.
+
+## Validated filter sources manual check
+
+Thor feedback: the user reports the filtering build works, but AdBlock appears effective
+only with automatic cross-site navigation queuing disabled. This is an open device issue,
+not intended coupling. The request-gate regression now checks both queue settings on a
+stable page. Follow-up needs an affected URL and reproduction across real redirects/queue
+actions, comparing final origin and policy with DNS and source selections held constant.
+
+Use a signed release APK from the current source, retaining app data so the migration is
+exercised. The local release build is unsigned; build/sign it through the usual workflow.
+
+1. Confirm saved site policies still exist and an Off site plays video while the global
+   default is On. Repeat after fully closing/reopening. Check Links/Site controls and
+   background/foreground restoration on Thor's second display.
+2. Open Settings → Manage Sources. Existing explicit selections should remain; with no
+   saved selection, defaults are Bundled baseline, Peter Lowe and AdAway. Force Update,
+   reopen Manage Sources, and inspect supported/skipped counts and failures. Full ABP/uBlock
+   lists may be rejected because unsupported allow exceptions cannot safely be discarded.
+3. Test a previously broken player with AdBlock On and Off using System Default DNS first,
+   then the preferred DoH provider. Compare unrelated sites and per-site overrides. A
+   filtering DNS provider can still block a host outside the application's policy gate.
+4. Disable sources, including the bundled baseline, reload the page, then fully restart.
+   Disabled-source rules must stay inactive. Re-enable a source and Force Update to restore
+   rules if no validated cache exists. Source changes do not automatically reload pages.
+5. Force Update while offline: last good rules must remain active, failures must be visible,
+   and Last Updated must not advance. Restore connectivity and retry.
+6. Clear rules during an update, then fully close/reopen. The count must stay zero: neither
+   a late update nor automatic startup may restore the baseline. A manual update or explicit
+   source selection change resumes filtering. Also cancel an update and toggle a source
+   while downloading; stale results must not restore disabled rules.
+7. Check startup/Settings responsiveness with the normal lists and any larger opt-in lists.
+   Text/rule budgets are enforced, but cached compilation currently runs synchronously.
+8. In private browsing, source controls should be read-only. After changing sources in
+   regular browsing, restart the private process to load the new shared cache/selection.
+
+Regression coverage includes scoped script rules allowing unrelated player/media requests,
+allow exceptions through the actual WebView request gate, source selection migration,
+baseline disable/restart, atomic disk-cache round trips, corrupt manifests, last-good
+recovery, partial failure, empty/HTML/overlong inputs, failed cache writes and queued/running
+clear/cancellation/selection races. Instrumentation is compiled separately; these JVM cases
+do not execute real WebView networking or measure Thor startup performance.
+
+Disk-cache tests use `PosixAtomicFileShadow` to model Android's replacement rename on the
+host filesystem. Android's `AtomicFile` uses `File.renameTo`; on Windows this does not
+overwrite an existing target as it does on Android/Linux. The shadow changes that primitive
+only; real cache JSON, file I/O, synchronization, reconstruction and clear logic still run.
+Production writes fsync and verify the committed bytes before acknowledging success.
 
 ### Site override / cold restart follow-up
 

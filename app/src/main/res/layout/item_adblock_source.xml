@@ -26,8 +26,7 @@
             android:layout_height="wrap_content"
             android:textSize="12sp"
             android:textColor="?android:attr/textColorSecondary"
-            android:ellipsize="end"
-            android:singleLine="true" />
+            android:singleLine="false" />
     </LinearLayout>
 
     <com.google.android.material.switchmaterial.SwitchMaterial

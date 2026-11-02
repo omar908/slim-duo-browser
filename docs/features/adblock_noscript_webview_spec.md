@@ -1,11 +1,21 @@
 # AdBlock & NoScript — Built-in Filtering and Site Policies
 
 > **Status:** AdBlock site-policy persistence and per-site overrides verified by the user
-> in a release APK on AYN Thor. NoScript enforcement and the new filter compiler remain gated.
+> in a release APK on AYN Thor. Validated source snapshots and scoped filtering are now
+> connected and tested by the user on Thor, with an open navigation-queue interaction below.
+> NoScript enforcement remains gated.
 > **Purpose:** Revamp built-in ad/tracker filtering and add NoScript-style content
 > permissions, with global defaults and site-level overrides.
 
 ## Implementation progress
+
+The user tested this filtering build on physical AYN Thor and reported that it works,
+with one unresolved interaction: AdBlock appears effective only when **Queue automatic
+cross-site navigation** is disabled. That dependency is not intended. The live request-gate
+regression verifies filtering with either queue value for a stable page, but does not
+reproduce actual navigation/redirect chains on the device. Capture an affected URL and
+compare the final page origin, queued navigation and requests before assigning a cause.
+Use the queue-disabled setting as the reported workaround while this is investigated.
 
 The phase-1 foundation is in `app/src/main/java/com/squirrelly/slimbrowser/privacy/`:
 
@@ -26,12 +36,37 @@ profile; private sessions get isolated policy state. Saved/temporary AdBlock mod
 to a site's third-party requests before either native networking or the DoH proxy. Closing
 a tab revokes its temporary policies; process restart drops all temporary policies.
 
-The duplicate context-free OkHttp blocker has been removed. Legacy domain rules now use
-exact matching at every list size, and replacement publishes an entire domain-set snapshot.
-The existing first-party compatibility exemption is retained consistently in this slice.
-The legacy rule parser, source defaults, cache/updater format, and proxy response conversion
-are otherwise still in use; the constrained compiler has **not** replaced downloaded-list
-handling yet. Its unsupported-exception activation guard still prevents a silent migration.
+The duplicate context-free OkHttp blocker has been removed. The live request gate now uses
+`DomainFilterRules` with the full URL, top-level page and conservative resource classification.
+The existing first-party compatibility exemption is retained. Unknown resource types remain
+unknown; HTML Accept headers do not turn fetches into frames. Video-queue eligibility uses
+the same scoped engine rather than substring heuristics.
+
+`FilterSourceRepository` validates original per-source rules, preserves supported scopes and
+allow exceptions, and publishes an immutable snapshot. `DiskFilterSourceCache` stores versioned
+JSON with AtomicFile replacement, hashed filenames and cross-process disk locks. Failed or
+rejected updates retain each source's last good data and timestamp. Cancellation, source
+changes and Clear invalidate queued/in-flight publication. Clear persists a tombstone across
+restart and suppresses auto-update/bundled fallback until an explicit update or source change.
+
+The old flattened cache is not imported: its lost options/exceptions cannot be reconstructed.
+Its explicitly empty state is migrated as Clear. Saved source selections/custom URLs migrate
+to a dedicated regular-writer preferences file, preserving explicit selections plus the
+historically forced baseline on that one-time migration. The baseline is now independently
+disableable. With no saved selection, defaults are bundled hosts, Peter Lowe and AdAway;
+annoyance, regional and ABP lists remain available as opt-ins. Private processes read cached
+sources but cannot update/clear/change the shared configuration. Running processes capture
+their source snapshot at initialization; cross-process live source synchronization is not
+implemented, so restart private browsing after changing regular source settings.
+
+Manage Sources shows per-source state, supported/skipped counts and failure/fallback details.
+The downloader accepts HTTPS, requires HTTP success, rejects HTML/empty or unusable lists,
+decodes strict UTF-8 and caps downloads at 6 MiB per source. Limits are 40 active sources,
+150,000 lines/source, 4,096 characters/line, 16 MiB combined source text and a conservative
+250,000-rule/line active budget. Attempts have a 30-second call timeout and daily automatic
+retry backoff. Startup compilation and source-selection changes are currently synchronous;
+large-list startup responsiveness and real player compatibility require device validation.
+Proxy response/header conversion is unchanged and remains a separate compatibility issue.
 
 Settings exposes the AdBlock default, current/saved site editors, and a separate automatic
 cross-site navigation setting. List management stays available, and auto-update eligibility
@@ -48,7 +83,8 @@ site's effective AdBlock policy changed. Explicitly approved reloads are origin/
 resource-level controls remain pending the WebView prototype/device evidence below.
 This integration does not claim NoScript-only browsing is enabled in the running app yet.
 
-The full JVM suite has **252 passing tests**, including the policy/filter and live integration cases.
+The JVM suite passes **278 tests across 30 suites**. It covers policy/filter and live integration cases, source failure recovery,
+durable cache reconstruction, selection migration and clear/cancellation races.
 `WebViewPolicyPrototypeTest` adds three instrumentation cases for whole-document script
 denial and external-request blocking versus inline execution. The instrumentation APK
 compiles, but no device/emulator was connected, so those cases have not been executed.
@@ -59,8 +95,8 @@ existing behavior still works as before. This is a compatibility check of the cu
 app, not execution of the new WebView instrumentation prototype or validation of live
 NoScript enforcement, which is not connected yet.
 
-The newer live AdBlock/UI integration needs the next manual check. See
-[the current validation checklist](../testing.md#live-adblock-integration-manual-check).
+The source/filter integration needs the next manual check. See
+[the source validation checklist](../testing.md#validated-filter-sources-manual-check).
 
 ### Follow-up: site override and restart report
 
@@ -105,10 +141,10 @@ it does not establish NoScript enforcement coverage or completion of every devic
 | Other options, wildcards, arbitrary regex, cosmetics, scriptlets, rewrites | Unsupported, reported with source/line diagnostics |
 
 Any unsupported network exception prevents evaluation/activation (`canActivate=false`)
-instead of silently removing an unbreak rule. A future source updater must retain the
-previous good snapshot in that case. This intentionally means existing full EasyList,
+instead of silently removing an unbreak rule. The live source updater retains the
+previous good source in that case. This intentionally means existing full EasyList,
 uBlock, and AdGuard source sets are not automatically compatible with this prototype.
-Before deployment, evaluate compatibility and performance against real source lists;
+Before declaring this phase accepted, evaluate compatibility and performance against real source lists;
 choose between expanding this bounded engine or integrating a maintained engine.
 
 ## Scope and implementation order

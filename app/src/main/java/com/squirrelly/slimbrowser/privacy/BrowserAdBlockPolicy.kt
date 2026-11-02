@@ -3,7 +3,7 @@ package com.squirrelly.slimbrowser.privacy
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 data class BrowserPageContext(val tabId: String?, val url: String?)
-enum class AdBlockRequestReason { DISABLED, SITE_EXCEPTION, FIRST_PARTY, LEGACY_RULE, NO_MATCH, UNSUPPORTED_URL }
+enum class AdBlockRequestReason { DISABLED, SITE_EXCEPTION, FIRST_PARTY, FILTER_RULE, NO_MATCH, UNSUPPORTED_URL }
 data class BrowserAdBlockDecision(val blocked: Boolean, val reason: AdBlockRequestReason)
 
 /** The single application-level AdBlock gate, before native or proxied networking. */
@@ -34,6 +34,6 @@ object BrowserAdBlockPolicy {
         if (mainHost != null && (host.value == mainHost || host.value.endsWith(".$mainHost")))
             return BrowserAdBlockDecision(false, AdBlockRequestReason.FIRST_PARTY)
         val blocked = matchHost(host.value)
-        return BrowserAdBlockDecision(blocked, if (blocked) AdBlockRequestReason.LEGACY_RULE else AdBlockRequestReason.NO_MATCH)
+        return BrowserAdBlockDecision(blocked, if (blocked) AdBlockRequestReason.FILTER_RULE else AdBlockRequestReason.NO_MATCH)
     }
 }

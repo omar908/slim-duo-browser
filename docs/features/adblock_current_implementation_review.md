@@ -10,15 +10,22 @@ The working-tree follow-up now addresses:
 - Finding 4: one site-aware WebView gate precedes native/DoH handling, and the duplicate
   context-free OkHttp blocker is removed.
 - Finding 6: the list-size-dependent substring matcher is removed.
-- Finding 8 (memory only): a replacement publishes a complete domain-set snapshot rather
-  than clearing/refilling a shared mutable set.
+- Findings 1–2: the live constrained compiler preserves supported paths/options and allow
+  exceptions. Unsupported network exceptions reject a candidate rather than disappear.
+- Finding 7: smaller hosts-based defaults apply when no selection exists, saved choices
+  migrate, and the bundled baseline can be disabled independently.
+- Finding 8: immutable snapshots and atomic original-rule caches per source retain last
+  good data on failure. Clear/selection/cancellation races have regression coverage.
+- Finding 9 (queue heuristic): video eligibility uses scoped rule decisions rather than
+  URL substring guesses. Proxy header behavior is unchanged.
 - Site-level AdBlock recovery is available through Settings and the secondary-display
   Site controls module, with saved/temporary scope and an AdBlock-only reset.
 
-The legacy scoped-rule/exception parsing defects, broad source defaults, per-source cache
-recovery, proxy header/redirect issues, and full request diagnostics remain unresolved in
-the live path. The new constrained compiler tests scoped rules/exceptions but is not yet
-used to load downloaded lists. The user has verified saved site-policy persistence and
+Proxy header/redirect issues and full request diagnostics remain unresolved in
+the live path. The constrained compiler is deliberately not full ABP/uBlock compatibility:
+large sources can be rejected and their reason is shown in Manage Sources. The new
+source pipeline still requires real-network/player and startup-performance validation on Thor.
+The user has verified saved site-policy persistence and
 working per-site AdBlock overrides in the updated release APK on physical AYN Thor;
 see [the manual checklist](../testing.md#live-adblock-integration-manual-check).
 

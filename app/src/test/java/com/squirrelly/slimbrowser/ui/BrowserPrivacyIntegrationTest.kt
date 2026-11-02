@@ -81,6 +81,39 @@ class BrowserPrivacyIntegrationTest {
         assertFalse(NetworkManager.shouldBlock("notgraph.facebook.com.attacker.example"))
     }
 
+    @Test fun liveRequestGatePreservesFilterPathsTypesExceptionsAndSiteOff() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val field = NetworkManager::class.java.getDeclaredField("repository").apply { isAccessible = true }
+        val original = field.get(NetworkManager)
+        try {
+            val cache = DiskFilterSourceCache(java.io.File(controller.get().cacheDir, "filter-integration-fixture"))
+            val repo = FilterSourceRepository(cache)
+            repo.configure(listOf(FilterSourceSpec("fixture", FilterListFormat.ABP,
+                "||cdn.example/ads.js\$script,domain=publisher.example\n" +
+                    "@@||cdn.example/ads.js?allowed=1|\$script")))
+            field.set(NetworkManager, repo)
+            val activity = controller.get()
+            MainActivity::class.java.getDeclaredMethod("loadBrowserUrl", String::class.java).apply { isAccessible = true }
+                .invoke(activity, "https://publisher.example/watch")
+            val web = activity.findViewById<WebView>(R.id.webView)
+            fun intercept(path: String) = web.webViewClient.shouldInterceptRequest(web, Request("https://cdn.example$path"))
+            for (queueEnabled in listOf(false, true)) {
+                BrowserPrivacy.profile(activity, false).setQueueAutomaticNavigations(queueEnabled)
+                assertEquals("AdBlock must remain active with navigation queue=$queueEnabled", 403,
+                    intercept("/ads.js")!!.statusCode)
+                assertNull(intercept("/player.js"))
+                assertNull(intercept("/stream.m3u8"))
+                assertNull(intercept("/ads.js?allowed=1"))
+            }
+            BrowserPrivacy.profile(activity, false).setAdBlockMode(SiteKey.fromUrl("https://publisher.example")!!,
+                TabManager.getCurrentTab()!!.id, SiteMode.DISABLE, false)
+            assertNull(intercept("/ads.js"))
+        } finally {
+            field.set(NetworkManager, original)
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun redirectedFinalOriginIsUsedByControlsAndSavedExceptionAfterRestart() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {

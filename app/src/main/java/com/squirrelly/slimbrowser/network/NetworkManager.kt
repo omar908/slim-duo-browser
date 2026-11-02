@@ -1,5 +1,6 @@
 package com.squirrelly.slimbrowser.network
 
+import com.squirrelly.slimbrowser.privacy.*
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
@@ -108,7 +109,7 @@ object NetworkManager {
         return builder.build()
     }
 
-    @Volatile private var blockedDomains: Set<String> = emptySet()
+    @Volatile private var repository: FilterSourceRepository? = null
     private var updateJob: kotlinx.coroutines.Job? = null
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
     
@@ -119,7 +120,9 @@ object NetworkManager {
     )
 
     // Reputable sources for hosts and ABP files
+    private const val BUNDLED_SOURCE = "asset://hosts.txt"
     private val DEFAULT_SOURCES = listOf(
+        AdBlockSource("Bundled baseline", BUNDLED_SOURCE, true),
         AdBlockSource("EasyList", "https://easylist.to/easylist/easylist.txt", true),
         AdBlockSource("uBlock filters", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt", true),
         AdBlockSource("AdGuard Base filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/BaseFilter/sections/adservers.txt", true),
@@ -151,14 +154,32 @@ object NetworkManager {
     private const val KEY_CUSTOM_SOURCES = "custom_blocklist_sources"
     private const val KEY_ENABLED_SOURCES = "enabled_blocklist_sources"
 
+    private fun defaultEnabledSources(): Set<String> = DEFAULT_SOURCES.filter {
+        it.url == BUNDLED_SOURCE || it.name == "Peter Lowe's List" || it.name == "AdAway Repo"
+    }.map { it.url }.toSet()
+
+    private fun sourcePreferences(context: android.content.Context): android.content.SharedPreferences {
+        val prefs = context.getSharedPreferences("filter_source_settings", android.content.Context.MODE_PRIVATE)
+        if (!prefs.contains("version") && isPrivateProcess(context))
+            return context.getSharedPreferences("slimbrowser_prefs", android.content.Context.MODE_PRIVATE)
+        if (!prefs.contains("version") && !isPrivateProcess(context)) {
+            val legacy = context.getSharedPreferences("slimbrowser_prefs", android.content.Context.MODE_PRIVATE)
+            val selected = legacy.getStringSet(KEY_ENABLED_SOURCES, null)?.plus(BUNDLED_SOURCE) ?: defaultEnabledSources()
+            check(prefs.edit().putInt("version", 1).putStringSet(KEY_ENABLED_SOURCES, selected)
+                .putStringSet(KEY_CUSTOM_SOURCES, legacy.getStringSet(KEY_CUSTOM_SOURCES, emptySet())).commit())
+        }
+        return prefs
+    }
     fun getCustomSources(context: android.content.Context): List<AdBlockSource> {
-        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val prefs = sourcePreferences(context)
         val urls = prefs.getStringSet(KEY_CUSTOM_SOURCES, emptySet()) ?: emptySet()
         return urls.map { AdBlockSource(it.substringAfterLast("/"), it, false) }
     }
 
     fun addCustomSource(context: android.content.Context, url: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        if (isPrivateProcess(context)) return
+        require(url.startsWith("https://") && getAllSources(context).size < FilterSourceRepository.MAX_SOURCES) { "Use HTTPS; maximum 40 sources" }
+        val prefs = sourcePreferences(context)
         val current = prefs.getStringSet(KEY_CUSTOM_SOURCES, HashSet())?.toMutableSet() ?: HashSet()
         if (current.add(url)) {
             prefs.edit().putStringSet(KEY_CUSTOM_SOURCES, current).apply()
@@ -168,32 +189,37 @@ object NetworkManager {
     }
 
     fun removeCustomSource(context: android.content.Context, url: String) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        if (isPrivateProcess(context)) return
+        val prefs = sourcePreferences(context)
         val current = prefs.getStringSet(KEY_CUSTOM_SOURCES, HashSet())?.toMutableSet() ?: HashSet()
         if (current.remove(url)) {
             prefs.edit().putStringSet(KEY_CUSTOM_SOURCES, current).apply()
             // Also remove from enabled state storage to keep it clean
             val enabled = prefs.getStringSet(KEY_ENABLED_SOURCES, HashSet())?.toMutableSet() ?: HashSet()
             enabled.remove(url)
-            prefs.edit().putStringSet(KEY_ENABLED_SOURCES, enabled).apply()
+            check(prefs.edit().putStringSet(KEY_ENABLED_SOURCES, enabled).commit())
+            reconfigure(context)
         }
     }
     
     fun setSourceEnabled(context: android.content.Context, url: String, enabled: Boolean) {
-        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        if (isPrivateProcess(context)) return
+        val prefs = sourcePreferences(context)
         val current = prefs.getStringSet(KEY_ENABLED_SOURCES, null)?.toMutableSet() 
-            ?: DEFAULT_SOURCES.map { it.url }.toMutableSet() // Default to all DEFAULTS enabled if never set
+            ?: defaultEnabledSources().toMutableSet() // Compatibility-focused defaults for a new selection
             
         if (enabled) current.add(url) else current.remove(url)
-        prefs.edit().putStringSet(KEY_ENABLED_SOURCES, current).apply()
+        check(prefs.edit().putStringSet(KEY_ENABLED_SOURCES, current).commit())
+        reconfigure(context)
     }
 
     fun isSourceEnabled(context: android.content.Context, url: String): Boolean {
-        val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+        val prefs = sourcePreferences(context)
         val enabledSet = prefs.getStringSet(KEY_ENABLED_SOURCES, null)
+        if (!prefs.contains("version") && url == BUNDLED_SOURCE) return true
         if (enabledSet == null) {
             // If never configured, only default sources are enabled
-            return DEFAULT_SOURCES.any { it.url == url }
+            return url in defaultEnabledSources()
         }
         return enabledSet.contains(url)
     }
@@ -204,11 +230,10 @@ object NetworkManager {
     }
 
     fun getActiveSources(context: android.content.Context): List<AdBlockSource> {
-        return getAllSources(context).filter { isSourceEnabled(context, it.url) }
+        return getAllSources(context).distinctBy { it.url }.filter { isSourceEnabled(context, it.url) }
     }
 
     private const val PREFS_NAME = "slimbrowser_prefs"
-    private const val KEY_LAST_UPDATED = "blocklist_last_updated"
     private const val CACHE_FILE = "blocked_domains_cache.txt"
 
     // State callback
@@ -217,227 +242,141 @@ object NetworkManager {
         fun onFinished(success: Boolean, count: Int)
     }
 
-    private fun loadBlockedDomains(context: android.content.Context) {
-        if (blockedDomains.isNotEmpty()) return // Already loaded
-        
-        // 1. Try loading from internal cache first (Dynamic updates)
-        val cacheFile = File(context.filesDir, CACHE_FILE)
-        if (cacheFile.exists()) {
-            try {
-                val loaded = HashSet<String>()
-                cacheFile.forEachLine { line -> loaded.add(line) }
-                blockedDomains = loaded.toSet()
-                return
-            } catch (e: Exception) {
-                e.printStackTrace()
-            }
-        }
+    private fun isPrivateProcess(context: android.content.Context): Boolean {
+        val name = if (android.os.Build.VERSION.SDK_INT >= 28) android.app.Application.getProcessName()
+            else (context.getSystemService(android.content.Context.ACTIVITY_SERVICE) as android.app.ActivityManager)
+                .runningAppProcesses?.firstOrNull { it.pid == android.os.Process.myPid() }?.processName
+        // Do not mutate shared source data when the process identity cannot be established.
+        return name == null || name.endsWith(":incognito")
+    }
 
-        // 2. Fallback to assets (Shipped version)
-        try {
-            context.assets.open("hosts.txt").bufferedReader().use { reader ->
-                val loaded = HashSet<String>()
-                parseHostsStream(reader, loaded)
-                blockedDomains = loaded.toSet()
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            // 3. Ultimate Fallback
-            blockedDomains = setOf(
-               "doubleclick.net", "googleadservices.com", "googlesyndication.com",
-               "adservice.google.com", "facebook.com", "analytics.google.com"
-            )
+    @Synchronized
+    private fun filters(context: android.content.Context): FilterSourceRepository {
+        repository?.let { return it }
+        val cache = DiskFilterSourceCache(File(context.filesDir, "filter_sources_v2"))
+        // An explicitly empty old cache represents Clear, not an invitation to restore the baseline.
+        val legacy = File(context.filesDir, CACHE_FILE)
+        val marker = File(context.filesDir, "filter_sources_v2/state.json")
+        val legacyCleared = !marker.exists() && legacy.exists() && legacy.length() == 0L
+        if (!isPrivateProcess(context) && legacyCleared)
+            cache.writeState(FilterCacheState(cleared = true))
+        return FilterSourceRepository(cache).also {
+            it.configure(if (legacyCleared && isPrivateProcess(context)) emptyList() else sourceSpecs(context))
+            repository = it
         }
     }
+
+    private fun sourceSpecs(context: android.content.Context): List<FilterSourceSpec> =
+        getActiveSources(context).map {
+            if (it.url == BUNDLED_SOURCE) FilterSourceSpec(it.url, FilterListFormat.HOSTS,
+                context.assets.open("hosts.txt").bufferedReader().use { reader -> reader.readText() })
+            else FilterSourceSpec(it.url)
+        }
+
+    private fun reconfigure(context: android.content.Context) {
+        if (isPrivateProcess(context)) return
+        val existing = repository
+        if (existing == null) filters(context).configure(sourceSpecs(context), resumeAfterClear = true)
+        else existing.configure(sourceSpecs(context), resumeAfterClear = true)
+    }
+
+    fun getSourceReports(context: android.content.Context): Map<String, FilterSourceReport> = filters(context).snapshot.reports
+    fun evaluate(request: FilterRequest): AdBlockRuleDecision =
+        repository?.snapshot?.rules?.evaluate(request) ?: AdBlockRuleDecision(false)
 
     fun isUpdating(): Boolean = updateJob?.isActive == true
+    fun cancelUpdate() { repository?.cancelRefresh(); updateJob?.cancel() }
 
-    fun cancelUpdate() {
-        updateJob?.cancel()
-    }
-
+    @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
     fun downloadAndUpdateBlocklists(context: android.content.Context, listener: UpdateListener) {
-        if (isUpdating()) {
-            listener.onProgress("Update already in progress...")
+        if (isPrivateProcess(context)) {
+            listener.onProgress("Source updates are available in regular Settings")
+            listener.onFinished(false, getBlocklistCount())
             return
         }
-
+        if (isUpdating()) { listener.onProgress("Update already in progress"); return }
+        val repo = filters(context)
+        val revision = repo.revision
         updateJob = scope.launch {
             try {
-                val tempSet = HashSet<String>()
-                
-                // Load existing cache into temp to preserve manual rules if we had any (optional)
-                // For now, we rebuild fresh to ensure cleanliness.
-                
-                // 1. Load from Assets (Baseline)
-                withContext(Dispatchers.IO) {
-                    listener.onProgress("Loading baseline rules...")
-                    context.assets.open("hosts.txt").bufferedReader().use { 
-                        parseHostsStream(it, tempSet) 
+                val client = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).followSslRedirects(false).build()
+                val result = repo.refresh(revision) { source ->
+                    ensureActive()
+                    listener.onProgress("Fetching: ${source.id}")
+                    val call = client.newCall(okhttp3.Request.Builder().url(source.id).build())
+                    require(call.request().url.isHttps) { "Filter sources require HTTPS" }
+                    // Cancellation must interrupt a blocked socket, not wait for its timeout.
+                    val cancellation = coroutineContext[Job]!!.invokeOnCompletion(onCancelling = true, invokeImmediately = true) { cause ->
+                        if (cause != null) call.cancel()
                     }
-                }
-
-                // 2. Download from Sources
-                val client = OkHttpClient()
-                val activeSources = getActiveSources(context)
-                
-                activeSources.forEachIndexed { index, source ->
-                    val sourceUrl = source.url
-                    listener.onProgress("Fetching source ${index + 1}/${activeSources.size}:\n${source.name}")
-                    
                     try {
-                        val request = okhttp3.Request.Builder().url(sourceUrl).build()
-                        client.newCall(request).execute().use { response ->
-                            if (response.isSuccessful) {
-                                response.body?.byteStream()?.bufferedReader()?.use { 
-                                    parseHostsStream(it, tempSet) 
+                        call.execute().use { response ->
+                            require(response.isSuccessful) { "HTTP ${response.code}" }
+                            require(response.header("Content-Type")?.contains("text/html", true) != true) { "HTML is not a filter list" }
+                            val body = checkNotNull(response.body) { "Empty response" }
+                            require(body.contentLength() <= FilterSourceRepository.MAX_SOURCE_BYTES) { "Source exceeds download limit" }
+                            body.byteStream().use { input ->
+                                val bytes = java.io.ByteArrayOutputStream()
+                                val buffer = ByteArray(8192)
+                                while (true) {
+                                    ensureActive()
+                                    val count = input.read(buffer)
+                                    if (count < 0) break
+                                    require(bytes.size() + count <= FilterSourceRepository.MAX_SOURCE_BYTES) { "Source exceeds download limit" }
+                                    bytes.write(buffer, 0, count)
                                 }
+                                Charsets.UTF_8.newDecoder().decode(java.nio.ByteBuffer.wrap(bytes.toByteArray())).toString()
                             }
-                        }
-                    } catch (e: Exception) {
-                        e.printStackTrace()
-                        // Continue to next source even if one fails
-                    }
-                    if (!isActive) return@launch // Handle cancellation
+                        }.also { ensureActive() }
+                    } finally { cancellation.dispose(); ensureActive() }
                 }
-
-                // 3. Save to Cache
-                listener.onProgress("Optimizing & Saving (${tempSet.size} rules)...")
-                val cacheFile = File(context.filesDir, CACHE_FILE)
-                cacheFile.bufferedWriter().use { writer ->
-                    tempSet.forEach { 
-                        writer.write(it)
-                        writer.newLine() 
-                    }
-                }
-
-                // 4. Update Memory & Timestamp
-                blockedDomains = tempSet.toSet()
-                
-                context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-                    .edit()
-                    .putLong(KEY_LAST_UPDATED, System.currentTimeMillis())
-                    .apply()
-
+                val failures = result.reports.values.count { it.status in setOf(FilterSourceStatus.FAILED, FilterSourceStatus.REJECTED, FilterSourceStatus.UNAVAILABLE) }
                 withContext(Dispatchers.Main) {
-                    listener.onFinished(true, blockedDomains.size)
+                    listener.onProgress(if (failures == 0) "Sources updated" else "$failures sources failed or were rejected. See Manage Sources.")
+                    listener.onFinished(failures == 0, result.rules.acceptedRules)
                 }
-
-            } catch (e: Exception) {
-                e.printStackTrace()
+            } catch (cancel: CancellationException) {
+                withContext(NonCancellable + Dispatchers.Main) {
+                    listener.onProgress("Update cancelled")
+                    listener.onFinished(false, getBlocklistCount())
+                }
+                throw cancel
+            } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
-                    listener.onFinished(false, 0)
+                    listener.onProgress(error.message ?: "Update failed")
+                    listener.onFinished(false, getBlocklistCount())
                 }
             }
         }
     }
 
-
-
     fun clearBlocklist(context: android.content.Context) {
-        // 1. Clear Memory
-        blockedDomains = emptySet()
-        
-        // 2. Create Empty Cache File (Prevents fallback to assets)
-        val cacheFile = File(context.filesDir, CACHE_FILE)
-        try {
-            cacheFile.writeText("") 
-        } catch (e: Exception) {
-            e.printStackTrace()
-        }
-        
-        // 3. Reset Timestamp
-        context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            .edit()
-            .putLong(KEY_LAST_UPDATED, 0L)
-            .apply()
+        if (isPrivateProcess(context)) return
+        cancelUpdate()
+        filters(context).clear()
     }
 
     fun checkForUpdates(context: android.content.Context, adBlockInUse: Boolean? = null) {
+        if (isPrivateProcess(context)) return
         val prefs = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-        
-        // Respect Master Toggle
-        if (!(adBlockInUse ?: prefs.getBoolean("enable_ad_block", true))) return
-        
-        val autoUpdate = prefs.getBoolean("auto_update_blocklist", true)
-        
-        if (!autoUpdate) return
-        
-        val lastUpdated = getLastUpdated(context)
-        val currentTime = System.currentTimeMillis()
-        val oneDayMillis = 24 * 60 * 60 * 1000L
-        
-        val shouldUpdate = (currentTime - lastUpdated > oneDayMillis) || (getBlocklistCount() < 1000)
-        
-        if (shouldUpdate) {
+        if (!(adBlockInUse ?: prefs.getBoolean("enable_ad_block", true)) ||
+            !prefs.getBoolean("auto_update_blocklist", true)) return
+        val repo = filters(context)
+        // Explicit Clear remains effective until a manual update or source selection change.
+        if (DiskFilterSourceCache(File(context.filesDir, "filter_sources_v2")).state().cleared) return
+        if (System.currentTimeMillis() - repo.lastAttemptAt() > 24 * 60 * 60 * 1000L)
             downloadAndUpdateBlocklists(context, object : UpdateListener {
                 override fun onProgress(message: String) {}
                 override fun onFinished(success: Boolean, count: Int) {}
             })
-        }
     }
 
-    fun getLastUpdated(context: android.content.Context): Long {
-        return context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
-            .getLong(KEY_LAST_UPDATED, 0L)
-    }
-
-    fun getBlocklistCount(): Int = blockedDomains.size
-
-    private fun parseHostsStream(reader: java.io.BufferedReader, destination: HashSet<String>) {
-        reader.forEachLine { line ->
-            val trimmed = line.trim()
-            if (trimmed.isEmpty() || trimmed.startsWith("#") || trimmed.startsWith("!") || trimmed.startsWith("@@")) {
-                 return@forEachLine // Skip empty, comments, or exceptions
-            }
-
-            // 1. Handle Standard Hosts (0.0.0.0 domain) or raw domains
-            if (trimmed.contains(" ")) {
-                val parts = trimmed.split("\\s+".toRegex())
-                if (parts.size >= 2 && (parts[0] == "0.0.0.0" || parts[0] == "127.0.0.1")) {
-                    destination.add(parts[1].split("#")[0].trim()) // Strip inline comments
-                    return@forEachLine
-                }
-            }
-
-            // 2. Handle ABP syntax: ||domain.com^ or ||domain.com^$options
-            if (trimmed.startsWith("||")) {
-                var domain = trimmed.substring(2)
-                // Strip options after $
-                if (domain.contains("$")) {
-                    domain = domain.substringBefore("$")
-                }
-                // Strip boundary ^
-                if (domain.endsWith("^")) {
-                    domain = domain.substring(0, domain.length - 1)
-                }
-                // Strip paths/ports
-                domain = domain.split("/")[0].split(":")[0].trim()
-                
-                if (domain.isNotEmpty() && !domain.contains("*")) {
-                    destination.add(domain)
-                }
-                return@forEachLine
-            }
-
-            // 3. Handle Raw Domain lines (commonly found in some lists)
-            if (!trimmed.contains("/") && !trimmed.contains(":") && !trimmed.contains("*")) {
-                // If it looks like a domain (has a dot) and no weird characters
-                if (trimmed.contains(".") && trimmed.length > 3) {
-                    destination.add(trimmed)
-                }
-            }
-        }
-    }
-
-    fun shouldBlock(host: String): Boolean {
-        val canonical = com.squirrelly.slimbrowser.privacy.ResourceHost.from(host)?.value ?: return false
-        return blockedDomains.contains(canonical)
-    }
+    fun getLastUpdated(context: android.content.Context): Long = filters(context).lastCompleteUpdate()
+    fun getBlocklistCount(): Int = repository?.snapshot?.rules?.acceptedRules ?: 0
+    fun shouldBlock(host: String): Boolean = evaluate(FilterRequest("https://$host/", null, FilterResourceType.UNKNOWN)).blocked
     fun provideOkHttpClient(context: android.content.Context): OkHttpClient {
+        filters(context)
         cachedClient?.let { return it }
-        
-        loadBlockedDomains(context)
         
         val client = OkHttpClient.Builder()
             .dns(getDns(context)) 
