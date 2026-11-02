@@ -1,6 +1,7 @@
 package com.squirrelly.slimbrowser.ui
 
 import android.os.Looper
+import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenPresentation
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNotSame
 import org.junit.Assert.assertNull
@@ -24,9 +25,9 @@ class MainActivityNavigatorLifecycleTest {
             controller.setup()
             shadowOf(Looper.getMainLooper()).idle()
             val activity = controller.get()
-            val field = MainActivity::class.java.getDeclaredField("linkNavigatorPresentation")
+            val field = MainActivity::class.java.getDeclaredField("bottomScreenPresentation")
                 .apply { isAccessible = true }
-            val original = field.get(activity) as? LinkNavigatorPresentation
+            val original = field.get(activity) as? BottomScreenPresentation
             assertNotNull("Secondary panel should be created at launch", original)
             assertTrue(original!!.isShowing)
 
@@ -35,7 +36,7 @@ class MainActivityNavigatorLifecycleTest {
 
             controller.start().resume().visible()
             shadowOf(Looper.getMainLooper()).idle()
-            val restored = field.get(activity) as? LinkNavigatorPresentation
+            val restored = field.get(activity) as? BottomScreenPresentation
             assertNotNull("Returning to the same Activity should recreate the panel", restored)
             assertNotSame(original, restored)
             assertTrue(restored!!.isShowing)

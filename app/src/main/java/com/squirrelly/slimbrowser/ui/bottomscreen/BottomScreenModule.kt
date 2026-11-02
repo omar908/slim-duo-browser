@@ -1,0 +1,53 @@
+package com.squirrelly.slimbrowser.ui.bottomscreen
+
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import androidx.annotation.StringRes
+import androidx.lifecycle.LiveData
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.ViewModel
+import com.squirrelly.slimbrowser.data.ExtractedLink
+import com.squirrelly.slimbrowser.data.PageMetadata
+
+/** In-process page data. Body text is the existing extracted preview, not the full DOM. */
+data class BrowserPageState(
+    val metadata: PageMetadata = PageMetadata(),
+    val links: List<ExtractedLink> = emptyList(),
+    val status: Status = Status.IDLE
+) {
+    enum class Status { IDLE, LOADING, READY, FAILED }
+}
+
+/** Capabilities available to built-in modules; modules never receive the WebView or Activity. */
+interface BottomScreenServices {
+    val page: LiveData<BrowserPageState>
+    fun openUrl(url: String)
+}
+
+/** Register trusted, compiled-in modules with stable unique IDs. Called on the main thread. */
+interface BottomScreenModule {
+    val id: String
+    @get:StringRes val titleRes: Int
+
+    /** Use the supplied display-themed context and observe only with this mount's owner. */
+    fun createView(
+        context: Context,
+        parent: ViewGroup,
+        lifecycleOwner: LifecycleOwner,
+        services: BottomScreenServices
+    ): View
+}
+
+/** Activity-scoped state survives Presentation recreation and configuration changes. */
+class BottomScreenViewModel : ViewModel() {
+    private val mutablePage = MutableLiveData(BrowserPageState())
+    val page: LiveData<BrowserPageState> = mutablePage
+    // Empty/removed IDs are resolved to the first registration by the generic host.
+    var selectedModuleId: String = ""
+
+    fun publish(state: BrowserPageState) {
+        mutablePage.value = state.copy(links = state.links.toList())
+    }
+}

@@ -1,0 +1,112 @@
+# Bottom Screen Plugin Host
+
+## Scope
+
+The secondary display now hosts trusted, compiled-in UI modules. The Link Navigator is the first registered module. Adding another module does not require changing display detection, Presentation theming, or foreground restoration.
+
+This is an in-process extension interface, not an APK loader or a third-party plugin SDK. The existing exported Content Provider and page broadcasts are a separate companion-app interface; their permission model is unchanged by this refactor. Single-screen bottom-sheet and foldable layouts continue using the existing Link Navigator UI directly.
+
+## Architecture
+
+```mermaid
+flowchart TD
+    WebView[MainActivity / top-screen WebView] -->|loading, extracted content, failure| State[BottomScreenViewModel / BrowserPageState]
+    Display[DisplayModeHelper] -->|secondary display| Window[BottomScreenPresentation]
+    Window --> Host[BottomScreenModuleHost]
+    Registry[MainActivity module registry] --> Host
+    Host --> Links[LinkNavigatorModule]
+    Host -. additional registrations .-> Future[Future modules]
+    State --> Services[BottomScreenServices]
+    Services --> Links
+    Services --> Future
+    Links -->|openUrl| WebView
+    Future -->|openUrl| WebView
+```
+
+Source files live in `app/src/main/java/com/squirrelly/slimbrowser/ui/bottomscreen/`:
+
+| Component | Responsibility |
+| --- | --- |
+| `BottomScreenModule` | Stable ID, localized title resource, and view creation contract |
+| `BottomScreenServices` | Read-only observable page state and `openUrl(url)` action |
+| `BrowserPageState` | Metadata, copied link list, and `IDLE` / `LOADING` / `READY` / `FAILED` status |
+| `BottomScreenViewModel` | Activity-scoped latest page state and selected module ID |
+| `BottomScreenModuleHost` | Registry validation, tool selector, mounting, and per-module lifecycle |
+| `BottomScreenPresentation` | Explicitly themed secondary-display window and deferred show/cancellation |
+| `LinkNavigatorModule` | Existing link layout, adapter, search, loading state, and navigation binding |
+
+The selector is hidden with one registered module. With multiple modules, a spinner lists their localized titles. IDs must be nonblank and unique; an unknown saved ID falls back to the first registered module. Only the selected module is mounted.
+
+## Browser data and actions
+
+`BottomScreenServices.page` is `LiveData<BrowserPageState>`. New active observers receive the latest state, so a module can populate immediately after selection or foreground restoration. New navigation clears the previous page content and publishes `LOADING`. Successful JavaScript extraction updates the existing cache and publishes `READY`. Main-frame load/HTTP errors, empty extraction results, and extraction parse errors publish `FAILED`. Subresource errors do not publish page failures.
+
+Metadata includes URL, title, language, word count, and the existing body preview (up to 500 characters). Extraction currently examines at most 200 anchors. These are the same extraction limits as before; this interface does not provide the complete DOM or a continuous stream of DOM mutations. The Links button still requests live extraction for pages that change after their initial load, publishing a loading status while retaining the current data until the result arrives.
+
+`openUrl(url)` delegates nonblank URLs to the top WebView's existing navigation path. Modules receive neither the WebView nor the Activity. All module creation, page publication, and navigation calls run on the main thread. Move expensive module work off that thread and cancel it when the supplied lifecycle is destroyed.
+
+The built-in state belongs to the host Activity and does not query the exported provider. Existing incognito extraction/broadcast rules are unchanged; this work does not add incognito integration or broaden external content access.
+
+## Lifecycle and dual-screen guarantees
+
+Preserve these parts of the hardware-verified approach:
+
+1. `DisplayModeHelper` discovers a non-default display dynamically. Secondary-display mode takes priority over foldable mode.
+2. `MainActivity.onStart()` starts detection and recreates the secondary host when returning to an existing Activity. `onStop()` dismisses it, clears the reference, and stops detection.
+3. `BottomScreenPresentation` uses `Presentation(outerContext, display, R.style.Theme_SlimBrowser)` and posts `show()` to the next main-thread loop. The posted show checks that the Activity is at least `STARTED`; dismissal also cancels that callback.
+4. Modules inflate using the Presentation's themed display context. They do not create or manage their own secondary windows.
+5. Each mount receives a separate `LifecycleOwner`: it becomes `STARTED` while the Activity is visible and `DESTROYED` when switched away or the host closes. Observers registered with that owner are removed on unmount, preventing old panel views from accumulating across foreground cycles.
+6. Selected module ID and Link Navigator query survive Presentation recreation through Activity-scoped ViewModels. View instances are rebuilt; arbitrary module view state is not automatically retained. ViewModel state survives configuration changes, but selection/query persistence across process death is not implemented.
+
+The Link Navigator keeps its existing grouped list and filter. Its drag handle and close button stay hidden on the dedicated bottom display, and link taps continue to load the top WebView. The in-window navigator stays hidden in secondary-display mode.
+
+## Adding a module
+
+Implement `BottomScreenModule`, add a string resource for its title, and register an instance in `MainActivity.bottomScreenModules`. For example, a reading-information module can consume the existing word count without new extraction code:
+
+```kotlin
+class ReadingInfoModule : BottomScreenModule {
+    override val id = "reading-info"
+    override val titleRes = R.string.bottom_screen_reading_info // Add this resource.
+
+    override fun createView(
+        context: Context,
+        parent: ViewGroup,
+        lifecycleOwner: LifecycleOwner,
+        services: BottomScreenServices
+    ): View = TextView(context).apply {
+        services.page.observe(lifecycleOwner) { page ->
+            text = when (page.status) {
+                BrowserPageState.Status.LOADING -> "Loading…"
+                BrowserPageState.Status.FAILED -> "Page unavailable"
+                BrowserPageState.Status.IDLE -> "Open a page"
+                BrowserPageState.Status.READY -> "${page.metadata.wordCount} words"
+            }
+        }
+    }
+}
+```
+
+The example's display text should also move into string resources in a real module. Register it alongside Links:
+
+```kotlin
+listOf(LinkNavigatorModule(linkNavigatorViewModel), ReadingInfoModule())
+```
+
+Use the provided lifecycle owner for page observation and lifecycle-aware work. Keep durable module state in an Activity-scoped ViewModel supplied when constructing the module, as Links does. Do not retain the display context, view, or mount lifecycle owner beyond that mount. Add new browser capabilities to `BottomScreenServices` deliberately rather than passing the Activity to modules.
+
+## Validation
+
+Automated coverage includes registry selection/fallback, switching modules, observer removal, background delivery suspension, action routing, and secondary-window recreation on the same Activity. The Link Navigator module test checks shared data, search restoration, loading state, and link taps through the host services. The existing Link Navigator tests continue covering search/grouping/navigation behavior. Presentation tests also cover cancellation of queued show and disposal of page observers on dismissal.
+
+Gradle test execution during this refactor is blocked before compilation by the environment's `Unable to establish loopback connection` error, reproduced with the installed JDK 17 and JDK 20. These new tests have not yet run successfully here.
+
+As an additional static check, all application and JVM unit-test Kotlin sources passed an offline Kotlin 1.9.20 type-check using cached dependency jars and temporary resource-ID stubs under `app/build/module-host-check`. This checks source/type compatibility, not Android resource linking, APK packaging, or test runtime behavior. It does not replace the Gradle build or hardware checks.
+
+The user confirmed that this plugin-host refactor works on physical AYN Thor hardware, following the earlier confirmations of the link-only Presentation and foreground fix. This confirms the refactor's working Thor behavior without implying that every regression scenario below was exercised.
+
+For future regression checks: launch, check top/bottom placement, search and tap a link, switch apps and return repeatedly, and confirm the retained query and restored panel. With a second module registered, also switch tools during page loading and verify that only the selected tool updates. Recheck single-screen sheet dismissal and foldable layout behavior separately.
+
+## Future extensions
+
+Separately installed plugins still require discovery, permissions/user consent, a versioned external contract, supported browser actions, and a policy for which app owns the secondary window. This built-in module interface does not grant arbitrary external apps access to the host or load their code.

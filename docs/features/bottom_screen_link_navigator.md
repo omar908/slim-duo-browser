@@ -4,6 +4,8 @@
 > **Platforms:** AYN Thor (True Dual-Screen Handheld), Foldables (Book Mode), and Single-Screen Android Devices  
 > **Status:** Implemented & Verified on physical AYN Thor hardware (Phase 1 complete)
 
+> **Architecture update:** The secondary Presentation now hosts reusable built-in modules, with `LinkNavigatorModule` as the first registration. See [Bottom Screen Plugin Host](bottom_screen_plugin_host.md) for the module API, page state, lifecycle, and extension guide. The user has also confirmed that the host refactor works on physical AYN Thor hardware.
+
 ---
 
 ## Confirmed Working Approach — AYN Thor (2026-11-01)
@@ -14,7 +16,7 @@ The implementation uses the following path:
 
 1. `DisplayModeHelper` discovers the first display whose ID differs from `Display.DEFAULT_DISPLAY` through `DisplayManager`. Secondary-display mode takes priority over foldable and single-screen modes; the bottom screen ID is discovered rather than hard-coded.
 2. `MainActivity.setupNavigatorForMode()` hides the primary screen's navigator bottom sheet and its coordinator, keeping the top display dedicated to the browser.
-3. `LinkNavigatorPresentation` renders `panel_link_navigator` on the discovered secondary display within the same app. It uses `Presentation(outerContext, display, R.style.Theme_SlimBrowser)` to supply the Material theme explicitly.
+3. `BottomScreenPresentation` renders `panel_link_navigator` on the discovered secondary display within the same app. It uses `Presentation(outerContext, display, R.style.Theme_SlimBrowser)` to supply the Material theme explicitly.
 4. `createAndShow()` queues `show()` with `Handler(Looper.getMainLooper()).post { ... }`, allowing the host Activity window to become ready before showing the companion. Preserve both the explicit theme and deferred show from fix `dd6d7e6`.
 5. The bottom panel shares `LinkNavigatorViewModel` with the host Activity, hides its drag handle and close button, and forwards link taps to the top screen's `webView.loadUrl(link.href)`.
 
@@ -99,7 +101,7 @@ Android devices with multiple screen surfaces fall into two distinct hardware cl
 │         ┌────────────────────────────────────────────────────┴────────┐          │
 │         ▼                                                             ▼          │
 │  ┌───────────────────────────────┐           ┌────────────────────────────────┐  │
-│  │ LinkNavigatorPresentation     │           │ BottomSheet / In-Window Panel  │  │
+│  │ BottomScreenPresentation     │           │ BottomSheet / In-Window Panel  │  │
 │  │ (Mounted on secondary display)│           │ (CoordinatorLayout on main)    │  │
 │  └──────────────┬────────────────┘           └────────────────┬───────────────┘  │
 │                 │                                             │                  │
@@ -127,18 +129,19 @@ Android devices with multiple screen surfaces fall into two distinct hardware cl
   - `Mode.FOLDABLE_DUAL_SCREEN` — Priority 2: A horizontal fold/hinge is detected
   - `Mode.SINGLE_SCREEN` — Default fallback
 
-**2. `LinkNavigatorPresentation`**
+**2. `BottomScreenPresentation`**
 - Subclasses `android.app.Presentation`.
-- Instantiated and shown via the static `createAndShow()` factory method which defers `show()` to the next main-thread loop iteration via `Handler(Looper.getMainLooper()).post { }`. This avoids a race condition where the secondary display's WindowManager context is not yet fully initialized when `setupNavigatorForMode()` is called during `Activity.onCreate()`.
+- Owns the generic `BottomScreenModuleHost`; link-specific view creation and binding live in `LinkNavigatorModule`.
+- Instantiated and shown via the static `createAndShow()` factory method which defers `show()` to the next main-thread loop iteration via `Handler(Looper.getMainLooper()).post { }`. This avoids a race condition where the secondary display's WindowManager context is not yet fully initialized when `setupNavigatorForMode()` is called during Activity startup.
 - Uses the **3-argument** `Presentation(outerContext, display, R.style.Theme_SlimBrowser)` constructor. This is critical — the default 2-argument constructor calls `createPresentationContext()` internally, which resolves `android:attr/presentationTheme` from the bare system theme of the secondary display rather than the app theme, causing `TextInputLayout` and `TextInputEditText` to throw `IllegalArgumentException` on launch.
 - Configured as a permanent companion: drag handle and close button are hidden. The panel is always visible on the bottom screen.
-- Observes `LinkNavigatorViewModel` using the host Activity as `LifecycleOwner`. Delivery is guarded with `isAtLeast(Lifecycle.State.STARTED)` to prevent edge-case updates during Activity teardown.
+- Hosts `BottomScreenModuleHost`, which mounts `LinkNavigatorModule` with a dedicated lifecycle owner. Module observers stop in the background and are removed when unmounted. The module observes shared page state and binds the existing `LinkNavigatorViewModel`.
 
 **3. `LinkNavigatorViewModel`**
 - Maintains full link state (`_allLinks`), filtered/grouped output (`displayItems`), loading shimmer state (`isLoading`), and navigation dispatch (`navigateTo`).
 - **Section Grouping (empty query):** Links appear under `NavigatorItem.Header` rows derived from the nearest `h1–h3` heading in the DOM.
 - **Flat Search Filtering (active query):** Headers collapse; only matching `NavigatorItem.LinkRow` items are shown.
-- **Sanitization:** Removes `isNav == true` links, deduplicates by `href`.
+- **Deduplication:** Keeps the first extracted link for each `href`.
 
 **4. `LinkNavigatorAdapter`**
 - `ListAdapter` with `DiffUtil` for smooth, flicker-free animated updates.
@@ -156,10 +159,10 @@ Android devices with multiple screen surfaces fall into two distinct hardware cl
 ```kotlin
 // ❌ WRONG — uses createPresentationContext() which resolves system presentationTheme,
 //            NOT the app theme. Material Components crash immediately.
-class LinkNavigatorPresentation(...) : Presentation(outerContext, display)
+class BottomScreenPresentation(...) : Presentation(outerContext, display)
 
 // ✅ CORRECT — passes the app theme ID directly, bypassing system theme resolution.
-class LinkNavigatorPresentation(...) : Presentation(outerContext, display, R.style.Theme_SlimBrowser)
+class BottomScreenPresentation(...) : Presentation(outerContext, display, R.style.Theme_SlimBrowser)
 ```
 
 Material Components (`TextInputLayout`, `TextInputEditText`, etc.) require Material theme attributes (`colorPrimary`, `colorSurface`, etc.). The 2-argument `Presentation` constructor internally calls `createPresentationContext()` which looks up `android:attr/presentationTheme` from the secondary display's system context — not the app's theme. This causes an immediate `IllegalArgumentException` crash when `setContentView()` tries to inflate the layout. Passing the theme resource ID in the 3-argument constructor bypasses this lookup and correctly applies the Material Components theme.
@@ -169,7 +172,7 @@ Material Components (`TextInputLayout`, `TextInputEditText`, etc.) require Mater
 ```kotlin
 // ❌ WRONG — calling show() synchronously during onCreate() can race the
 //            secondary display's WindowManager initialization.
-LinkNavigatorPresentation(...).show()
+BottomScreenPresentation(...).show()
 
 // ✅ CORRECT — defer to next looper iteration so the WindowManager is ready.
 Handler(Looper.getMainLooper()).post {
@@ -181,7 +184,7 @@ Handler(Looper.getMainLooper()).post {
 }
 ```
 
-`setupNavigatorForMode()` is called from `Activity.onCreate()`. On the AYN Thor, the secondary display's WindowManager context is not always fully initialized at that exact point. Posting `show()` to the next main-thread message loop iteration ensures the system is ready. The `try/catch` logs any remaining failure via `adb logcat -s LinkNavPresentation` without crashing the app.
+`setupNavigatorForMode()` is called as display monitoring starts in `Activity.onStart()`. On the AYN Thor, the secondary display's WindowManager context is not always fully initialized at that exact point. Posting `show()` to the next main-thread message loop iteration ensures the system is ready. The `try/catch` logs any remaining failure via `adb logcat -s BottomScreenHost` without crashing the app.
 
 ---
 
@@ -225,7 +228,7 @@ Extraction model classes (`RawLink`, `RawMeta`, `ExtractionResult`) use `@Keep` 
 
 | Feature | AYN Thor (Secondary Display) | Foldable (Book Mode) | Single Screen |
 |---|---|---|---|
-| **Host Surface** | `LinkNavigatorPresentation` on Display ID 1+ | Lower half of split `MainActivity` window | `CoordinatorLayout` + `BottomSheetBehavior` |
+| **Host Surface** | `BottomScreenPresentation` on Display ID 1+ | Lower half of split `MainActivity` window | `CoordinatorLayout` + `BottomSheetBehavior` |
 | **Drag Pill** | Hidden | Hidden | Visible |
 | **Close Button** | Hidden (permanent companion) | Visible | Visible |
 | **Search Filter** | Real-time on bottom screen | Real-time on 2nd half | Real-time in bottom sheet |
@@ -237,7 +240,7 @@ Extraction model classes (`RawLink`, `RawMeta`, `ExtractionResult`) use `@Keep` 
 
 ## 7. Testing & Quality Assurance
 
-Every manual scenario has a corresponding automated test. All 62 tests pass on every build.
+The test suite covers the scenarios below. For the module-host refactor and current validation limitations, see [Bottom Screen Plugin Host](bottom_screen_plugin_host.md#validation). Hardware scenarios also require manual verification.
 
 | Test File | Type | Coverage |
 |---|---|---|
@@ -253,6 +256,6 @@ Every manual scenario has a corresponding automated test. All 62 tests pass on e
 
 If the `Presentation` fails to show on the bottom screen, capture the exact error with:
 ```bash
-adb logcat -s LinkNavPresentation AndroidRuntime
+adb logcat -s BottomScreenHost AndroidRuntime
 ```
-The `createAndShow()` factory wraps `show()` in a try-catch that logs to the `LinkNavPresentation` tag.
+The `createAndShow()` factory wraps `show()` in a try-catch that logs to the `BottomScreenHost` tag.

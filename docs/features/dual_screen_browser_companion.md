@@ -8,6 +8,8 @@
 
 ## Third-Party Content Stream Contract
 
+For the implemented **in-process bottom-screen module host**, see [Bottom Screen Plugin Host](bottom_screen_plugin_host.md). Built-in modules share observable page state and browser actions through `BottomScreenServices`; the external Content Provider/broadcast contract described here is a separate companion-app integration path.
+
 The idea is to publish a well-defined contract so that any third-party app can subscribe to a live stream of what your browser is reading — URL, title, links, and body text — and use it to power their own bottom screen companion experience.
 
 ---

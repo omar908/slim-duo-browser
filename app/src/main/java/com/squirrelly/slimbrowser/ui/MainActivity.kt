@@ -28,6 +28,12 @@ import com.squirrelly.slimbrowser.data.BrowserContentCache
 import com.squirrelly.slimbrowser.data.ExtractedLink
 import com.squirrelly.slimbrowser.data.PageMetadata
 import com.squirrelly.slimbrowser.data.TabManager
+import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenPresentation
+import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
+import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
+import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
+import com.squirrelly.slimbrowser.ui.bottomscreen.LinkNavigatorModule
 import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -54,7 +60,20 @@ open class MainActivity : AppCompatActivity() {
     private var currentDisplayMode = DisplayModeHelper.Mode.SINGLE_SCREEN
     private var navigatorBottomSheet: BottomSheetBehavior<View>? = null
     private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
-    private var linkNavigatorPresentation: LinkNavigatorPresentation? = null
+    private var bottomScreenPresentation: BottomScreenPresentation? = null
+    private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
+    // Register new built-in modules here; display/window code is independent of their UI.
+    private val bottomScreenModules: List<BottomScreenModule> by lazy {
+        listOf(LinkNavigatorModule(linkNavigatorViewModel))
+    }
+    private val bottomScreenServices: BottomScreenServices by lazy {
+        object : BottomScreenServices {
+            override val page = bottomScreenViewModel.page
+            override fun openUrl(url: String) {
+                if (url.isNotBlank()) webView.loadUrl(url)
+            }
+        }
+    }
 
     companion object {
         const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
@@ -534,6 +553,10 @@ open class MainActivity : AppCompatActivity() {
                 refreshVideoQueueUI()
                 // Clear stale cache for new navigation
                 BrowserContentCache.clear()
+                bottomScreenViewModel.publish(BrowserPageState(
+                    metadata = PageMetadata(url = url ?: ""),
+                    status = BrowserPageState.Status.LOADING
+                ))
                 linkNavigatorViewModel.setLoading(true)
                 // Broadcast: page is loading
                 if (!isIncognito) {
@@ -550,6 +573,9 @@ open class MainActivity : AppCompatActivity() {
             ) {
                 super.onReceivedError(view, request, error)
                 // Only fire for main frame failures, not sub-resource errors
+                if (request?.isForMainFrame == true) {
+                    publishBottomScreenFailure(request.url?.toString() ?: "")
+                }
                 if (request?.isForMainFrame == true && !isIncognito) {
                     sendBroadcast(Intent(ACTION_PAGE_FAILED).apply {
                         putExtra(EXTRA_URL, request.url?.toString() ?: "")
@@ -563,6 +589,9 @@ open class MainActivity : AppCompatActivity() {
                 errorResponse: android.webkit.WebResourceResponse?
             ) {
                 super.onReceivedHttpError(view, request, errorResponse)
+                if (request?.isForMainFrame == true) {
+                    publishBottomScreenFailure(request.url?.toString() ?: "")
+                }
                 if (request?.isForMainFrame == true && !isIncognito) {
                     sendBroadcast(Intent(ACTION_PAGE_FAILED).apply {
                         putExtra(EXTRA_URL, request.url?.toString() ?: "")
@@ -769,7 +798,10 @@ open class MainActivity : AppCompatActivity() {
         """.trimIndent()
 
         view.evaluateJavascript(js) { rawJson ->
-            if (rawJson == null || rawJson == "null") return@evaluateJavascript
+            if (rawJson == null || rawJson == "null") {
+                publishBottomScreenFailure(url)
+                return@evaluateJavascript
+            }
             try {
                 // evaluateJavascript returns a JSON-encoded string (or stringified json).
                 // Use JsonParser to robustly unescape the outer string layer without breaking internal escapes.
@@ -821,6 +853,9 @@ open class MainActivity : AppCompatActivity() {
                                   section = l.section, isExternal = l.isExternal)
                 }
                 BrowserContentCache.update(metadata, extractedLinks)
+                bottomScreenViewModel.publish(BrowserPageState(
+                    metadata, extractedLinks, BrowserPageState.Status.READY
+                ))
                 linkNavigatorViewModel.setLoading(false)
                 if (isNavigatorVisible()) {
                     linkNavigatorViewModel.loadFromCache()
@@ -835,6 +870,7 @@ open class MainActivity : AppCompatActivity() {
             } catch (e: Exception) {
                 linkNavigatorViewModel.setLoading(false)
                 android.util.Log.w("BrowserContent", "JS extraction parse error: ${e.message}")
+                publishBottomScreenFailure(url)
                 // Don't update cache on parse failure — leave previous data or cleared state
             }
         }
@@ -1205,8 +1241,8 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
-        linkNavigatorPresentation?.dismiss()
-        linkNavigatorPresentation = null
+        bottomScreenPresentation?.dismiss()
+        bottomScreenPresentation = null
         if (::displayModeHelper.isInitialized) {
             displayModeHelper.stopListening()
         }
@@ -1414,6 +1450,9 @@ open class MainActivity : AppCompatActivity() {
             // Immediately sync with the live DOM in addition to loading from cache
             val currentUrl = webView.url ?: ""
             if (currentUrl.isNotEmpty()) {
+                bottomScreenViewModel.page.value?.let { page ->
+                    bottomScreenViewModel.publish(page.copy(status = BrowserPageState.Status.LOADING))
+                }
                 linkNavigatorViewModel.setLoading(true)
                 extractPageContent(webView, currentUrl)
             } else {
@@ -1458,22 +1497,22 @@ open class MainActivity : AppCompatActivity() {
                 coordinator?.visibility = View.GONE
 
                 val secondaryDisplay = displayModeHelper.getSecondaryDisplay()
-                if (secondaryDisplay != null && (linkNavigatorPresentation == null || linkNavigatorPresentation?.display != secondaryDisplay)) {
-                    linkNavigatorPresentation?.dismiss()
-                    linkNavigatorPresentation = LinkNavigatorPresentation.createAndShow(
+                if (secondaryDisplay != null && (bottomScreenPresentation == null || bottomScreenPresentation?.display != secondaryDisplay)) {
+                    bottomScreenPresentation?.dismiss()
+                    bottomScreenPresentation = BottomScreenPresentation.createAndShow(
                         outerContext = this,
                         display = secondaryDisplay,
                         lifecycleOwner = this,
-                        viewModel = linkNavigatorViewModel,
-                        onLinkTapped = { link ->
-                            webView.loadUrl(link.href)
-                        }
+                        modules = bottomScreenModules,
+                        services = bottomScreenServices,
+                        selectedId = bottomScreenViewModel.selectedModuleId,
+                        onSelected = { bottomScreenViewModel.selectedModuleId = it }
                     )
                 }
             }
             DisplayModeHelper.Mode.FOLDABLE_DUAL_SCREEN -> {
-                linkNavigatorPresentation?.dismiss()
-                linkNavigatorPresentation = null
+                bottomScreenPresentation?.dismiss()
+                bottomScreenPresentation = null
                 coordinator?.visibility = View.VISIBLE
                 panel.visibility = View.VISIBLE
                 navigatorBottomSheet?.state = BottomSheetBehavior.STATE_EXPANDED
@@ -1481,8 +1520,8 @@ open class MainActivity : AppCompatActivity() {
                 dragHandle?.visibility = View.GONE
             }
             DisplayModeHelper.Mode.SINGLE_SCREEN -> {
-                linkNavigatorPresentation?.dismiss()
-                linkNavigatorPresentation = null
+                bottomScreenPresentation?.dismiss()
+                bottomScreenPresentation = null
                 navigatorBottomSheet?.isDraggable = true
                 navigatorBottomSheet?.peekHeight =
                     (resources.displayMetrics.heightPixels * 0.5).toInt()
@@ -1524,8 +1563,15 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun publishBottomScreenFailure(url: String) {
+        bottomScreenViewModel.publish(BrowserPageState(
+            metadata = PageMetadata(url = url), status = BrowserPageState.Status.FAILED
+        ))
+        linkNavigatorViewModel.setLoading(false)
+    }
+
     private fun isNavigatorVisible(): Boolean {
-        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY && linkNavigatorPresentation?.isShowing == true) {
+        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY && bottomScreenPresentation?.isShowing == true) {
             return true
         }
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)

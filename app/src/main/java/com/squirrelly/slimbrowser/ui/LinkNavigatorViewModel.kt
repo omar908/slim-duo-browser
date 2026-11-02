@@ -24,10 +24,14 @@ class LinkNavigatorViewModel : ViewModel() {
 
     private var allLinks: List<ExtractedLink> = emptyList()
     private var currentQuery: String = ""
+    val query: String get() = currentQuery
 
     fun loadFromCache() {
-        val raw = BrowserContentCache.snapshot()
-        // Deduplicate by href (first occurrence wins) and exclude any with blank text/href
+        loadLinks(BrowserContentCache.snapshot())
+    }
+
+    fun loadLinks(raw: List<ExtractedLink>) {
+        // Deduplicate by href (first occurrence wins).
         allLinks = raw.distinctBy { it.href }
         applyFilter()
     }
