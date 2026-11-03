@@ -41,10 +41,17 @@ import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
 
 open class MainActivity : AppCompatActivity() {
 
+    private val activityScope = CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.Main)
+    private lateinit var filteringReady: kotlinx.coroutines.Deferred<Unit>
+    private var navigationJob: kotlinx.coroutines.Job? = null
+    private var tearingDown = false
+    private var filterWarningShown = false
     private lateinit var webView: WebView
     protected lateinit var historyManager: com.squirrelly.slimbrowser.data.HistoryManager
     open var isIncognito = false
@@ -94,6 +101,9 @@ open class MainActivity : AppCompatActivity() {
         const val EXTRA_TIMESTAMP      = "timestamp"
     }
 
+    private fun CoroutineScope.asyncFiltering(context: android.content.Context) =
+        async(Dispatchers.IO) { NetworkManager.initializeFilters(context) }
+
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -103,16 +113,17 @@ open class MainActivity : AppCompatActivity() {
 
         isIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
         privacyProfile = BrowserPrivacy.profile(this, isIncognito)
+        filteringReady = activityScope.asyncFiltering(this.applicationContext)
         
         if (isIncognito) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             TabManager.setStorageSuffix("incognito")
-            if (savedInstanceState == null) {
+            if (savedInstanceState == null || TabManager.getTabs().isEmpty()) {
                 TabManager.clearTabs()
             }
         } else {
             TabManager.setStorageSuffix("")
-            if (savedInstanceState == null) {
+            if (savedInstanceState == null || TabManager.getTabs().isEmpty()) {
                 TabManager.restoreState(this)
             }
         }
@@ -223,7 +234,10 @@ open class MainActivity : AppCompatActivity() {
         setupLinkNavigator()
 
         // Auto-Update Blocklist (Silent)
-        NetworkManager.checkForUpdates(this, privacyProfile.adBlockMayBeUsed)
+        activityScope.launch(Dispatchers.IO) {
+            filteringReady.await()
+            NetworkManager.checkForUpdates(applicationContext, privacyProfile.adBlockMayBeUsed)
+        }
     }
 
     private fun setupActiveStatusBar() {
@@ -491,7 +505,6 @@ open class MainActivity : AppCompatActivity() {
             userAgentString = pixel8UA
         }
 
-        val client = NetworkManager.provideOkHttpClient(this)
 
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
@@ -673,7 +686,7 @@ open class MainActivity : AppCompatActivity() {
             
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
-                if (url != null) {
+                if (url != null && !tearingDown) {
                    if (!isReload) historyManager.logVisit(url, view?.title)
                    TabManager.updateCurrentTab(url, view?.title)
                    if (!isIncognito) TabManager.saveState(this@MainActivity)
@@ -730,7 +743,7 @@ open class MainActivity : AppCompatActivity() {
             override fun onReceivedTitle(view: WebView?, title: String?) {
                 super.onReceivedTitle(view, title)
                 val url = view?.url
-                if (!url.isNullOrEmpty() && !title.isNullOrEmpty()) {
+                if (!tearingDown && !url.isNullOrEmpty() && !title.isNullOrEmpty()) {
                     historyManager.logVisit(url, title)
                     TabManager.updateCurrentTab(url, title)
                     if (!isIncognito) TabManager.saveState(this@MainActivity)
@@ -1185,10 +1198,32 @@ open class MainActivity : AppCompatActivity() {
 
     private fun loadBrowserUrl(url: String) {
         preparePageContext(url)
-        webView.loadUrl(url)
+        TabManager.updateCurrentTab(url, null)
+        if (!isIncognito) TabManager.saveState(this)
+        navigationJob?.cancel()
+        if (NetworkManager.isFilteringReady()) {
+            showFilterLoadWarning()
+            webView.loadUrl(url)
+        } else navigationJob = activityScope.launch {
+            filteringReady.await()
+            if (!tearingDown) {
+                showFilterLoadWarning()
+                webView.loadUrl(url)
+            }
+        }
+    }
+    private fun showFilterLoadWarning() {
+        if (!filterWarningShown && NetworkManager.activeRules().healthError != null) {
+            filterWarningShown = true
+            android.widget.Toast.makeText(this, "AdBlock could not load all rules. Check Settings for recovery options.", android.widget.Toast.LENGTH_LONG).show()
+        }
     }
 
     private fun reloadBrowserPage() {
+        if (!NetworkManager.isFilteringReady()) {
+            loadBrowserUrl(requestPage.url ?: TabManager.getCurrentTab()?.url ?: "https://www.google.com")
+            return
+        }
         preparePageContext(webView.url ?: requestPage.url ?: "about:blank")
         webView.reload()
     }
@@ -1205,7 +1240,10 @@ open class MainActivity : AppCompatActivity() {
         webView.onResume()
         hideSystemUI()
         if (appliedPrivacyRevision != privacyProfile.revision)
-            NetworkManager.checkForUpdates(this, privacyProfile.adBlockMayBeUsed)
+            activityScope.launch(Dispatchers.IO) {
+                filteringReady.await()
+                NetworkManager.checkForUpdates(applicationContext, privacyProfile.adBlockMayBeUsed)
+            }
         val approvedReload = privacyProfile.consumeReloadRequest(requestPage)
         if (approvedReload) reloadBrowserPage()
         else if (appliedPrivacyRevision != privacyProfile.revision) {
@@ -1626,6 +1664,8 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        tearingDown = true
+        activityScope.cancel()
         if (isIncognito) {
             performIncognitoCleanup()
         } else {

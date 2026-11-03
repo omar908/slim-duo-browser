@@ -25,11 +25,21 @@ and Rust targets `aarch64-linux-android`, `armv7-linux-androideabi`, `i686-linux
 builds the real host JNI library automatically for JVM tests and the four libraries for APKs.
 Use `cargo test --locked --manifest-path native/filtering/Cargo.toml` for native bridge tests.
 
-Windows can use MSVC with the corresponding C++ build tools, or Rust's GNU Windows toolchain
-without MSVC. For the latter, install `1.99.1-x86_64-pc-windows-gnu`, set a local rustup directory
-override in `native/filtering`, and add Android targets for that toolchain. The current workspace
-also has an isolated portable GNU toolchain under `app/build/native-tools`, detected by Gradle;
-it is not checked in and will disappear on a clean build. Other machines need the prerequisites.
+For Windows, the project provides an isolated GNU toolchain without requiring MSVC:
+
+```powershell
+powershell -ExecutionPolicy Bypass -File scripts/setup-filtering.ps1
+```
+
+Run this once, then Sync Gradle in Android Studio and build normally. The script verifies the
+official Rust installer checksum and installs the pinned compiler plus all Android targets in
+ignored `.tools/rust`. This directory survives both Gradle `clean` and Android Studio Clean
+Project. No global PATH or user Rust settings are changed. Re-running setup is supported.
+Android NDK 29.0.14206865 must also be installed through SDK Manager.
+
+Gradle prefers this project toolchain, otherwise checks the user's Cargo installation and PATH.
+An explicit `-PfilterCargo=<absolute-cargo-path>` overrides detection. Missing Cargo produces an
+actionable prerequisite error. Other platforms can use their normal Rust installation.
 
 Dependency notices are packaged and available through Settings → Filtering engine licenses.
 When updating Cargo.lock, generate `cargo metadata --locked --format-version 1`, then run
@@ -218,7 +228,7 @@ exercised. The local release build is unsigned; build/sign it through the usual 
    source selection change resumes filtering. Also cancel an update and toggle a source
    while downloading; stale results must not restore disabled rules.
 7. Check startup/Settings responsiveness with the normal lists and any larger opt-in lists.
-   Text/rule budgets are enforced, but cached compilation currently runs synchronously.
+   Text/rule budgets are enforced; cached compilation runs off the UI thread and gates the first navigation.
 8. In private browsing, source selection/clear controls remain read-only; Force Update
    is supported through the coordinated regular-process service. Reopen private Settings
    after changing sources elsewhere to synchronize the private snapshot.
@@ -231,7 +241,7 @@ The initial update build's 4,096-character line guard rejected real EasyList/uBl
 The corrected build raises that bounded cap to 65,536 and adds long-domain-scope refresh/
 cold-cache tests plus precise oversize errors/last-good retention coverage. After updating
 the release, retry Force Update without clearing data. EasyList passed the full repository
-audit locally; uBlock filters remain incompatible with unsupported conditional directives.
+audit locally; publisher-built uBlock lists now support bounded conditional preprocessing; unresolved includes and unknown capabilities remain rejected.
 
 To audit a separately downloaded list through the same repository/cache path, run:
 
@@ -337,3 +347,49 @@ preferences rewrite cannot delete the new authoritative policy file and that fai
 durable writes are not published as saved. These do not prove the exact on-device cause;
 if playback still differs from global-disable behavior, capture the affected URL and DNS
 choice before changing rule scope or broadening an exception.
+
+### Subscription compatibility, responsiveness and session restoration gate
+
+After installing the updated release on Thor:
+
+1. Open regular Settings and Force Update. Existing subscription selections should migrate to
+   repaired URLs. Check Base, Russian, uBlock Ads/Unbreak, EasyPrivacy, German, cookie, Indian,
+   ABPindo, 1Hosts Lite and OISD individually; inspect any failure and compatibility notes.
+   Cosmetic/action skips are expected and do not mean cosmetic filtering is installed.
+2. Compare cold startup and opening Settings with the same selected sources. Toggle a cached
+   list off/on: controls should remain responsive while the replacement compiles. Reload the
+   page to compare blocking. Repeat private Force Update and watch responsiveness.
+3. Test the same affected page with queue off and on, including playback and saved site Off.
+4. Open two regular tabs, select the first, navigate to a distinct path, then background and
+   kill the process. Reopen from the launcher: the selected tab and URL should restore.
+   Repeat closing normally and reopening. Check incognito starts fresh and saves no tab URLs.
+5. Background/reopen on Thor and confirm the companion display still returns correctly.
+
+Automated coverage includes a deliberately blocked cache read during a UI list toggle:
+compilation must run off main, old rules/status stay readable, and completion updates controls.
+Process-death Bundle and late WebView teardown callback regressions cover regular restoration.
+The offline source auditor accepts a file or a directory of `.list` files, detects HOSTS/ABP,
+and exercises repository refresh plus cold-cache reconstruction for each source. Download
+public sources separately; the audit itself performs no network I/O.
+
+### Android memory-crash regression
+
+`FilterCacheRecoveryInstrumentedTest.largeRawSourcesCompileWithoutACombinedJavaJsonAllocation`
+exercises roughly 30 MiB of source input on the device heap. It does not download sources.
+The regular JVM suite also simulates cold-load/update `OutOfMemoryError`, checks retained rules,
+clear/retry recovery, unchanged-download engine reuse, compact HOSTS matching and a usable
+browser/Settings after failed initialization.
+
+To reproduce against an emulator's existing cached selection, install the app and test APKs,
+then explicitly opt in (this updates the selected sources and opens the regular browser):
+
+```powershell
+adb shell am instrument -w -e class com.squirrelly.slimbrowser.privacy.FilterCacheRecoveryInstrumentedTest -e useExistingFilterCache true com.squirrelly.slimbrowser.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The existing-cache case is skipped by default. It requires a large previously selected dataset,
+does not clear app data, and checks initialization/update health plus page loading and enabled
+Manage Sources, Force Update and Clear controls. `VBrowserFilterMemory` Logcat entries record
+Java heap usage/limit, rule count and source failure count at cold load and after update.
+Those are point-in-time measurements, not peak-memory benchmarks. Repeat after process death
+to ensure cached updates cannot recreate the startup blank screen.

@@ -63,7 +63,7 @@ Missing/invalid page context does not activate ABP rules; context-free exact HOS
 Popup-only, cosmetic-hide, CSP/header, redirect/replacement, removeparam/rewrite and scriptlet
 actions are **not installed** in this slice. Their blocks and corresponding channel exceptions
 are omitted together, with skip diagnostics. Mixed unsupported popup/resource exceptions still
-reject a source. An unrecognized resource exception or conditional list directive makes the
+reject a source. An unrecognized resource exception, unknown conditional capability or unexpanded include makes the
 candidate unsafe: retain its last good source and show the failure. This is not a claim of full
 uBO, AdGuard, cosmetics or browser-extension compatibility.
 
@@ -80,17 +80,119 @@ both matchers. Navigation queue behavior is unchanged. NoScript remains inactive
 The first device update rejected EasyList and uBlock filters before engine parsing. The native
 audit had not exercised repository limits: the saved EasyList had a 4,316-character line, and
 the fetched uBlock file a 4,292-character line, exceeding the earlier 4,096-character limit.
-The repository now accepts up to 65,536 characters/line while retaining 6 MiB/source,
-150,000 lines/source and the aggregate budgets. It never splits or truncates a rule. Length
+The repository accepts up to 65,536 characters/line, 12 MiB/source, 400,000 lines/source,
+64 MiB combined source text and a 1,000,000-supported-rule active budget. Unknown validation
+counts conservatively fall back to raw line counts. Comments and skipped cosmetic entries
+in already validated sources do not consume the network-rule budget. It never splits or truncates a rule. Length
 failures report the exact line number, observed length and limit; activation failures report
 the first unsupported exception/directive location when available.
 
 An offline full-path audit task now runs refresh plus cold-cache reconstruction, rather than
 only native compilation. The saved EasyList passed with 49,354 accepted network rules and
-27,896 skipped entries, preserving the original text exactly. The fetched uBlock file passed
-the length gate but was rejected for an unsupported conditional directive at line 19. That
-separate compatibility guard remains intentional; this adapter does not implement all uBO
-list preprocessing or scriptlets. Use EasyList for this validation, not the complete uBlock list.
+27,896 skipped entries, preserving the original text exactly. The raw uBlock file initially
+passed the length gate but was rejected at its first conditional.
+The subsequent compatibility work below addresses that separate failure.
+
+### Subscription compatibility follow-up (November 2026)
+
+Built-in subscriptions now use publisher builds rather than source fragments. uBlock Ads and
+Unbreak use the official uAssetsCDN compiled lists (includes already expanded); AdGuard Base,
+Annoyances, Russian and Spanish/Portuguese use the official Chromium subscriptions. Cookie,
+Indian and ABPindo URLs are repaired. Existing selected URLs migrate to their replacements
+without enabling other sources; last-good raw caches are carried to replacement IDs and
+revalidated before use. The nonfunctional FastForward and Sorrow-San built-in URL
+entries are removed; their disk caches are not deleted and custom subscriptions remain supported.
+
+Known `!#if` / `!#else` / `!#endif` expressions support negation, grouping, AND and OR, with
+bounded tokens/nesting and original line numbers. The adapter declares Chromium/mobile true;
+extension identities, HTML filtering, stylesheet injection and IP-address matching are false.
+Unknown capabilities, malformed blocks and active unexpanded includes reject the candidate.
+Safari content-blocker affinity hints and decorative comment headings are inert metadata.
+No runtime includes are fetched and cached source text remains unchanged.
+
+Redirect-rule exceptions without a replacement, CNAME uncloaking, URL skipping, popunder,
+permissions, cookie modification, JS injection and Stealth modifiers are omitted together
+with their non-installed blocking/action channels. `$urlblock` is represented as a page-level
+network allowance. `$genericblock` selects an engine containing positively page-scoped blocks
+and normal exceptions, suppressing generic ABP and exact HOSTS blocks only on matching pages.
+Unscoped filtering elsewhere is unchanged. Cosmetic rules and scriptlets are still not installed.
+
+Upstream lacks the strict-party and denyallow scopes used by a few resource exceptions.
+Only those exceptions receive a conservative broader allowance: supported URL/type/domain/
+method scopes are retained, unsupported constraints removed. Source details report the count
+and the limitation explicitly. Blocking rules with these unsupported constraints remain
+omitted; arbitrary unknown resource exceptions still reject the source. This can allow extra
+requests, and is deliberately not exact uBO parity. Regression fixtures protect these limits.
+
+### Startup, settings and regular-session restoration
+
+Validation-only passes parse and collect metadata without building matching engines. Identical
+source content reuses its validation result, and identical active records reuse their engine.
+Cold startup still validates cached raw text before browsing, but runs off the UI thread and
+holds the first navigation until ready. Settings initializes asynchronously; list toggles build
+one replacement in the background while requests and status readers retain the published
+snapshot. Incognito reader recompilation also runs off the UI thread in IPC message order.
+Large source sets still cost CPU and memory; responsiveness and total load time need Thor checks.
+
+Local validation passed 319 JVM tests and 6 Rust regressions, plus debug, instrumentation-APK
+and minified release builds. All 23 current remote built-ins passed individual repository
+refresh and cold-cache reconstruction; combined activation passed with 741,958 supported rules
+from 37,525,225 downloaded bytes. This is desktop validation, not a Thor timing/memory benchmark.
+The release APK includes all four native ABIs and filtering license notices. Device tests were
+compiled; the updated release still needs the Thor checks in the testing guide.
+
+Regular tabs restore from disk when memory is empty even if Android supplies an Activity saved
+state Bundle after process death. Requested URLs are persisted before a delayed initial load;
+late WebView teardown callbacks cannot overwrite the saved page with `about:blank`. Regular
+mode restores the selected tab, while private sessions continue to start fresh after process death.
+
+### Android heap crash and recovery follow-up
+
+Emulator Logcat confirmed an `OutOfMemoryError` during update publication: the JNI source
+payload's combined Gson tree/string attempted a 53,477,384-byte allocation on a 192 MiB Java
+heap. Reopening repeated compilation from the already downloaded cache. Navigation and filter
+controls waited for initialization, explaining the blank page and disabled Settings controls.
+Desktop source audits had not exercised this Android heap limit.
+
+Source strings now pass directly through JNI arrays, retaining original source IDs and line
+numbers. No combined source JSON or Java list of every source line is constructed. Only small
+native decisions/metadata use JSON. HOSTS uses a sorted exact-match index with compact source/
+line arrays rather than a full ABP rule object and collection per hostname; domain, alias,
+normalization and exception precedence remain covered by regressions. Cache reads/writes and
+SHA-256 durability checks stream rather than building extra complete JSON/byte copies.
+Identical downloaded text reuses the published engine even when freshness timestamps advance.
+
+Cold-load memory failures publish a visible degraded state and finish initialization so users
+can browse, change source selection, clear rules or retry. An update memory failure retains
+previous active rules, reports failure and does not advance their freshness. The source cache
+is preserved for retry. Settings displays the health warning; browsing shows a recovery notice
+when rules are unavailable. Recovery must not resurrect a cleared/stale generation.
+
+Device regression coverage includes approximately 30 MiB of repeated raw-source input and an
+explicitly opted-in test using the emulator's existing cached selection: cold initialization,
+Force Update, page navigation and enabled Settings controls. The opt-in test preserves app data
+and performs an actual source update. On November 3, 2026, the user confirmed that the updated
+build works on Pixel 8 Pro. Thor validation of this memory-recovery follow-up remains pending.
+
+Local follow-up validation passed 326 JVM tests and 6 Rust tests. On the API 33 x86_64 emulator
+that reproduced the crash, both the large-source device test and the existing-cache/update/UI
+test passed; a fresh-process rerun passed as well. Java heap readings were 71,870,128 bytes
+after cached startup and 102,634,944 after update against a 201,326,592-byte limit (samples,
+not peaks). Some individual source updates still reported failures; completing this memory
+regression does not claim every subscription updated successfully.
+
+The final emulator update reported three separate transport failures: AdGuard Base,
+Annoyances and Russian returned Android TLS `BAD_DECRYPT` read errors. These were download
+failures, with no new filter-allocation crash or unavailable-engine health warning. Other
+sources remained active (664,134 supported rules in that sample). Physical-device comparison
+is needed before treating this emulator TLS behavior as a general source/downloader defect.
+
+The R8 release was separately installed with a local test signature and checked through its
+actual UI: cold navigation, Settings controls, Force Update and a second cached restart passed.
+The unchanged debug instrumentation runner cannot instrument the minified release because its
+target-library dependencies are obfuscated/removed; its missing `androidx.tracing.Trace` error
+was a test-harness failure, not a recurrence of the filter allocation crash. Release UI checks
+therefore ran without that runner. The emulator is returned to the debug build afterward.
 
 New configurations enable bundled HOSTS, Peter Lowe, AdAway and EasyList. Existing explicit
 selections—including the earlier migrated three-source defaults—are preserved. Existing users
@@ -116,7 +218,11 @@ armeabi-v7a, x86 and x86_64. Toolchain: Rust 1.99.1 and Android NDK 29.0.1420686
 native API 24. Android links use 16 KiB maximum page alignment; compressed JNI packaging avoids
 AGP 8.2's uncompressed-library ZIP alignment limitation. No native binaries are checked
 in. CI installs the pinned toolchain/targets and runs Rust plus native-backed JVM regressions,
-then compiles device tests. The local portable Windows toolchain is isolated under app/build.
+then compiles device tests. The local Windows toolchain is isolated under `.tools/rust`,
+outside Gradle build outputs, so Clean Project does not delete Cargo or Rust. Run
+`powershell -ExecutionPolicy Bypass -File scripts/setup-filtering.ps1` once, then Sync Gradle
+in Android Studio. The script verifies the official installer checksum and installs the
+pinned GNU host toolchain and all four Android targets without changing global PATH.
 
 Thor must validate native loading/R8, startup and update responsiveness, video playback and
 login compatibility, same-site scoped filtering, cross-source allow rules, saved site Off after
@@ -130,6 +236,10 @@ scriptlets and NoScript adapters remain subsequent work after this device gate.
 
 ## Primary sources
 
+- [uBlock conditional and modifier syntax](https://github.com/gorhill/uBlock/wiki/Static-filter-syntax)
+- [uBlock official subscription catalog](https://github.com/gorhill/uBlock/blob/master/assets/assets.json)
+- [AdGuard published subscription catalog](https://filters.adtidy.org/extension/chromium/filters.json)
+- [AdGuard page exception and modifier semantics](https://adguard.com/kb/general/ad-filtering/create-own-filters/)
 - [Brave engine and feature documentation](https://github.com/brave/adblock-rust)
 - [Brave MPL-2.0 license](https://github.com/brave/adblock-rust/blob/master/LICENSE)
 - [Ghostery engine](https://github.com/ghostery/adblocker)

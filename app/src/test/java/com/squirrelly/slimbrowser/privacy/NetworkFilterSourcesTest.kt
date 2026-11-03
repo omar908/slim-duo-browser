@@ -30,6 +30,20 @@ class NetworkFilterSourcesTest {
         }
     }
 
+    @Test fun obsoleteSubscriptionSelectionMigratesWithoutEnablingUnselectedLists() {
+        val old = "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/RussianFilter/sections/adservers.txt"
+        val cache = DiskFilterSourceCache(File(context.filesDir, "filter_sources_v2"))
+        cache.write(CachedFilterSource(old, FilterListFormat.ABP, "||cdn.example^", 123))
+        val prefs = context.getSharedPreferences("filter_source_settings", 0)
+        prefs.edit().clear().putInt("version", 1).putStringSet("enabled_blocklist_sources", setOf(old)).commit()
+        val active = NetworkManager.getActiveSources(context)
+        assertEquals(listOf("https://filters.adtidy.org/extension/chromium/filters/1.txt"), active.map { it.url })
+        assertEquals(2, prefs.getInt("version", 0))
+        assertEquals("||cdn.example^", cache.read(active.single().url)!!.text)
+        assertEquals(123L, cache.read(active.single().url)!!.downloadedAt)
+        assertFalse(NetworkManager.isSourceEnabled(context, "asset://hosts.txt"))
+    }
+
     @Test fun newInstallHasBalancedNetworkDefaults() {
         val active = NetworkManager.getActiveSources(context)
         assertEquals(setOf("Bundled baseline", "Peter Lowe's List", "AdAway Repo", "EasyList"), active.map { it.name }.toSet())

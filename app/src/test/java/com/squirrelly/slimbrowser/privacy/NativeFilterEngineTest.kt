@@ -9,6 +9,27 @@ class NativeFilterEngineTest {
                         page: String = "https://publisher.example/watch", method: String? = "GET") =
         FilterRequest("https://cdn.example$path", page, type, method)
 
+    @Test fun directRawSourceTransferKeepsUnicodeExceptionsAndOriginalLineNumbers() {
+        val raw = "! unicode café 😀\r\n||cdn.example/ads/*\$script\r\n@@||cdn.example/ads/player.js\$script\r\n"
+        NativeFilterEngine.compile(listOf(FilterRuleInput("raw", FilterListFormat.ABP, rawText = raw))).use {
+            assertTrue(it.evaluate(request()).blocked)
+            assertEquals("raw:2", it.evaluate(request()).ruleId)
+            assertFalse(it.evaluate(request("/ads/player.js")).blocked)
+        }
+    }
+    @Test fun compactHostsIndexPreservesExactMatchingAliasesAndFirstSourceLocation() {
+        val hosts = listOf(FilterRuleInput("first", FilterListFormat.HOSTS, rawText = "# comment\n0.0.0.0 CDN.example alias.example\nlocalhost\n"),
+            FilterRuleInput("second", FilterListFormat.HOSTS, rawText = "cdn.example\nother.example"))
+        ExactHostsRules.compile(hosts).use {
+            assertEquals(4, it.acceptedRules)
+            assertEquals(1, it.skippedRules)
+            assertTrue(it.evaluate(request()).blocked)
+            assertEquals("first:2", it.evaluate(request()).ruleId)
+            assertTrue(it.evaluate(request().copy(url = "https://cdn.example./a")).blocked)
+            assertFalse(it.evaluate(request().copy(url = "https://sub.cdn.example/a")).blocked)
+        }
+    }
+
     @Test fun wildcardsUrlAnchorsRegexAndExceptionsPreservePaths() {
         MaintainedFilterRules.compile(listOf(input("list", "||cdn.example/ads/*\$script",
             "@@||cdn.example/ads/player.js\$script"))).use {
@@ -83,6 +104,10 @@ class NativeFilterEngineTest {
     }
     @Test fun conditionalsDoNotSilentlyActivateInapplicableBranch() {
         MaintainedFilterRules.compile(listOf(input("conditional", "!#if ext_ublock", "||cdn.example^", "!#endif"))).use {
+            assertTrue(it.canActivate)
+            assertFalse(it.evaluate(request()).blocked)
+        }
+        MaintainedFilterRules.compile(listOf(input("unknown", "!#if unknown_capability", "||cdn.example^", "!#endif"))).use {
             assertFalse(it.canActivate)
         }
     }

@@ -3,7 +3,9 @@ package com.squirrelly.slimbrowser.privacy
 import java.util.concurrent.CancellationException
 
 data class FilterSourceSpec(val id: String, val format: FilterListFormat? = null, val bundledText: String? = null)
-data class CachedFilterSource(val id: String, val format: FilterListFormat, val text: String, val downloadedAt: Long)
+data class CachedFilterSource(val id: String, val format: FilterListFormat, val text: String, val downloadedAt: Long) {
+    val byteCount: Int by lazy { text.toByteArray(Charsets.UTF_8).size }
+}
 data class FilterCacheState(val cleared: Boolean = false, val lastAttemptAt: Long = 0)
 enum class FilterSourceStatus { BUNDLED, CACHED, UPDATED, UNAVAILABLE, REJECTED, FAILED }
 data class FilterSourceReport(val id: String, val status: FilterSourceStatus, val downloadedAt: Long = 0,
@@ -27,10 +29,14 @@ class ActiveFilterSnapshot internal constructor(
 }
 
 /** Validated, original-rule caches. No flattened legacy cache is imported. */
-class FilterSourceRepository(private val cache: FilterSourceCache, private val clock: () -> Long = System::currentTimeMillis) {
+class FilterSourceRepository(private val cache: FilterSourceCache,
+    private val compiler: (List<FilterRuleInput>, Boolean) -> FilterRules = { inputs, validation -> MaintainedFilterRules.compile(inputs, validation) },
+    private val clock: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private var generation = 0L
-    private var sources: List<FilterSourceSpec> = emptyList()
+    // Reuse validation only for identical source content; never cache a combined engine here.
+    private val validated = java.util.concurrent.ConcurrentHashMap<String, Pair<CachedFilterSource, FilterSourceReport>>()
+    @Volatile private var sources: List<FilterSourceSpec> = emptyList()
     @Volatile var snapshot = compose(emptyMap(), emptyMap())
         private set
 
@@ -48,37 +54,55 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
         require(enabled.size <= MAX_SOURCES && enabled.all { it.id.isNotBlank() } && enabled.map { it.id }.distinct().size == enabled.size)
         generation++
         sources = enabled.toList()
-        val state = cache.state()
-        if (resumeAfterClear && state.cleared) cache.writeState(state.copy(cleared = false))
-        if (state.cleared && !resumeAfterClear) {
-            snapshot = compose(emptyMap(), emptyMap())
-            return@synchronized
-        }
-        val records = linkedMapOf<String, CachedFilterSource>()
-        val reports = linkedMapOf<String, FilterSourceReport>()
-        for (source in sources) {
-            try {
-                val record = if (source.bundledText != null) candidate(source, source.bundledText, 0)
-                    else cache.read(source.id)
-                if (record == null) reports[source.id] = FilterSourceReport(source.id, FilterSourceStatus.UNAVAILABLE, message = "No validated cached rules")
-                else {
-                    val report = validate(record, records, if (source.bundledText != null) FilterSourceStatus.BUNDLED else FilterSourceStatus.CACHED)
-                    records[source.id] = record
-                    reports[source.id] = report
-                }
-            } catch (error: Exception) {
-                reports[source.id] = FilterSourceReport(source.id, FilterSourceStatus.REJECTED, message = error.message)
+        try {
+            val state = cache.state()
+            if (resumeAfterClear && state.cleared) cache.writeState(state.copy(cleared = false))
+            if (state.cleared && !resumeAfterClear) {
+                snapshot = compose(emptyMap(), emptyMap())
+                return@synchronized
             }
-        }
-        snapshot = compose(records, reports)
+            val records = linkedMapOf<String, CachedFilterSource>()
+            val reports = linkedMapOf<String, FilterSourceReport>()
+            for (source in sources) {
+                try {
+                    val record = if (source.bundledText != null) candidate(source, source.bundledText, 0)
+                        else cache.read(source.id)
+                    if (record == null) reports[source.id] = FilterSourceReport(source.id, FilterSourceStatus.UNAVAILABLE, message = "No validated cached rules")
+                    else {
+                        val report = validate(record, records, if (source.bundledText != null) FilterSourceStatus.BUNDLED else FilterSourceStatus.CACHED)
+                        records[source.id] = record
+                        reports[source.id] = report
+                    }
+                } catch (error: Exception) {
+                    reports[source.id] = FilterSourceReport(source.id, FilterSourceStatus.REJECTED, message = error.message)
+                }
+            }
+            snapshot = composeOrReuse(records, reports)
+        } catch (error: OutOfMemoryError) { recoverCompilation("Not enough memory to load filter lists") }
+        catch (cancel: CancellationException) { throw cancel }
+        catch (error: Exception) { recoverCompilation("Filter lists could not be loaded") }
     }
 
     /** Fetch outside the publication lock. Clear/reconfiguration invalidates in-flight results. */
     fun refresh(expectedRevision: Long? = null, fetch: (FilterSourceSpec) -> String): ActiveFilterSnapshot {
+        var attemptToken: Long? = null
+        return try { refreshInternal(expectedRevision, { attemptToken = it }, fetch) }
+        catch (error: OutOfMemoryError) {
+            synchronized(lock) {
+                // Clear or a newer selection must not be undone by a stale failure.
+                val token = attemptToken ?: throw error
+                checkCurrent(token)
+                recoverCompilation("Not enough memory to update filter lists")
+                snapshot
+            }
+        }
+    }
+    private fun refreshInternal(expectedRevision: Long?, started: (Long) -> Unit, fetch: (FilterSourceSpec) -> String): ActiveFilterSnapshot {
         val (token, selected) = synchronized(lock) {
             if (expectedRevision != null) checkCurrent(expectedRevision)
-            cache.writeState(FilterCacheState(false, clock()))
             generation++
+            started(generation)
+            cache.writeState(FilterCacheState(false, clock()))
             generation to sources.toList()
         }
         val records = linkedMapOf<String, CachedFilterSource>()
@@ -87,12 +111,13 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
             checkCurrent(token)
             var old: CachedFilterSource? = null
             try {
-                old = if (source.bundledText != null) candidate(source, source.bundledText, 0) else cache.read(source.id)
+                old = if (source.bundledText != null) candidate(source, source.bundledText, 0) else snapshot.records[source.id] ?: cache.read(source.id)
                 if (old != null) validate(old, records, FilterSourceStatus.CACHED)
             } catch (cancel: CancellationException) { throw cancel }
             catch (_: Exception) { old = null }
             try {
-                val record = candidate(source, source.bundledText ?: fetch(source), if (source.bundledText != null) 0 else clock())
+                val downloaded = candidate(source, source.bundledText ?: fetch(source), if (source.bundledText != null) 0 else clock())
+                val record = if (old?.text == downloaded.text) downloaded.copy(text = old!!.text) else downloaded
                 val status = if (source.bundledText != null) FilterSourceStatus.BUNDLED else FilterSourceStatus.UPDATED
                 val report = validate(record, records, status)
                 synchronized(lock) {
@@ -112,7 +137,7 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
         }
         return synchronized(lock) {
             checkCurrent(token)
-            compose(records, reports).also { snapshot = it }
+            composeOrReuse(records, reports).also { snapshot = it }
         }
     }
 
@@ -120,6 +145,7 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
         generation++
         // Persist the tombstone first, so termination during cache cleanup cannot resurrect rules.
         cache.writeState(FilterCacheState(cleared = true))
+        validated.clear()
         snapshot = compose(emptyMap(), emptyMap())
         cache.clear()
     }
@@ -127,7 +153,7 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
     fun lastAttemptAt(): Long = cache.state().lastAttemptAt
     fun lastCompleteUpdate(): Long {
         val active = snapshot
-        val remote = synchronized(lock) { sources.filter { it.bundledText == null } }
+        val remote = sources.filter { it.bundledText == null }
         if (remote.isEmpty() || remote.any { it.id !in active.records }) return 0
         return remote.minOf { active.records.getValue(it.id).downloadedAt }
     }
@@ -143,17 +169,27 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
         return CachedFilterSource(source.id, format, text, timestamp)
     }
 
-    private fun validate(record: CachedFilterSource, selected: Map<String, CachedFilterSource>, status: FilterSourceStatus): FilterSourceReport {
-        val lines = record.text.lineSequence().toList()
-        require(lines.size <= MAX_SOURCE_LINES) { "Source has ${lines.size} lines; maximum is $MAX_SOURCE_LINES" }
-        val oversized = lines.indexOfFirst { it.length > MAX_LINE_CHARS }
-        require(oversized < 0) {
-            "Source line ${oversized + 1} has ${lines[oversized].length} characters; maximum is $MAX_LINE_CHARS"
+    private fun selectedRuleCount(selected: Map<String, CachedFilterSource>, except: String): Int =
+        selected.filterKeys { it != except }.values.sumOf { record ->
+            validated[record.id]?.takeIf { it.first.format == record.format && it.first.text == record.text }
+                ?.second?.accepted ?: record.text.lineSequence().count()
         }
-        val bytes = record.text.toByteArray(Charsets.UTF_8).size
+
+    private fun validate(record: CachedFilterSource, selected: Map<String, CachedFilterSource>, status: FilterSourceStatus): FilterSourceReport {
+        var count = 0
+        record.text.lineSequence().forEach { line ->
+            count++
+            require(count <= MAX_SOURCE_LINES) { "Source has more than $MAX_SOURCE_LINES lines; maximum is $MAX_SOURCE_LINES" }
+            require(line.length <= MAX_LINE_CHARS) { "Source line $count has ${line.length} characters; maximum is $MAX_LINE_CHARS" }
+        }
+        val bytes = record.byteCount
         require(bytes <= MAX_SOURCE_BYTES) { "Source exceeds download limit" }
-        require(bytes + selected.filterKeys { it != record.id }.values.sumOf { it.text.toByteArray(Charsets.UTF_8).size } <= MAX_ACTIVE_BYTES) { "Active source budget exceeded" }
-        val rules = MaintainedFilterRules.compile(listOf(FilterRuleInput(record.id, record.format, lines)))
+        require(bytes + selected.filterKeys { it != record.id }.values.sumOf { it.byteCount } <= MAX_ACTIVE_BYTES) { "Active source budget exceeded" }
+        validated[record.id]?.takeIf { it.first.format == record.format && it.first.text == record.text }?.let { (_, report) ->
+            require(report.accepted + selectedRuleCount(selected, record.id) <= MAX_ACTIVE_RULES) { "Active rule budget exceeded" }
+            return report.copy(status = status, downloadedAt = record.downloadedAt).also { validated[record.id] = record to it }
+        }
+        val rules = compiler(listOf(FilterRuleInput(record.id, record.format, rawText = record.text)), true)
         return rules.use {
             require(rules.canActivate) {
                 val issue = rules.skipped.firstOrNull { it.exceptionRule }
@@ -161,17 +197,45 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
                     (issue?.let { " at line ${it.line}: ${it.reason}" } ?: "") + "; candidate cannot safely activate"
             }
             require(rules.acceptedRules > 0) { "Source contains no supported rules" }
-            require(rules.acceptedRules + selected.filterKeys { it != record.id }.values.sumOf { it.text.lineSequence().count() } <= MAX_ACTIVE_RULES) { "Active rule budget exceeded" }
-            FilterSourceReport(record.id, status, record.downloadedAt, rules.acceptedRules, rules.skippedRules)
+            require(rules.acceptedRules + selectedRuleCount(selected, record.id) <= MAX_ACTIVE_RULES) { "Active rule budget exceeded" }
+            FilterSourceReport(record.id, status, record.downloadedAt, rules.acceptedRules, rules.skippedRules, rules.compatibilityNotes).also {
+                if (!validated.containsKey(record.id) && validated.size >= MAX_SOURCES) validated.keys.firstOrNull()?.let { key -> validated.remove(key) }
+                validated[record.id] = record to it
+            }
         }
+    }
+
+    private fun compose(records: Map<String, CachedFilterSource>, reports: Map<String, FilterSourceReport>) = ActiveFilterSnapshot(
+        compiler(records.values.map { FilterRuleInput(it.id, it.format, rawText = it.text) }, false), records, reports)
+
+    private fun composeOrReuse(records: Map<String, CachedFilterSource>, reports: Map<String, FilterSourceReport>): ActiveFilterSnapshot {
+        val current = snapshot
+        val sameContent = current.rules.healthError == null && current.records.keys == records.keys && records.all { (id, value) ->
+            current.records[id]?.let { it.format == value.format && it.text == value.text } == true
+        }
+        return if (sameContent) ActiveFilterSnapshot(current.rules, records, reports) else compose(records, reports)
+    }
+    private fun recoverCompilation(reason: String) {
+        validated.clear()
+        val current = snapshot
+        val retained = current.rules.acceptedRules > 0
+        val message = reason + if (retained) "; previous rules remain active. Disable some lists or clear downloaded rules, then retry."
+            else "; AdBlock rules are unavailable. Disable some lists or clear downloaded rules, then retry."
+        val rules = object : FilterRules by current.rules { override val healthError = message }
+        val reports = sources.associate { source ->
+            val old = current.reports[source.id]
+            source.id to FilterSourceReport(source.id, FilterSourceStatus.FAILED, old?.downloadedAt ?: 0,
+                old?.accepted ?: 0, old?.skipped ?: 0, message)
+        }
+        snapshot = ActiveFilterSnapshot(rules, current.records, reports)
     }
 
     companion object {
         const val MAX_SOURCES = 40
-        const val MAX_SOURCE_BYTES = 6 * 1024 * 1024
-        const val MAX_ACTIVE_BYTES = 16 * 1024 * 1024
-        const val MAX_SOURCE_LINES = 150_000
-        const val MAX_ACTIVE_RULES = 250_000
+        const val MAX_SOURCE_BYTES = 12 * 1024 * 1024
+        const val MAX_ACTIVE_BYTES = 64 * 1024 * 1024
+        const val MAX_SOURCE_LINES = 400_000
+        const val MAX_ACTIVE_RULES = 1_000_000
         // Real ABP lists contain long domain scopes/selectors. Never truncate a rule.
         const val MAX_LINE_CHARS = 64 * 1024
 
@@ -181,7 +245,5 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
                 FilterListFormat.ABP else FilterListFormat.HOSTS
         }
 
-        private fun compose(records: Map<String, CachedFilterSource>, reports: Map<String, FilterSourceReport>) = ActiveFilterSnapshot(
-            MaintainedFilterRules.compile(records.values.map { FilterRuleInput(it.id, it.format, it.text.lines()) }), records, reports)
     }
 }

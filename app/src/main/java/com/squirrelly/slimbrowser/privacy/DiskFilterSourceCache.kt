@@ -1,6 +1,12 @@
 package com.squirrelly.slimbrowser.privacy
 
 import android.util.AtomicFile
+import com.google.gson.Gson
+import com.google.gson.stream.JsonWriter
+import java.io.FilterOutputStream
+import java.io.OutputStream
+import java.io.OutputStreamWriter
+import java.security.DigestOutputStream
 import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import java.io.File
@@ -55,21 +61,34 @@ class DiskFilterSourceCache(private val directory: File) : FilterSourceCache {
     private fun readJson(file: AtomicFile, limit: Long): JsonObject {
         file.openRead().use { input ->
             require(input.channel.size() <= limit) { "Cache file exceeds size limit" }
-            return JsonParser.parseString(input.bufferedReader(Charsets.UTF_8).readText()).asJsonObject
+            return JsonParser.parseReader(input.bufferedReader(Charsets.UTF_8)).asJsonObject
         }
     }
 
     private fun writeJson(file: AtomicFile, value: JsonObject) {
         val stream = file.startWrite()
         try {
-            val bytes = value.toString().toByteArray(Charsets.UTF_8)
-            stream.write(bytes)
+            val digest = MessageDigest.getInstance("SHA-256")
+            val counting = CountingStream(DigestOutputStream(stream, digest))
+            val writer = JsonWriter(OutputStreamWriter(counting, Charsets.UTF_8))
+            Gson().toJson(value, writer)
+            writer.flush()
             stream.fd.sync()
+            val size = counting.count
+            val expected = digest.digest()
             file.finishWrite(stream)
             // AtomicFile logs some rename failures rather than throwing. Never acknowledge
             // a source/tombstone as durable when replacement silently failed.
-            check(file.baseFile.length() == bytes.size.toLong() &&
-                file.openRead().use { it.readBytes().contentEquals(bytes) }) { "Atomic cache replacement failed" }
+            check(file.baseFile.length() == size && file.openRead().use { input ->
+                val actual = MessageDigest.getInstance("SHA-256")
+                val buffer = ByteArray(8192)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read < 0) break
+                    actual.update(buffer, 0, read)
+                }
+                MessageDigest.isEqual(expected, actual.digest())
+            }) { "Atomic cache replacement failed" }
         } catch (error: Exception) { file.failWrite(stream); throw error }
     }
 
@@ -80,5 +99,10 @@ class DiskFilterSourceCache(private val directory: File) : FilterSourceCache {
         }
     }
 
+    private class CountingStream(stream: OutputStream) : FilterOutputStream(stream) {
+        var count = 0L; private set
+        override fun write(value: Int) { out.write(value); count++ }
+        override fun write(bytes: ByteArray, offset: Int, length: Int) { out.write(bytes, offset, length); count += length }
+    }
     companion object { private val processLock = Any() }
 }

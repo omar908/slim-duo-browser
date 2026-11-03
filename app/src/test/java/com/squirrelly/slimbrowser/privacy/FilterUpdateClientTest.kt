@@ -55,6 +55,7 @@ class FilterUpdateClientTest {
         assertTrue(client.connected)
         assertTrue(commands.contains(FilterUpdateService.STATE))
         client.update(); idle()
+        com.squirrelly.slimbrowser.testutil.awaitMainCondition { completions.isNotEmpty() }
         assertEquals(listOf(true), completions)
         assertFalse(client.updating)
         assertTrue(NetworkManager.evaluate(FilterRequest("https://cdn.example/a", "https://page.example", FilterResourceType.SCRIPT)).blocked)
@@ -68,6 +69,9 @@ class FilterUpdateClientTest {
         try {
             idle()
             val activity = controller.get()
+            com.squirrelly.slimbrowser.testutil.awaitMainCondition {
+                activity.findViewById<Button>(R.id.btnUpdateBlocklist).isEnabled
+            }
             assertTrue(activity.findViewById<Button>(R.id.btnUpdateBlocklist).isEnabled)
             assertFalse(activity.findViewById<Button>(R.id.btnClearBlocklist).isEnabled)
             activity.findViewById<Button>(R.id.btnUpdateBlocklist).performClick(); idle()

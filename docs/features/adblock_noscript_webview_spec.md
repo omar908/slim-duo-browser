@@ -183,11 +183,12 @@ broadcast to closed Settings/private browsing; reopen Settings to synchronize th
 
 Manage Sources shows per-source state, supported/skipped counts and failure/fallback details.
 The downloader accepts HTTPS, requires HTTP success, rejects HTML/empty or unusable lists,
-decodes strict UTF-8 and caps downloads at 6 MiB per source. Limits are 40 active sources,
-150,000 lines/source, 65,536 characters/line, 16 MiB combined source text and a conservative
-250,000-rule/line active budget. Attempts have a 30-second call timeout and daily automatic
-retry backoff. Startup compilation and source-selection changes are currently synchronous;
-large-list startup responsiveness and real player compatibility require device validation.
+decodes strict UTF-8 and caps downloads at 12 MiB per source. Limits are 40 active sources,
+400,000 lines/source, 65,536 characters/line, 64 MiB combined source text and a
+1,000,000-supported-rule active budget (raw line count if validation metadata is unavailable).
+Attempts have a 30-second call timeout and daily automatic retry backoff. Startup compilation
+and source-selection changes run off the UI thread; the first navigation waits for filtering.
+Large-list startup time, memory use and real player compatibility require device validation.
 Proxy response/header conversion is unchanged and remains a separate compatibility issue.
 
 Settings exposes the AdBlock default, current/saved site editors, and a separate automatic
@@ -649,3 +650,21 @@ tests; use instrumentation and local test pages for actual WebView execution/net
 The global-default/site-override model and engine-first sequence above are the intended
 architecture. Remaining implementation choices must not make a Settings redesign or
 bottom-screen module work prerequisites for browser-wide enforcement.
+
+### November 2026 compatibility and responsiveness follow-up
+
+The [engine decision](filter_engine_decision.md#subscription-compatibility-follow-up-november-2026)
+records repaired publisher subscriptions, strict conditional preprocessing, page-level network
+exceptions, explicitly reported conservative exception scopes, and retired broken URL entries.
+Raw cache validation remains mandatory. Validation avoids constructing throwaway matching
+engines; unchanged content and snapshots are reused. Startup, source toggles and incognito
+snapshot reloads compile off the UI thread. The first page waits for validated filtering.
+Regular selected-tab restoration now covers process death with a saved Activity Bundle and
+ignores teardown callbacks; incognito remains ephemeral. Thor validation of update success,
+startup/toggle responsiveness, navigation restoration and playback remains required.
+
+The Android heap follow-up removes combined JNI source JSON, materialized Java line lists and
+the per-host full rule graph. Streaming cache I/O and a compact exact HOSTS index reduce peak
+Java allocations. Startup/update memory failures now expose recovery controls and retain prior
+rules where available. See the engine decision's Android heap section and device regression
+instructions; desktop list compatibility alone does not establish device memory safety.

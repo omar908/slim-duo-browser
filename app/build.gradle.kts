@@ -100,18 +100,36 @@ dependencies {
 val nativeRoot = rootProject.file("native/filtering")
 val nativeTarget = layout.buildDirectory.dir("native-filtering").get().asFile
 val windows = System.getProperty("os.name").startsWith("Windows")
-val portableCargoHome = layout.buildDirectory.dir("native-tools/cargo").get().asFile
-val portableRustupHome = layout.buildDirectory.dir("native-tools/rustup").get().asFile
+// Toolchains are dependencies, not build outputs: Gradle clean must not delete them.
+val portableCargoHome = rootProject.file(".tools/rust/cargo")
+val portableRustupHome = rootProject.file(".tools/rust/rustup")
 val portableCargo = portableCargoHome.resolve("bin/cargo.exe")
-val cargo = providers.gradleProperty("filterCargo").orNull ?: if (windows && portableCargo.exists()) portableCargo.absolutePath else "cargo"
-val localToolchain = windows && portableCargo.exists()
+val cargoOverride = providers.gradleProperty("filterCargo").orNull
+val userCargo = file(System.getenv("CARGO_HOME") ?: "${System.getProperty("user.home")}/.cargo")
+    .resolve("bin/${if (windows) "cargo.exe" else "cargo"}")
+val localToolchain = cargoOverride == null && windows && portableCargo.exists()
+val cargo = cargoOverride ?: if (localToolchain) portableCargo.absolutePath
+    else if (userCargo.exists()) userCargo.absolutePath else "cargo"
+
+val checkFilteringToolchain = tasks.register("checkFilteringToolchain") {
+    doLast {
+        val available = if (cargo != "cargo") file(cargo).isFile else System.getenv("PATH").orEmpty()
+            .split(File.pathSeparator).any { File(it, if (windows) "cargo.exe" else "cargo").isFile }
+        check(available) {
+            "Rust Cargo was not found. On Windows run powershell -ExecutionPolicy Bypass -File scripts/setup-filtering.ps1 " +
+                "from the project root, then Sync Gradle. The project toolchain is kept in .tools/rust and survives clean. " +
+                "Alternatively install Rust or pass -PfilterCargo=<absolute-cargo-path>."
+        }
+    }
+}
 
 fun Exec.rustEnvironment() {
+    dependsOn(checkFilteringToolchain)
     workingDir(nativeRoot)
     if (localToolchain) {
         environment("CARGO_HOME", portableCargoHome.absolutePath)
         environment("RUSTUP_HOME", portableRustupHome.absolutePath)
-        environment("RUSTUP_TOOLCHAIN", "stable-x86_64-pc-windows-gnu")
+        environment("RUSTUP_TOOLCHAIN", "1.99.1-x86_64-pc-windows-gnu")
     }
     inputs.files(fileTree(nativeRoot) { include("src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml") })
 }

@@ -26,6 +26,108 @@ class FilterSourceRepositoryTest {
         try { action(); fail("Stale update should be cancelled") } catch (_: CancellationException) { }
     }
 
+    @Test fun unchangedConfigurationReusesEngineButChangedTextIsRevalidated() {
+        val cache = Cache()
+        cache.write(CachedFilterSource(source.id, FilterListFormat.ABP, "||cdn.example/ads.js", 1))
+        val repo = FilterSourceRepository(cache)
+        repo.configure(listOf(source))
+        val first = repo.snapshot.rules
+        repo.configure(listOf(source))
+        assertSame(first, repo.snapshot.rules)
+        cache.write(CachedFilterSource(source.id, FilterListFormat.ABP, "||cdn.example/player.js", 2))
+        repo.configure(listOf(source))
+        assertNotSame(first, repo.snapshot.rules)
+        assertFalse(repo.snapshot.rules.evaluate(request("/ads.js")).blocked)
+        assertTrue(repo.snapshot.rules.evaluate(request("/player.js")).blocked)
+    }
+    @Test fun largerPublishedListsRemainBoundedAndCanRestore() {
+        val cache = Cache()
+        val text = "! comment\n".repeat(150_001) + "||cdn.example/ads.js"
+        val repo = FilterSourceRepository(cache)
+        repo.configure(listOf(source))
+        repo.refresh { text }
+        assertEquals(FilterSourceStatus.UPDATED, repo.snapshot.reports.getValue(source.id).status)
+        assertTrue(repo.snapshot.rules.evaluate(request("/ads.js")).blocked)
+        val restored = FilterSourceRepository(cache)
+        restored.configure(listOf(source))
+        assertTrue(restored.snapshot.rules.evaluate(request("/ads.js")).blocked)
+    }
+    @Test fun compatibilityAllowanceIsVisibleAndRetainsSupportedScopes() {
+        val cache = Cache()
+        val repo = FilterSourceRepository(cache)
+        repo.configure(listOf(source))
+        repo.refresh { "||cdn.example^\n@@||cdn.example/player.js\$script,domain=publisher.example,strict3p" }
+        assertTrue(repo.snapshot.reports.getValue(source.id).message!!.contains("broader allow scopes"))
+        assertFalse(repo.snapshot.rules.evaluate(request("/player.js")).blocked)
+        assertTrue(repo.snapshot.rules.evaluate(request("/ads.js")).blocked)
+    }
+
+    @Test fun memoryFailureDuringColdLoadIsReportedAndClearCanRecover() {
+        val cache = Cache()
+        cache.write(CachedFilterSource(source.id, FilterListFormat.ABP, "||cdn.example^", 1))
+        val repo = FilterSourceRepository(cache, compiler = { inputs, validation ->
+            if (inputs.isNotEmpty() && !validation) throw OutOfMemoryError("simulated Android heap")
+            MaintainedFilterRules.compile(inputs, validation)
+        })
+        repo.configure(listOf(source))
+        assertEquals(FilterSourceStatus.FAILED, repo.snapshot.reports.getValue(source.id).status)
+        assertTrue(repo.snapshot.rules.healthError!!.contains("AdBlock rules are unavailable"))
+        assertFalse(repo.snapshot.rules.evaluate(request("/ads.js")).blocked)
+        repo.clear()
+        assertNull(repo.snapshot.rules.healthError)
+        assertTrue(cache.manifest.cleared)
+        assertTrue(cache.records.isEmpty())
+    }
+    @Test fun memoryFailureDuringUpdateKeepsLastGoodRulesAndAllowsLaterRetry() {
+        val cache = Cache()
+        var fail = false
+        val repo = FilterSourceRepository(cache, compiler = { inputs, validation ->
+            if (fail && inputs.isNotEmpty() && !validation) throw OutOfMemoryError("simulated Android heap")
+            MaintainedFilterRules.compile(inputs, validation)
+        })
+        repo.configure(listOf(source)); repo.refresh { "||cdn.example/ads.js" }
+        fail = true
+        repo.refresh { "||cdn.example/player.js" }
+        assertTrue(repo.snapshot.rules.evaluate(request("/ads.js")).blocked)
+        assertFalse(repo.snapshot.rules.evaluate(request("/player.js")).blocked)
+        assertTrue(repo.snapshot.rules.healthError!!.contains("previous rules remain active"))
+        fail = false
+        repo.refresh { "||cdn.example/player.js" }
+        assertNull(repo.snapshot.rules.healthError)
+        assertTrue(repo.snapshot.rules.evaluate(request("/player.js")).blocked)
+        assertFalse(repo.snapshot.rules.evaluate(request("/ads.js")).blocked)
+    }
+    @Test fun staleMemoryFailureCannotUndoAnExplicitClear() {
+        val cache = Cache()
+        var fail = false
+        lateinit var repo: FilterSourceRepository
+        repo = FilterSourceRepository(cache, compiler = { inputs, validation ->
+            if (fail && inputs.isNotEmpty() && !validation) {
+                repo.clear()
+                throw OutOfMemoryError("simulated stale compile failure")
+            }
+            MaintainedFilterRules.compile(inputs, validation)
+        })
+        repo.configure(listOf(source)); repo.refresh { "||cdn.example/ads.js" }
+        fail = true
+        cancelled { repo.refresh { "||cdn.example/player.js" } }
+        assertEquals(0, repo.snapshot.rules.acceptedRules)
+        assertNull(repo.snapshot.rules.healthError)
+        assertTrue(cache.manifest.cleared)
+        assertTrue(cache.records.isEmpty())
+    }
+    @Test fun unchangedDownloadsReuseEngineAndAdvanceFreshness() {
+        val cache = Cache()
+        var now = 1L
+        val repo = FilterSourceRepository(cache) { now }
+        repo.configure(listOf(source)); repo.refresh { "||cdn.example^" }
+        val engine = repo.snapshot.rules
+        now = 2
+        repo.refresh { "||cdn.example^" }
+        assertSame(engine, repo.snapshot.rules)
+        assertEquals(2L, repo.lastCompleteUpdate())
+    }
+
     @Test fun originalsAndScopedExceptionsSurviveRestart() {
         val cache = Cache()
         val repo = FilterSourceRepository(cache) { 100 }

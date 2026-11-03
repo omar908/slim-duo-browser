@@ -5,7 +5,10 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 enum class FilterResourceType { DOCUMENT, SCRIPT, FRAME, FONT, MEDIA, IMAGE, STYLESHEET, XMLHTTPREQUEST, OTHER, UNKNOWN }
 enum class FilterListFormat { HOSTS, ABP }
-data class FilterRuleInput(val sourceId: String, val format: FilterListFormat, val lines: List<String>)
+data class FilterRuleInput(val sourceId: String, val format: FilterListFormat, val lines: List<String> = emptyList(), val rawText: String? = null) {
+    fun text(): String = rawText ?: lines.joinToString("\n")
+    fun lineSequence(): Sequence<String> = rawText?.lineSequence() ?: lines.asSequence()
+}
 data class SkippedFilterRule(val sourceId: String, val line: Int, val reason: String, val exceptionRule: Boolean = false)
 data class FilterRequest(val url: String, val topLevelUrl: String?, val type: FilterResourceType, val method: String? = null)
 
@@ -97,7 +100,7 @@ class DomainFilterRules private constructor(
             }
             val rules = mutableListOf<Rule>()
             val skipped = mutableListOf<SkippedFilterRule>()
-            for (source in sources) source.lines.forEachIndexed { index, line ->
+            for (source in sources) source.lineSequence().forEachIndexed { index, line ->
                 val text = line.trim()
                 if (text.isBlank() || text.startsWith('!') || text.startsWith('[') ||
                     source.format == FilterListFormat.HOSTS && text.startsWith('#')) return@forEachIndexed

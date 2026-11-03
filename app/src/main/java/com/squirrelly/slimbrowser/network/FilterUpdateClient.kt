@@ -3,6 +3,9 @@ package com.squirrelly.slimbrowser.network
 import android.content.*
 import android.os.*
 import com.squirrelly.slimbrowser.privacy.*
+import kotlinx.coroutines.*
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 
 /** Activity-scoped binding keeps the writer alive while an incognito caller is foreground. */
 class FilterUpdateClient(private val context: Context, private val changed: () -> Unit,
@@ -12,6 +15,8 @@ class FilterUpdateClient(private val context: Context, private val changed: () -
     var updating = false; private set
     private var bound = false
     private var closed = false
+    private val clientScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val reloadLock = Mutex()
     private var remote: Messenger? = null
     private val reply = Messenger(Handler(Looper.getMainLooper()) { message ->
         if (closed) return@Handler true
@@ -19,23 +24,36 @@ class FilterUpdateClient(private val context: Context, private val changed: () -
             FilterUpdateService.STATE, FilterUpdateService.FINISHED -> {
                 updating = message.data.getBoolean("updating")
                 if (!updating && privateReader) {
-                    try {
-                        val ids = checkNotNull(message.data.getStringArrayList("sources"))
-                        @Suppress("DEPRECATION")
-                        val reports = message.data.getParcelableArrayList<Bundle>("reports").orEmpty().map {
-                            FilterSourceReport(checkNotNull(it.getString("id")),
-                                FilterSourceStatus.valueOf(checkNotNull(it.getString("status"))),
-                                it.getLong("time"), it.getInt("accepted"), it.getInt("skipped"), it.getString("message"))
+                    val bundle = Bundle(message.data)
+                    val what = message.what
+                    // Keep IPC order, but compile private reader snapshots away from the UI.
+                    clientScope.launch {
+                        reloadLock.withLock {
+                            try {
+                                withContext(Dispatchers.IO) {
+                                    val ids = checkNotNull(bundle.getStringArrayList("sources"))
+                                    @Suppress("DEPRECATION")
+                                    val reports = bundle.getParcelableArrayList<Bundle>("reports").orEmpty().map {
+                                        FilterSourceReport(checkNotNull(it.getString("id")),
+                                            FilterSourceStatus.valueOf(checkNotNull(it.getString("status"))),
+                                            it.getLong("time"), it.getInt("accepted"), it.getInt("skipped"), it.getString("message"))
+                                    }
+                                    NetworkManager.reloadCoordinatedSources(context.applicationContext, ids, reports)
+                                }
+                                if (!closed) {
+                                    changed()
+                                    if (what == FilterUpdateService.FINISHED) finished(bundle.getBoolean("success"))
+                                }
+                            } catch (cancel: CancellationException) { throw cancel }
+                            catch (_: Exception) {
+                                if (!closed) { progress("Could not reload validated rules. Retry the update."); changed(); finished(false) }
+                            }
                         }
-                        NetworkManager.reloadCoordinatedSources(context, ids, reports)
-                    } catch (_: Exception) {
-                        progress("Could not reload validated rules. Retry the update.")
-                        changed(); finished(false)
-                        return@Handler true
                     }
+                } else {
+                    changed()
+                    if (message.what == FilterUpdateService.FINISHED) finished(message.data.getBoolean("success"))
                 }
-                changed()
-                if (message.what == FilterUpdateService.FINISHED) finished(message.data.getBoolean("success"))
             }
             FilterUpdateService.PROGRESS -> { updating = true; progress(message.data.getString("progress").orEmpty()); changed() }
         }
@@ -72,6 +90,7 @@ class FilterUpdateClient(private val context: Context, private val changed: () -
     override fun close() {
         if (closed) return
         closed = true
+        clientScope.cancel()
         send(FilterUpdateService.DETACH)
         connected = false; remote = null
         if (bound) { context.unbindService(connection); bound = false }

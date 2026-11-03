@@ -1,8 +1,6 @@
 package com.squirrelly.slimbrowser.privacy
 
 import androidx.annotation.Keep
-import com.google.gson.JsonArray
-import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 
 /** JNI receiver stays live throughout each call. Registry handles are never raw pointers. */
@@ -13,10 +11,11 @@ class NativeFilterEngine private constructor() : FilterRules {
     override var skippedRules = 0; private set
     override var skipped: List<SkippedFilterRule> = emptyList(); private set
     override var canActivate = false; private set
+    override var compatibilityNotes: String? = null; private set
     @Volatile override var healthError: String? = null; private set
     override val hasScopedRules get() = acceptedRules > 0
     data class Result(val decision: AdBlockRuleDecision, val exception: Boolean, val failed: Boolean = false)
-    private external fun nativeCompile(sources: String): Long
+    private external fun nativeCompile(ids: Array<String>, texts: Array<String>, validationOnly: Boolean): Long
     private external fun nativeMetadata(handle: Long): String
     private external fun nativeEvaluate(handle: Long, url: String, page: String, type: String, method: String): String
     private external fun nativeDestroy(handle: Long)
@@ -66,20 +65,19 @@ class NativeFilterEngine private constructor() : FilterRules {
                 loaded = true
             } catch (error: LinkageError) { throw IllegalStateException("Native filtering library unavailable for this ABI", error) }
         }
-        fun compile(sources: List<FilterRuleInput>): NativeFilterEngine {
+        fun compile(sources: List<FilterRuleInput>, validationOnly: Boolean = false): NativeFilterEngine {
             load()
-            val input = JsonArray()
-            sources.forEach { source ->
-                input.add(JsonObject().apply {
-                    addProperty("id", source.sourceId)
-                    add("lines", JsonArray().apply { source.lines.forEach { add(it) } })
-                })
-            }
+            // Pass existing source strings directly. A combined JSON tree/string can
+            // exceed Android's heap before native compilation even starts.
+            val ids = sources.map { it.sourceId }.toTypedArray()
+            val texts = sources.map { it.text() }.toTypedArray()
             val result = NativeFilterEngine()
             try {
-                result.handle = result.nativeCompile(input.toString())
+                result.handle = result.nativeCompile(ids, texts, validationOnly)
                 check(result.handle != 0L)
                 val metadata = JsonParser.parseString(result.nativeMetadata(result.handle)).asJsonObject
+                val conservative = metadata.get("conservativeExceptions").asInt
+                result.compatibilityNotes = if (conservative > 0) "$conservative resource exceptions use broader allow scopes for compatibility (strict-party/denyallow)." else null
                 result.acceptedRules = metadata.get("acceptedRules").asInt
                 result.skippedRules = metadata.get("skippedCount").asInt
                 result.canActivate = metadata.get("canActivate").asBoolean
@@ -89,7 +87,7 @@ class NativeFilterEngine private constructor() : FilterRules {
                         value.get("reason").asString, value.get("exceptionRule").asBoolean)
                 }
                 return result
-            } catch (error: Exception) { result.close(); throw error }
+            } catch (error: Throwable) { result.close(); throw error }
         }
     }
 }

@@ -124,28 +124,26 @@ object NetworkManager {
     private val DEFAULT_SOURCES = listOf(
         AdBlockSource("Bundled baseline", BUNDLED_SOURCE, true),
         AdBlockSource("EasyList", "https://easylist.to/easylist/easylist.txt", true),
-        AdBlockSource("uBlock filters", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt", true),
-        AdBlockSource("AdGuard Base filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/BaseFilter/sections/adservers.txt", true),
+        AdBlockSource("uBlock filters", "https://ublockorigin.github.io/uAssetsCDN/filters/filters.min.txt", true),
+        AdBlockSource("AdGuard Base filter", "https://filters.adtidy.org/extension/chromium/filters/2.txt", true),
         AdBlockSource("EasyPrivacy", "https://easylist.to/easylist/easyprivacy.txt", true),
         AdBlockSource("Peter Lowe's List", "https://pgl.yoyo.org/adservers/serverlist.php?hostformat=hosts&showintro=0&mimetype=plaintext", true),
         AdBlockSource("AAakList (Anti-Adblock Killer)", "https://raw.githubusercontent.com/reek/anti-adblock-killer/master/anti-adblock-killer-filters.txt", true),
         AdBlockSource("Adblock Warning Removal", "https://easylist-downloads.adblockplus.org/antiadblockfilters.txt", true),
-        AdBlockSource("uBlock filters - Unbreak", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt", true),
+        AdBlockSource("uBlock filters - Unbreak", "https://ublockorigin.github.io/uAssetsCDN/filters/unbreak.min.txt", true),
         AdBlockSource("AdGuard Mobile Ads filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/MobileFilter/sections/adservers.txt", true),
         AdBlockSource("uBlock filters - Resource abuse", "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/resource-abuse.txt", true),
-        AdBlockSource("AdGuard Annoyances", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/AnnoyancesFilter/sections/adservers.txt", true),
+        AdBlockSource("AdGuard Annoyances", "https://filters.adtidy.org/extension/chromium/filters/14.txt", true),
         AdBlockSource("Fanboy's Annoyance List", "https://easylist.to/easylist/fanboy-annoyance.txt", true),
-        AdBlockSource("Easylist Cookie List", "https://easylist.to/easylist/fanboy-cookiemonster.txt", true),
+        AdBlockSource("Easylist Cookie List", "https://ublockorigin.github.io/uAssets/thirdparties/easylist-cookies.txt", true),
         AdBlockSource("1Hosts (Lite)", "https://raw.githubusercontent.com/badmojr/1Hosts/master/Lite/hosts.txt", true),
-        AdBlockSource("Fanboy's Indian filter", "https://easylist.to/easylist/fanboy-indian.txt", true),
+        AdBlockSource("Fanboy's Indian filter", "https://easylist-downloads.adblockplus.org/indianlist.txt", true),
         AdBlockSource("AdGuard Turkish filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/TurkishFilter/sections/adservers.txt", true),
-        AdBlockSource("ABPindo Indonesian filter", "https://raw.githubusercontent.com/ABPindo/indonesian-adblock-rules/master/abpindo.txt", true),
-        AdBlockSource("AdGuard Russian filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/RussianFilter/sections/adservers.txt", true),
-        AdBlockSource("AdGuard Spanish/Portuguese filter", "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/SpanishPortugueseFilter/sections/adservers.txt", true),
+        AdBlockSource("ABPindo Indonesian filter", "https://raw.githubusercontent.com/ABPindo/indonesianadblockrules/master/subscriptions/abpindo.txt", true),
+        AdBlockSource("AdGuard Russian filter", "https://filters.adtidy.org/extension/chromium/filters/1.txt", true),
+        AdBlockSource("AdGuard Spanish/Portuguese filter", "https://filters.adtidy.org/extension/chromium/filters/9.txt", true),
         AdBlockSource("EasyList German filter", "https://easylist.to/easylistgermany/easylistgermany.txt", true),
         AdBlockSource("OISD Abp Full", "https://abp.oisd.nl/", true),
-        AdBlockSource("FFAdblock (Anti-Adblock)", "https://raw.githubusercontent.com/fastforwardteam/FastForward/main/rules/rules.txt", true),
-        AdBlockSource("Sorrow-San", "https://raw.githubusercontent.com/Sorrow-San/Hosts/master/Hosts.txt", true),
         AdBlockSource("StevenBlack Repo", "https://raw.githubusercontent.com/StevenBlack/hosts/master/hosts", true),
         AdBlockSource("AdAway Repo", "https://adaway.org/hosts.txt", true)
     )
@@ -153,6 +151,18 @@ object NetworkManager {
     // Custom Sources Pref Key
     private const val KEY_CUSTOM_SOURCES = "custom_blocklist_sources"
     private const val KEY_ENABLED_SOURCES = "enabled_blocklist_sources"
+
+    private val sourceAliases = mapOf(
+        "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/filters.txt" to "https://ublockorigin.github.io/uAssetsCDN/filters/filters.min.txt",
+        "https://raw.githubusercontent.com/uBlockOrigin/uAssets/master/filters/unbreak.txt" to "https://ublockorigin.github.io/uAssetsCDN/filters/unbreak.min.txt",
+        "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/BaseFilter/sections/adservers.txt" to "https://filters.adtidy.org/extension/chromium/filters/2.txt",
+        "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/AnnoyancesFilter/sections/adservers.txt" to "https://filters.adtidy.org/extension/chromium/filters/14.txt",
+        "https://easylist.to/easylist/fanboy-cookiemonster.txt" to "https://ublockorigin.github.io/uAssets/thirdparties/easylist-cookies.txt",
+        "https://easylist.to/easylist/fanboy-indian.txt" to "https://easylist-downloads.adblockplus.org/indianlist.txt",
+        "https://raw.githubusercontent.com/ABPindo/indonesian-adblock-rules/master/abpindo.txt" to "https://raw.githubusercontent.com/ABPindo/indonesianadblockrules/master/subscriptions/abpindo.txt",
+        "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/RussianFilter/sections/adservers.txt" to "https://filters.adtidy.org/extension/chromium/filters/1.txt",
+        "https://raw.githubusercontent.com/AdguardTeam/AdguardFilters/master/SpanishPortugueseFilter/sections/adservers.txt" to "https://filters.adtidy.org/extension/chromium/filters/9.txt",
+    )
 
     private fun defaultEnabledSources(): Set<String> = DEFAULT_SOURCES.filter {
         it.url == BUNDLED_SOURCE || it.name == "Peter Lowe's List" || it.name == "AdAway Repo" || it.name == "EasyList"
@@ -167,6 +177,21 @@ object NetworkManager {
             val selected = legacy.getStringSet(KEY_ENABLED_SOURCES, null)?.plus(BUNDLED_SOURCE) ?: defaultEnabledSources()
             check(prefs.edit().putInt("version", 1).putStringSet(KEY_ENABLED_SOURCES, selected)
                 .putStringSet(KEY_CUSTOM_SOURCES, legacy.getStringSet(KEY_CUSTOM_SOURCES, emptySet())).commit())
+        }
+        if (prefs.getInt("version", 0) < 2 && !isPrivateProcess(context)) {
+            val selected = prefs.getStringSet(KEY_ENABLED_SOURCES, null) ?: defaultEnabledSources()
+            val cache = DiskFilterSourceCache(File(context.filesDir, "filter_sources_v2"))
+            if (!cache.state().cleared) selected.forEach { old ->
+                sourceAliases[old]?.let { replacement ->
+                    // Keep last-good source text available until the repaired endpoint updates.
+                    // The repository still revalidates it before activation.
+                    runCatching {
+                        if (cache.read(replacement) == null) cache.read(old)?.let { cache.write(it.copy(id = replacement)) }
+                    }
+                }
+            }
+            check(prefs.edit().putInt("version", 2).putStringSet(KEY_ENABLED_SOURCES,
+                selected.map { sourceAliases[it] ?: it }.toSet()).commit())
         }
         return prefs
     }
@@ -221,7 +246,7 @@ object NetworkManager {
             // If never configured, only default sources are enabled
             return url in defaultEnabledSources()
         }
-        return enabledSet.contains(url)
+        return enabledSet.any { (sourceAliases[it] ?: it) == url }
     }
 
     fun getAllSources(context: android.content.Context): List<AdBlockSource> {
@@ -250,8 +275,12 @@ object NetworkManager {
         return name == null || name.endsWith(":incognito")
     }
 
-    @Synchronized
     private fun filters(context: android.content.Context): FilterSourceRepository {
+        repository?.let { return it }
+        return synchronized(this) { createFilters(context) }
+    }
+
+    private fun createFilters(context: android.content.Context): FilterSourceRepository {
         repository?.let { return it }
         val cache = DiskFilterSourceCache(File(context.filesDir, "filter_sources_v2"))
         // An explicitly empty old cache represents Clear, not an invitation to restore the baseline.
@@ -297,6 +326,8 @@ object NetworkManager {
         reader.applyWriterReports(reports)
         repository = reader
     }
+    fun initializeFilters(context: android.content.Context) { filters(context.applicationContext) }
+    fun isFilteringReady() = repository != null
     fun getSourceReports(context: android.content.Context): Map<String, FilterSourceReport> = filters(context).snapshot.reports
     private val emptyRules: FilterRules = DomainFilterRules.compile(emptyList())
     fun activeRules(): FilterRules = repository?.snapshot?.rules ?: emptyRules

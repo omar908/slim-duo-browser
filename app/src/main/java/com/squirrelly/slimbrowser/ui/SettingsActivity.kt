@@ -19,6 +19,8 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.SiteControlsView
 
 open class SettingsActivity : AppCompatActivity() {
 
+    private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var changingSources = false
     private lateinit var tvStatus: TextView
     private lateinit var tvProgress: TextView
     private lateinit var tvCurrentDns: TextView
@@ -221,7 +223,11 @@ open class SettingsActivity : AppCompatActivity() {
                 Toast.makeText(this, if (success) "Filter sources updated. Reload the page to apply."
                     else "Update incomplete. See source details.", Toast.LENGTH_LONG).show()
             }, privateReader = privacyProfile.incognito)
-        filterUpdater.connect()
+        settingsScope.launch {
+            withContext(Dispatchers.IO) { NetworkManager.initializeFilters(applicationContext) }
+            filterUpdater.connect()
+            refreshUI()
+        }
         refreshUI()
     }
     
@@ -255,18 +261,37 @@ open class SettingsActivity : AppCompatActivity() {
                     "\n${it.status}: ${it.accepted} supported, ${it.skipped} skipped" +
                         (it.message?.let { message -> "\n$message" } ?: "")
                 } ?: "\nDisabled or cleared")
-                holder.switchEnabled.isEnabled = !privacyProfile.incognito
+                holder.switchEnabled.isEnabled = !privacyProfile.incognito && !changingSources && !filterUpdater.updating
                 
                 holder.switchEnabled.setOnCheckedChangeListener(null) // PREVENT RECYCLING TRIGGER
                 holder.switchEnabled.isChecked = NetworkManager.isSourceEnabled(this@SettingsActivity, source.url)
                 holder.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
-                    NetworkManager.setSourceEnabled(this@SettingsActivity, source.url, isChecked)
-                    notifyItemChanged(position)
+                    if (changingSources) return@setOnCheckedChangeListener
+                    changingSources = true
+                    btnAdd.isEnabled = false
+                    holder.switchEnabled.isEnabled = false
+                    notifyDataSetChanged()
                     refreshUI()
+                    settingsScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { NetworkManager.setSourceEnabled(applicationContext, source.url, isChecked) }
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (_: RuntimeException) {
+                            Toast.makeText(this@SettingsActivity, "Could not apply source selection. Reopen Settings and retry.", Toast.LENGTH_LONG).show()
+                        } finally {
+                            changingSources = false
+                            if (!isDestroyed) {
+                                btnAdd.isEnabled = !privacyProfile.incognito
+                                notifyDataSetChanged()
+                                refreshUI()
+                            }
+                        }
+                    }
                 }
 
                 if (!source.isDefault && !privacyProfile.incognito) {
                     holder.btnDelete.visibility = View.VISIBLE
+                    holder.btnDelete.isEnabled = !changingSources
                     holder.btnDelete.setOnClickListener {
                         androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                             .setTitle("Remove Source?")
@@ -465,7 +490,8 @@ open class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshUI() {
-        val lastUpdated = NetworkManager.getLastUpdated(this)
+        findViewById<View>(R.id.btnRequestTrace).isEnabled = NetworkManager.isFilteringReady()
+        val lastUpdated = if (NetworkManager.isFilteringReady()) NetworkManager.getLastUpdated(this) else 0
         val count = NetworkManager.getBlocklistCount()
         val isUpdating = ::filterUpdater.isInitialized && filterUpdater.updating
         val selectedDns = NetworkManager.getSelectedDns(this)
@@ -490,10 +516,11 @@ open class SettingsActivity : AppCompatActivity() {
 
         val visibility = View.VISIBLE
         findViewById<View>(R.id.btnManageSources).visibility = visibility
+        findViewById<View>(R.id.btnManageSources).isEnabled = NetworkManager.isFilteringReady() && !changingSources
         findViewById<View>(R.id.switchAutoUpdate).visibility = visibility
         btnUpdate.visibility = visibility
         tvStatus.visibility = visibility
-        findViewById<View>(R.id.btnClearBlocklist).isEnabled = !privacyProfile.incognito
+        findViewById<View>(R.id.btnClearBlocklist).isEnabled = !privacyProfile.incognito && !changingSources
         findViewById<View>(R.id.switchAutoUpdate).isEnabled = !privacyProfile.incognito
         if (privacyProfile.incognito) {
             tvStatus.append("\nSource selection and clearing are available in regular Settings.")
@@ -504,7 +531,7 @@ open class SettingsActivity : AppCompatActivity() {
             btnUpdate.isEnabled = filterUpdater.connected
         } else {
             btnUpdate.text = "Force Update Blocklist"
-            btnUpdate.isEnabled = ::filterUpdater.isInitialized && filterUpdater.connected
+            btnUpdate.isEnabled = ::filterUpdater.isInitialized && filterUpdater.connected && !changingSources
         }
     }
 
@@ -544,6 +571,7 @@ open class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        settingsScope.cancel()
         if (::filterUpdater.isInitialized) filterUpdater.close()
         super.onDestroy()
     }
