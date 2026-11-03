@@ -1,0 +1,8 @@
+<resources>
+    <string name="filter_startup_loading">Loading AdBlock…</string>
+    <string name="filter_startup_reading">Loading filter lists (%1$d of %2$d)…</string>
+    <string name="filter_startup_validating">Checking filter lists (%1$d of %2$d)…</string>
+    <string name="filter_startup_restoring">Loading saved AdBlock rules…</string>
+    <string name="filter_startup_compiling">Preparing AdBlock rules…</string>
+    <string name="filter_startup_saving">Saving prepared AdBlock rules…</string>
+</resources>

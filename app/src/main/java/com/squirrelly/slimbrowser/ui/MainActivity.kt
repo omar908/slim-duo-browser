@@ -52,6 +52,9 @@ open class MainActivity : AppCompatActivity() {
     private var navigationJob: kotlinx.coroutines.Job? = null
     private var tearingDown = false
     private var filterWarningShown = false
+    private val activityStartedAt = android.os.SystemClock.elapsedRealtime()
+    private var firstNavigationLogged = false
+    private var firstPageLogged = false
     private lateinit var webView: WebView
     protected lateinit var historyManager: com.squirrelly.slimbrowser.data.HistoryManager
     open var isIncognito = false
@@ -197,6 +200,7 @@ open class MainActivity : AppCompatActivity() {
         }
 
         setupWebView(swipeRefreshLayout)
+        android.util.Log.i("BrowserStartup", "views ready private=$isIncognito activityMs=${android.os.SystemClock.elapsedRealtime() - activityStartedAt}")
         setupBackHandling()
 
         if (isIncognito) {
@@ -233,6 +237,10 @@ open class MainActivity : AppCompatActivity() {
         // Setup Bottom Screen Link Navigator
         setupLinkNavigator()
 
+        renderFilterStartup(NetworkManager.filterLoading.value)
+        activityScope.launch {
+            NetworkManager.filterLoading.collect { if (!tearingDown) renderFilterStartup(it) }
+        }
         // Auto-Update Blocklist (Silent)
         activityScope.launch(Dispatchers.IO) {
             filteringReady.await()
@@ -634,6 +642,10 @@ open class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageCommitVisible(view: WebView?, url: String?) {
+                if (!firstPageLogged) {
+                    firstPageLogged = true
+                    android.util.Log.i("BrowserStartup", "first page visible private=$isIncognito activityMs=${android.os.SystemClock.elapsedRealtime() - activityStartedAt}")
+                }
                 super.onPageCommitVisible(view, url)
                 synchronizeCommittedPageContext(view, url)
             }
@@ -1203,13 +1215,39 @@ open class MainActivity : AppCompatActivity() {
         navigationJob?.cancel()
         if (NetworkManager.isFilteringReady()) {
             showFilterLoadWarning()
+            logFirstNavigation()
             webView.loadUrl(url)
         } else navigationJob = activityScope.launch {
             filteringReady.await()
             if (!tearingDown) {
                 showFilterLoadWarning()
+                logFirstNavigation()
                 webView.loadUrl(url)
             }
+        }
+    }
+    private fun renderFilterStartup(state: FilterLoadProgress) {
+        val overlay = findViewById<View>(R.id.filterStartupOverlay) ?: return
+        if (firstNavigationLogged || NetworkManager.isFilteringReady()) {
+            overlay.visibility = View.GONE
+            return
+        }
+        overlay.visibility = View.VISIBLE
+        val message = when (state.stage) {
+            FilterLoadStage.READING -> if (state.total > 0) getString(R.string.filter_startup_reading, state.completed, state.total) else getString(R.string.filter_startup_loading)
+            FilterLoadStage.VALIDATING -> getString(R.string.filter_startup_validating, state.completed, state.total)
+            FilterLoadStage.RESTORING -> getString(R.string.filter_startup_restoring)
+            FilterLoadStage.COMPILING -> getString(R.string.filter_startup_compiling)
+            FilterLoadStage.SAVING -> getString(R.string.filter_startup_saving)
+            FilterLoadStage.READY -> getString(R.string.filter_startup_loading)
+        }
+        findViewById<android.widget.TextView>(R.id.filterStartupMessage).text = message
+    }
+    private fun logFirstNavigation() {
+        findViewById<View>(R.id.filterStartupOverlay)?.visibility = View.GONE
+        if (!firstNavigationLogged) {
+            firstNavigationLogged = true
+            android.util.Log.i("BrowserStartup", "navigation released private=$isIncognito activityMs=${android.os.SystemClock.elapsedRealtime() - activityStartedAt}")
         }
     }
     private fun showFilterLoadWarning() {

@@ -31,6 +31,8 @@ class ActiveFilterSnapshot internal constructor(
 /** Validated, original-rule caches. No flattened legacy cache is imported. */
 class FilterSourceRepository(private val cache: FilterSourceCache,
     private val compiler: (List<FilterRuleInput>, Boolean) -> FilterRules = { inputs, validation -> MaintainedFilterRules.compile(inputs, validation) },
+    private val compiledCache: CompiledFilterCache? = null,
+    private val progress: (FilterLoadProgress) -> Unit = {},
     private val clock: () -> Long = System::currentTimeMillis) {
     private val lock = Any()
     private var generation = 0L
@@ -39,6 +41,8 @@ class FilterSourceRepository(private val cache: FilterSourceCache,
     @Volatile private var sources: List<FilterSourceSpec> = emptyList()
     @Volatile var snapshot = compose(emptyMap(), emptyMap())
         private set
+
+    @Volatile var startupTimings = FilterStartupTimings(); private set
 
     val revision: Long get() = synchronized(lock) { generation }
     fun applyWriterReports(reports: List<FilterSourceReport>) = synchronized(lock) {
@@ -54,6 +58,9 @@ class FilterSourceRepository(private val cache: FilterSourceCache,
         require(enabled.size <= MAX_SOURCES && enabled.all { it.id.isNotBlank() } && enabled.map { it.id }.distinct().size == enabled.size)
         generation++
         sources = enabled.toList()
+        val start = System.nanoTime()
+        var readNs = 0L; var validateNs = 0L; var compileNs = 0L; var restoreNs = 0L; var saveNs = 0L
+        var restored = false
         try {
             val state = cache.state()
             if (resumeAfterClear && state.cleared) cache.writeState(state.copy(cleared = false))
@@ -61,26 +68,66 @@ class FilterSourceRepository(private val cache: FilterSourceCache,
                 snapshot = compose(emptyMap(), emptyMap())
                 return@synchronized
             }
-            val records = linkedMapOf<String, CachedFilterSource>()
+            val candidates = linkedMapOf<String, CachedFilterSource>()
             val reports = linkedMapOf<String, FilterSourceReport>()
-            for (source in sources) {
+            for ((index, source) in sources.withIndex()) {
+                progress(FilterLoadProgress(FilterLoadStage.READING, index, sources.size))
+                val reading = System.nanoTime()
                 try {
-                    val record = if (source.bundledText != null) candidate(source, source.bundledText, 0)
-                        else cache.read(source.id)
+                    val record = if (source.bundledText != null) candidate(source, source.bundledText, 0) else cache.read(source.id)
                     if (record == null) reports[source.id] = FilterSourceReport(source.id, FilterSourceStatus.UNAVAILABLE, message = "No validated cached rules")
-                    else {
-                        val report = validate(record, records, if (source.bundledText != null) FilterSourceStatus.BUNDLED else FilterSourceStatus.CACHED)
-                        records[source.id] = record
-                        reports[source.id] = report
-                    }
-                } catch (error: Exception) {
-                    reports[source.id] = FilterSourceReport(source.id, FilterSourceStatus.REJECTED, message = error.message)
-                }
+                    else candidates[source.id] = record
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (error: Exception) { reports[source.id] = FilterSourceReport(source.id, FilterSourceStatus.REJECTED, message = error.message) }
+                finally { readNs += System.nanoTime() - reading }
             }
+            var key: String? = null
+            if (compiledCache != null) {
+                progress(FilterLoadProgress(FilterLoadStage.RESTORING, sources.size, sources.size))
+                val restoring = System.nanoTime()
+                try {
+                    key = compiledCache.key(sources, candidates)
+                    val cached = compiledCache.read(key, sources, candidates)
+                    if (cached != null) {
+                        snapshot = cached
+                        cached.records.forEach { (id, record) -> validated[id] = record to cached.reports.getValue(id) }
+                        restored = true
+                        return@synchronized
+                    }
+                } catch (_: Exception) { /* A disposable cache never prevents raw-source validation. */ }
+                finally { restoreNs += System.nanoTime() - restoring }
+            }
+            val records = linkedMapOf<String, CachedFilterSource>()
+            for ((index, source) in sources.withIndex()) {
+                val record = candidates[source.id] ?: continue
+                progress(FilterLoadProgress(FilterLoadStage.VALIDATING, index, sources.size))
+                val validating = System.nanoTime()
+                try {
+                    reports[source.id] = validate(record, records, if (source.bundledText != null) FilterSourceStatus.BUNDLED else FilterSourceStatus.CACHED)
+                    records[source.id] = record
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (error: Exception) { reports[source.id] = FilterSourceReport(source.id, FilterSourceStatus.REJECTED, message = error.message) }
+                finally { validateNs += System.nanoTime() - validating }
+            }
+            progress(FilterLoadProgress(FilterLoadStage.COMPILING, sources.size, sources.size))
+            val compiling = System.nanoTime()
             snapshot = composeOrReuse(records, reports)
+            compileNs += System.nanoTime() - compiling
+            if (key != null && compiledCache?.writable == true) {
+                progress(FilterLoadProgress(FilterLoadStage.SAVING, sources.size, sources.size))
+                val saving = System.nanoTime()
+                saveCompiled(key, snapshot)
+                saveNs += System.nanoTime() - saving
+            }
         } catch (error: OutOfMemoryError) { recoverCompilation("Not enough memory to load filter lists") }
         catch (cancel: CancellationException) { throw cancel }
         catch (error: Exception) { recoverCompilation("Filter lists could not be loaded") }
+        finally {
+            startupTimings = FilterStartupTimings(readNs / 1_000_000, validateNs / 1_000_000,
+                compileNs / 1_000_000, restoreNs / 1_000_000, saveNs / 1_000_000,
+                (System.nanoTime() - start) / 1_000_000, restored)
+            progress(FilterLoadProgress(FilterLoadStage.READY, sources.size, sources.size))
+        }
     }
 
     /** Fetch outside the publication lock. Clear/reconfiguration invalidates in-flight results. */
@@ -137,7 +184,16 @@ class FilterSourceRepository(private val cache: FilterSourceCache,
         }
         return synchronized(lock) {
             checkCurrent(token)
-            composeOrReuse(records, reports).also { snapshot = it }
+            composeOrReuse(records, reports).also {
+                snapshot = it
+                if (compiledCache != null && it.rules.healthError == null) {
+                    val candidates = sources.mapNotNull { source ->
+                        val record = records[source.id] ?: try { cache.read(source.id) } catch (_: Exception) { null }
+                        record?.let { source.id to it }
+                    }.toMap()
+                    try { saveCompiled(compiledCache.key(sources, candidates), it) } catch (_: Exception) {}
+                }
+            }
         }
     }
 
@@ -147,7 +203,14 @@ class FilterSourceRepository(private val cache: FilterSourceCache,
         cache.writeState(FilterCacheState(cleared = true))
         validated.clear()
         snapshot = compose(emptyMap(), emptyMap())
-        cache.clear()
+        try { compiledCache?.clear() } catch (_: Exception) { /* The raw Clear tombstone is authoritative. */ }
+        finally { cache.clear() }
+    }
+
+    private fun saveCompiled(key: String, active: ActiveFilterSnapshot) {
+        try { compiledCache?.write(key, active) }
+        catch (_: Exception) { /* The active rules remain valid when writing an optimization fails. */ }
+        catch (_: OutOfMemoryError) { /* Cache serialization must not turn a successful compile into failure. */ }
     }
 
     fun lastAttemptAt(): Long = cache.state().lastAttemptAt

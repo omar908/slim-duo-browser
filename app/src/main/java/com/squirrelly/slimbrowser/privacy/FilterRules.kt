@@ -14,8 +14,8 @@ interface FilterRules : AutoCloseable {
 }
 
 /** HOSTS keeps exact matching; all ABP parsing/precedence is delegated to upstream. */
-class MaintainedFilterRules private constructor(private val hosts: ExactHostsRules,
-    private val native: NativeFilterEngine?) : FilterRules {
+class MaintainedFilterRules private constructor(internal val hosts: ExactHostsRules,
+    internal val native: NativeFilterEngine?) : FilterRules {
     override val acceptedRules = hosts.acceptedRules + (native?.acceptedRules ?: 0)
     override val skipped = hosts.skipped + native?.skipped.orEmpty()
     override val skippedRules = hosts.skippedRules + (native?.skippedRules ?: 0)
@@ -34,6 +34,8 @@ class MaintainedFilterRules private constructor(private val hosts: ExactHostsRul
     override fun evaluateFirstParty(request: FilterRequest) = native?.evaluate(request) ?: AdBlockRuleDecision(false)
     override fun close() { native?.close() }
     companion object {
+        internal fun restored(hosts: ExactHostsRules, native: NativeFilterEngine?): FilterRules =
+            if (native == null) hosts else MaintainedFilterRules(hosts, native)
         fun compile(sources: List<FilterRuleInput>, validationOnly: Boolean = false): FilterRules {
             val hosts = ExactHostsRules.compile(sources.filter { it.format == FilterListFormat.HOSTS }, validationOnly)
             val abp = sources.filter { it.format == FilterListFormat.ABP }

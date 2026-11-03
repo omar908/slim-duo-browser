@@ -186,8 +186,11 @@ The downloader accepts HTTPS, requires HTTP success, rejects HTML/empty or unusa
 decodes strict UTF-8 and caps downloads at 12 MiB per source. Limits are 40 active sources,
 400,000 lines/source, 65,536 characters/line, 64 MiB combined source text and a
 1,000,000-supported-rule active budget (raw line count if validation metadata is unavailable).
-Attempts have a 30-second call timeout and daily automatic retry backoff. Startup compilation
-and source-selection changes run off the UI thread; the first navigation waits for filtering.
+Attempts have a 30-second call timeout and daily automatic retry backoff. Startup restores a
+verified compiled snapshot keyed to raw content and engine/app version, falling back to
+validation and compilation on a miss. Initialization and source-selection changes run off
+the UI thread; the first navigation waits for filtering, with staged loading feedback.
+See [startup performance](filter_startup_performance.md) for cache safety and measurements.
 Large-list startup time, memory use and real player compatibility require device validation.
 Proxy response/header conversion is unchanged and remains a separate compatibility issue.
 
@@ -656,7 +659,8 @@ bottom-screen module work prerequisites for browser-wide enforcement.
 The [engine decision](filter_engine_decision.md#subscription-compatibility-follow-up-november-2026)
 records repaired publisher subscriptions, strict conditional preprocessing, page-level network
 exceptions, explicitly reported conservative exception scopes, and retired broken URL entries.
-Raw cache validation remains mandatory. Validation avoids constructing throwaway matching
+Raw content fingerprints and compiled payload integrity are checked before restoration;
+cache misses require raw validation. Validation avoids constructing throwaway matching
 engines; unchanged content and snapshots are reused. Startup, source toggles and incognito
 snapshot reloads compile off the UI thread. The first page waits for validated filtering.
 Regular selected-tab restoration now covers process death with a saved Activity Bundle and

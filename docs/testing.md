@@ -228,7 +228,10 @@ exercised. The local release build is unsigned; build/sign it through the usual 
    source selection change resumes filtering. Also cancel an update and toggle a source
    while downloading; stale results must not restore disabled rules.
 7. Check startup/Settings responsiveness with the normal lists and any larger opt-in lists.
-   Text/rule budgets are enforced; cached compilation runs off the UI thread and gates the first navigation.
+   Text/rule budgets are enforced; compiled-cache restoration or fallback compilation runs
+   off the UI thread and gates the first navigation. Follow the
+   [startup validation procedure](features/filter_startup_performance.md) for cold regular/private
+   processes, cache invalidation and stage diagnostics.
 8. In private browsing, source selection/clear controls remain read-only; Force Update
    is supported through the coordinated regular-process service. Reopen private Settings
    after changing sources elsewhere to synchronize the private snapshot.

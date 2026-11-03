@@ -44,6 +44,7 @@ class FilterRecoveryUiTest {
         val settings = Robolectric.buildActivity(SettingsActivity::class.java).setup()
         try {
             assertTrue(NetworkManager.isFilteringReady())
+            assertEquals(View.GONE, browser.get().findViewById<View>(R.id.filterStartupOverlay).visibility)
             assertEquals("https://publisher.example/watch", browser.get().findViewById<WebView>(R.id.webView).url)
             assertTrue(settings.get().findViewById<View>(R.id.btnManageSources).isEnabled)
             assertTrue(settings.get().findViewById<View>(R.id.btnClearBlocklist).isEnabled)

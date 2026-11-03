@@ -520,7 +520,7 @@ open class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.switchAutoUpdate).visibility = visibility
         btnUpdate.visibility = visibility
         tvStatus.visibility = visibility
-        findViewById<View>(R.id.btnClearBlocklist).isEnabled = !privacyProfile.incognito && !changingSources
+        findViewById<View>(R.id.btnClearBlocklist).isEnabled = NetworkManager.isFilteringReady() && !privacyProfile.incognito && !changingSources
         findViewById<View>(R.id.switchAutoUpdate).isEnabled = !privacyProfile.incognito
         if (privacyProfile.incognito) {
             tvStatus.append("\nSource selection and clearing are available in regular Settings.")

@@ -1,4 +1,5 @@
 mod preprocess;
+mod disk_cache;
 // JNI glue for the pinned, unmodified MPL-2.0 adblock-rust engine.
 use adblock::{Engine, lists::{FilterSet, ParseOptions, RuleTypes, ParsedLine, parse_filter},
     filters::network::{NetworkFilterMask, NetworkFilterMaskHelper}, request::Request,
@@ -9,13 +10,13 @@ use std::{collections::HashMap, sync::{Arc, Mutex, OnceLock, atomic::{AtomicI64,
 
 #[derive(Deserialize)]
 pub struct Source { pub id: String, pub lines: Vec<String> }
-#[derive(Serialize)]
+#[derive(Serialize, Deserialize)]
 #[serde(rename_all="camelCase")]
 struct Skipped { source_id: String, line: usize, reason: String, exception_rule: bool }
-#[derive(Default, Serialize)]
+#[derive(Default, Serialize, Deserialize)]
 #[serde(rename_all="camelCase")]
 struct Metadata { accepted_rules: usize, conservative_exceptions: usize, skipped_count: usize, can_activate: bool, skipped: Vec<Skipped> }
-pub struct Compiled { engine: Engine, documents: Engine, generic_documents: Option<Engine>, scoped: Option<Engine>, sources: Vec<String>, metadata: Metadata }
+pub struct Compiled { fully_compiled: bool, engine: Engine, documents: Engine, generic_documents: Option<Engine>, scoped: Option<Engine>, sources: Vec<String>, metadata: Metadata }
 #[derive(Default, Serialize)]
 #[serde(rename_all="camelCase")]
 pub struct Decision { pub blocked: bool, pub exception: bool, source_id: Option<String>, rule_id: Option<String> }
@@ -113,7 +114,7 @@ fn compile_internal(sources: Vec<Source>, validation_only: bool) -> Compiled {
         }
         }
     }
-    Compiled { engine: Engine::new_with_filter_set(set), documents: Engine::new_with_filter_set(docs),
+    Compiled { fully_compiled: !validation_only, engine: Engine::new_with_filter_set(set), documents: Engine::new_with_filter_set(docs),
         generic_documents: has_generic.then(|| Engine::new_with_filter_set(generic_docs)), scoped: has_generic.then(|| Engine::new_with_filter_set(scoped)),
         sources: sources.into_iter().map(|s| s.id).collect(), metadata }
 }
@@ -192,6 +193,25 @@ pub extern "system" fn Java_com_squirrelly_slimbrowser_privacy_NativeFilterEngin
     })
 }
 #[unsafe(no_mangle)]
+pub extern "system" fn Java_com_squirrelly_slimbrowser_privacy_NativeFilterEngine_nativeSave(mut env: JNIEnv, _this: JObject, id: jlong, path: JString) {
+    boundary(&mut env, |env| {
+        let path: String = env.get_string(&path).map_err(|e| e.to_string())?.into();
+        let engine = engine(id)?;
+        engine.lock().map_err(|_| "Engine unavailable")?.save_cache(std::path::Path::new(&path))?;
+        Ok(())
+    });
+}
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_squirrelly_slimbrowser_privacy_NativeFilterEngine_nativeRestore(mut env: JNIEnv, _this: JObject, path: JString) -> jlong {
+    boundary(&mut env, |env| {
+        let path: String = env.get_string(&path).map_err(|e| e.to_string())?.into();
+        let compiled = Compiled::load_cache(std::path::Path::new(&path))?;
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        engines().lock().map_err(|_| "Engine registry unavailable")?.insert(id, Arc::new(Mutex::new(compiled)));
+        Ok(id)
+    })
+}
+#[unsafe(no_mangle)]
 pub extern "system" fn Java_com_squirrelly_slimbrowser_privacy_NativeFilterEngine_nativeMetadata(mut env: JNIEnv, _this: JObject, id: jlong) -> jstring {
     boundary(&mut env, |env| {
         let engine = engine(id)?; let guard = engine.lock().map_err(|_| "Engine unavailable")?;
@@ -221,6 +241,31 @@ pub extern "system" fn Java_com_squirrelly_slimbrowser_privacy_NativeFilterEngin
 mod tests {
     use super::*;
     fn fixture(text: &str) -> Compiled { compile(vec![Source { id: "fixture".into(), lines: text.lines().map(str::to_owned).collect() }]) }
+    #[test] fn validation_only_candidates_cannot_be_saved_as_matching_engines() {
+        let candidate = compile_internal(vec![Source { id: "fixture".into(), lines: vec!["||cdn.example^".into()] }], true);
+        assert!(candidate.metadata.can_activate);
+        let path = std::env::temp_dir().join("vbrowser-invalid-validation-cache.bin");
+        assert!(candidate.save_cache(&path).is_err());
+        assert!(!path.exists());
+    }
+    #[test] fn binary_cache_roundtrip_preserves_all_matching_engines_and_locations() {
+        let e=fixture("||cdn.example^\n||cdn.example/scoped.js$domain=trusted.example\n@@||cdn.example/player.js$script\n@@||trusted.example^$genericblock\n@@||allowed.example^$urlblock");
+        let path = std::env::temp_dir().join(format!("vbrowser-cache-{}-{}.bin", std::process::id(), NEXT.fetch_add(1, Ordering::Relaxed)));
+        e.save_cache(&path).unwrap();
+        let restored=Compiled::load_cache(&path).unwrap();
+        for (url, page) in [
+            ("https://cdn.example/ads.js", "https://page.example/"),
+            ("https://cdn.example/player.js", "https://page.example/"),
+            ("https://cdn.example/a", "https://trusted.example/"),
+            ("https://cdn.example/scoped.js", "https://trusted.example/"),
+            ("https://cdn.example/a", "https://allowed.example/"),
+        ] {
+            assert_eq!(serde_json::to_value(e.evaluate(url,page,"script").unwrap()).unwrap(), serde_json::to_value(restored.evaluate(url,page,"script").unwrap()).unwrap());
+        }
+        std::fs::write(&path, b"corrupt").unwrap();
+        assert!(Compiled::load_cache(&path).is_err());
+        std::fs::remove_file(&path).unwrap();
+    }
     #[test] fn conditionals_preserve_lines_and_fail_closed() {
         let e=fixture("!#if env_firefox\n||wrong.example^\n!#else\n!#if (env_mobile && !cap_html_filtering)\n||cdn.example^\n!#endif\n!#endif");
         assert!(e.metadata.can_activate);

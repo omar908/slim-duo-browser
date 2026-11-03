@@ -16,6 +16,12 @@ class NativeFilterEngine private constructor() : FilterRules {
     override val hasScopedRules get() = acceptedRules > 0
     data class Result(val decision: AdBlockRuleDecision, val exception: Boolean, val failed: Boolean = false)
     private external fun nativeCompile(ids: Array<String>, texts: Array<String>, validationOnly: Boolean): Long
+    private external fun nativeSave(handle: Long, path: String)
+    private external fun nativeRestore(path: String): Long
+    @Synchronized internal fun saveCompiled(file: java.io.File) {
+        check(handle != 0L && canActivate && healthError == null)
+        nativeSave(handle, file.absolutePath)
+    }
     private external fun nativeMetadata(handle: Long): String
     private external fun nativeEvaluate(handle: Long, url: String, page: String, type: String, method: String): String
     private external fun nativeDestroy(handle: Long)
@@ -47,6 +53,20 @@ class NativeFilterEngine private constructor() : FilterRules {
     @Suppress("deprecation")
     protected fun finalize() { runCatching { close() } }
 
+    private fun readMetadata() {
+        val metadata = JsonParser.parseString(this.nativeMetadata(this.handle)).asJsonObject
+        val conservative = metadata.get("conservativeExceptions").asInt
+        this.compatibilityNotes = if (conservative > 0) "$conservative resource exceptions use broader allow scopes for compatibility (strict-party/denyallow)." else null
+        this.acceptedRules = metadata.get("acceptedRules").asInt
+        this.skippedRules = metadata.get("skippedCount").asInt
+        this.canActivate = metadata.get("canActivate").asBoolean
+        this.skipped = metadata.getAsJsonArray("skipped").map { item ->
+            val value = item.asJsonObject
+            SkippedFilterRule(value.get("sourceId").asString, value.get("line").asInt,
+                value.get("reason").asString, value.get("exceptionRule").asBoolean)
+        }
+    }
+
     companion object {
         @Volatile private var loaded = false
         @Synchronized private fun load() {
@@ -65,6 +85,17 @@ class NativeFilterEngine private constructor() : FilterRules {
                 loaded = true
             } catch (error: LinkageError) { throw IllegalStateException("Native filtering library unavailable for this ABI", error) }
         }
+        internal fun restoreCompiled(file: java.io.File): NativeFilterEngine {
+            load()
+            val result = NativeFilterEngine()
+            try {
+                result.handle = result.nativeRestore(file.absolutePath)
+                check(result.handle != 0L)
+                result.readMetadata()
+                check(result.canActivate)
+                return result
+            } catch (error: Throwable) { result.close(); throw error }
+        }
         fun compile(sources: List<FilterRuleInput>, validationOnly: Boolean = false): NativeFilterEngine {
             load()
             // Pass existing source strings directly. A combined JSON tree/string can
@@ -75,17 +106,7 @@ class NativeFilterEngine private constructor() : FilterRules {
             try {
                 result.handle = result.nativeCompile(ids, texts, validationOnly)
                 check(result.handle != 0L)
-                val metadata = JsonParser.parseString(result.nativeMetadata(result.handle)).asJsonObject
-                val conservative = metadata.get("conservativeExceptions").asInt
-                result.compatibilityNotes = if (conservative > 0) "$conservative resource exceptions use broader allow scopes for compatibility (strict-party/denyallow)." else null
-                result.acceptedRules = metadata.get("acceptedRules").asInt
-                result.skippedRules = metadata.get("skippedCount").asInt
-                result.canActivate = metadata.get("canActivate").asBoolean
-                result.skipped = metadata.getAsJsonArray("skipped").map { item ->
-                    val value = item.asJsonObject
-                    SkippedFilterRule(value.get("sourceId").asString, value.get("line").asInt,
-                        value.get("reason").asString, value.get("exceptionRule").asBoolean)
-                }
+                result.readMetadata()
                 return result
             } catch (error: Throwable) { result.close(); throw error }
         }

@@ -16,7 +16,39 @@ class ExactHostsRules private constructor(
         val source = sources[sourceIndexes[index]]
         return AdBlockRuleDecision(true, "$source:${lines[index]}", source)
     }
+    internal fun writeCompiled(output: java.io.DataOutput) {
+        check(names.isNotEmpty() || acceptedRules == 0) { "Validation metadata is not a compiled HOSTS index" }
+        output.writeUTF("VBHOSTS1")
+        output.writeInt(acceptedRules); output.writeInt(skippedRules)
+        output.writeInt(sources.size); sources.forEach { output.writeUTF(it) }
+        output.writeInt(skipped.size)
+        skipped.forEach { output.writeUTF(it.sourceId); output.writeInt(it.line); output.writeUTF(it.reason) }
+        output.writeInt(names.size)
+        names.indices.forEach { index -> output.writeUTF(names[index]); output.writeInt(sourceIndexes[index]); output.writeInt(lines[index]) }
+    }
     companion object {
+        internal fun readCompiled(input: java.io.DataInput): ExactHostsRules {
+            require(input.readUTF() == "VBHOSTS1")
+            val accepted = input.readInt().also { require(it in 0..FilterSourceRepository.MAX_ACTIVE_RULES) }
+            val omitted = input.readInt().also { require(it in 0..16_000_000) }
+            val sources = List(input.readInt().also { require(it in 0..40) }) { input.readUTF().also { require(it.isNotBlank()) } }
+            val skipped = List(input.readInt().also { require(it in 0..20) }) {
+                SkippedFilterRule(input.readUTF(), input.readInt(), input.readUTF())
+            }
+            val count = input.readInt().also { require(it in 0..accepted) }
+            val names = Array(count) { "" }
+            val indexes = IntArray(count)
+            val lines = IntArray(count)
+            repeat(count) { index ->
+                names[index] = input.readUTF().also { require(it.isNotEmpty() && it.length <= 253) }
+                require(index == 0 || names[index - 1] < names[index])
+                indexes[index] = input.readInt().also { require(it in sources.indices) }
+                lines[index] = input.readInt().also { require(it in 1..FilterSourceRepository.MAX_SOURCE_LINES) }
+            }
+            return ExactHostsRules(names, indexes, lines, sources, accepted, omitted, skipped)
+        }
+        private val whitespace = Regex("\\s+")
+        private val addresses = setOf("0.0.0.0", "127.0.0.1", "::")
         private data class Entry(val host: String, val source: Int, val line: Int)
         fun compile(inputs: List<FilterRuleInput>, validationOnly: Boolean = false): ExactHostsRules {
             val entries = ArrayList<Entry>()
@@ -28,9 +60,9 @@ class ExactHostsRules private constructor(
                     val text = original.trim()
                     if (text.isBlank() || text.startsWith('#') || text.startsWith('!') || text.startsWith('[')) return@line
                     try {
-                        val tokens = text.substringBefore('#').trim().split(Regex("\\s+"))
+                        val tokens = text.substringBefore('#').trim().split(whitespace)
                         val hosts = if (tokens.size == 1) tokens else {
-                            require(tokens.first() in setOf("0.0.0.0", "127.0.0.1", "::")) { "Unsupported hosts address" }
+                            require(tokens.first() in addresses) { "Unsupported hosts address" }
                             tokens.drop(1)
                         }
                         val normalized = hosts.map { requireNotNull(ResourceHost.from(it)) { "Invalid hostname" }.value }

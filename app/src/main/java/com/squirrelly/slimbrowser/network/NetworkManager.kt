@@ -109,6 +109,9 @@ object NetworkManager {
         return builder.build()
     }
 
+    private val loadingState = kotlinx.coroutines.flow.MutableStateFlow(FilterLoadProgress())
+    val filterLoading: kotlinx.coroutines.flow.StateFlow<FilterLoadProgress> = loadingState
+    @Volatile var lastFilterStartupTimings = FilterStartupTimings(); private set
     @Volatile private var repository: FilterSourceRepository? = null
     private var updateJob: kotlinx.coroutines.Job? = null
     private val scope = kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO)
@@ -289,10 +292,19 @@ object NetworkManager {
         val legacyCleared = !marker.exists() && legacy.exists() && legacy.length() == 0L
         if (!isPrivateProcess(context) && legacyCleared)
             cache.writeState(FilterCacheState(cleared = true))
-        return FilterSourceRepository(cache).also {
+        return FilterSourceRepository(cache, compiledCache = compiledCache(context), progress = { loadingState.value = it }).also {
             it.configure(if (legacyCleared && isPrivateProcess(context)) emptyList() else sourceSpecs(context))
             repository = it
+            lastFilterStartupTimings = it.startupTimings
+            android.util.Log.i("BrowserStartup", "filters private=${isPrivateProcess(context)} rules=${it.snapshot.rules.acceptedRules} timings=${it.startupTimings}")
         }
+    }
+
+    private fun compiledCache(context: android.content.Context): CompiledFilterCache {
+        @Suppress("DEPRECATION")
+        val info = context.packageManager.getPackageInfo(context.packageName, 0)
+        val stamp = "adapter-1:adblock-0.13.5:${info.lastUpdateTime}:${android.os.Process.is64Bit()}"
+        return DiskCompiledFilterCache(File(context.filesDir, "filter_compiled_v1"), stamp, readOnly = isPrivateProcess(context))
     }
 
     private fun sourceSpecs(context: android.content.Context): List<FilterSourceSpec> =
@@ -321,7 +333,7 @@ object NetworkManager {
                 context.assets.open("hosts.txt").bufferedReader().use { it.readText() })
             else FilterSourceSpec(id)
         }
-        val reader = repository ?: FilterSourceRepository(DiskFilterSourceCache(File(context.filesDir, "filter_sources_v2")))
+        val reader = repository ?: FilterSourceRepository(DiskFilterSourceCache(File(context.filesDir, "filter_sources_v2")), compiledCache = compiledCache(context), progress = { loadingState.value = it })
         reader.configure(specs)
         reader.applyWriterReports(reports)
         repository = reader

@@ -12,6 +12,7 @@ class App : Application() {
         // Handle WebView data directory for multiple processes
         val processName = getCurrentProcessName()
         if (packageName + ":incognito" == processName) {
+            val preparing = android.os.SystemClock.elapsedRealtime()
             // "Zero-State Startup" -> Physically wipe the directory before WebView starts
             try {
                 val webviewDir = java.io.File(dataDir, "app_webview/incognito")
@@ -21,6 +22,7 @@ class App : Application() {
             } catch (e: Exception) { e.printStackTrace() }
             
             android.webkit.WebView.setDataDirectorySuffix("incognito")
+            android.util.Log.i("BrowserStartup", "private storage preparationMs=${android.os.SystemClock.elapsedRealtime() - preparing}")
         }
     }
 

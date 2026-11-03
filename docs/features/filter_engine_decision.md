@@ -128,8 +128,10 @@ requests, and is deliberately not exact uBO parity. Regression fixtures protect 
 
 Validation-only passes parse and collect metadata without building matching engines. Identical
 source content reuses its validation result, and identical active records reuse their engine.
-Cold startup still validates cached raw text before browsing, but runs off the UI thread and
-holds the first navigation until ready. Settings initializes asynchronously; list toggles build
+Cold startup restores a verified compiled snapshot when its raw-content fingerprint matches;
+cache misses validate and compile off the UI thread. Both paths hold the first navigation
+until ready. See [startup architecture and measurements](filter_startup_performance.md).
+Settings initializes asynchronously; list toggles build
 one replacement in the background while requests and status readers retain the published
 snapshot. Incognito reader recompilation also runs off the UI thread in IPC message order.
 Large source sets still cost CPU and memory; responsiveness and total load time need Thor checks.
@@ -199,7 +201,8 @@ selections—including the earlier migrated three-source defaults—are preserve
 enable EasyList in regular Settings → Manage Custom Rules, then Force Update. Private Force
 Update uses the same regular-process writer and selected source set, then reloads its own
 snapshot. Clear tombstones and source disable/restart behavior are unchanged. Cached source
-text is revalidated with the maintained engine; the legacy flattened cache is still not imported.
+text is revalidated with the maintained engine on compiled-cache misses; verified matching
+compiled snapshots can be restored directly. The legacy flattened cache is still not imported.
 
 Native load/compile failure rejects the affected source instead of flattening it or bypassing
 the exception guard. Runtime native errors are surfaced in Settings and allow affected requests:
