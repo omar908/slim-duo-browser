@@ -198,6 +198,18 @@
         android:layout_marginBottom="16dp" />
 
     <!-- Auto Update Blocklist -->
+    <Button
+        android:id="@+id/btnFilteringLicenses"
+        style="@style/Widget.MaterialComponents.Button.TextButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Filtering engine licenses" />
+    <Button
+        android:id="@+id/btnRequestTrace"
+        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="Request trace" />
     <com.google.android.material.switchmaterial.SwitchMaterial
         android:id="@+id/switchAutoUpdate"
         android:layout_width="match_parent"

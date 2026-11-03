@@ -18,7 +18,7 @@ interface FilterSourceCache {
 }
 
 class ActiveFilterSnapshot internal constructor(
-    val rules: DomainFilterRules,
+    val rules: FilterRules,
     records: Map<String, CachedFilterSource>,
     reports: Map<String, FilterSourceReport>
 ) {
@@ -35,6 +35,13 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
         private set
 
     val revision: Long get() = synchronized(lock) { generation }
+    fun applyWriterReports(reports: List<FilterSourceReport>) = synchronized(lock) {
+        val remote = reports.associateBy { it.id }
+        val merged = snapshot.reports.mapValues { (id, local) ->
+            remote[id]?.takeIf { it.downloadedAt == local.downloadedAt && local.status != FilterSourceStatus.REJECTED } ?: local
+        }
+        snapshot = ActiveFilterSnapshot(snapshot.rules, snapshot.records, merged)
+    }
     fun cancelRefresh() = synchronized(lock) { generation++ }
 
     fun configure(enabled: List<FilterSourceSpec>, resumeAfterClear: Boolean = false) = synchronized(lock) {
@@ -138,15 +145,25 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
 
     private fun validate(record: CachedFilterSource, selected: Map<String, CachedFilterSource>, status: FilterSourceStatus): FilterSourceReport {
         val lines = record.text.lineSequence().toList()
-        require(lines.size <= MAX_SOURCE_LINES && lines.all { it.length <= MAX_LINE_CHARS }) { "Source exceeds line limits" }
+        require(lines.size <= MAX_SOURCE_LINES) { "Source has ${lines.size} lines; maximum is $MAX_SOURCE_LINES" }
+        val oversized = lines.indexOfFirst { it.length > MAX_LINE_CHARS }
+        require(oversized < 0) {
+            "Source line ${oversized + 1} has ${lines[oversized].length} characters; maximum is $MAX_LINE_CHARS"
+        }
         val bytes = record.text.toByteArray(Charsets.UTF_8).size
         require(bytes <= MAX_SOURCE_BYTES) { "Source exceeds download limit" }
         require(bytes + selected.filterKeys { it != record.id }.values.sumOf { it.text.toByteArray(Charsets.UTF_8).size } <= MAX_ACTIVE_BYTES) { "Active source budget exceeded" }
-        val rules = DomainFilterRules.compile(listOf(FilterRuleInput(record.id, record.format, lines)))
-        require(rules.canActivate) { "Unsupported allow exceptions; candidate cannot safely activate" }
-        require(rules.acceptedRules > 0) { "Source contains no supported rules" }
-        require(rules.acceptedRules + selected.filterKeys { it != record.id }.values.sumOf { it.text.lineSequence().count() } <= MAX_ACTIVE_RULES) { "Active rule budget exceeded" }
-        return FilterSourceReport(record.id, status, record.downloadedAt, rules.acceptedRules, rules.skipped.size)
+        val rules = MaintainedFilterRules.compile(listOf(FilterRuleInput(record.id, record.format, lines)))
+        return rules.use {
+            require(rules.canActivate) {
+                val issue = rules.skipped.firstOrNull { it.exceptionRule }
+                "Unsupported resource allow exception or list directive" +
+                    (issue?.let { " at line ${it.line}: ${it.reason}" } ?: "") + "; candidate cannot safely activate"
+            }
+            require(rules.acceptedRules > 0) { "Source contains no supported rules" }
+            require(rules.acceptedRules + selected.filterKeys { it != record.id }.values.sumOf { it.text.lineSequence().count() } <= MAX_ACTIVE_RULES) { "Active rule budget exceeded" }
+            FilterSourceReport(record.id, status, record.downloadedAt, rules.acceptedRules, rules.skippedRules)
+        }
     }
 
     companion object {
@@ -155,7 +172,8 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
         const val MAX_ACTIVE_BYTES = 16 * 1024 * 1024
         const val MAX_SOURCE_LINES = 150_000
         const val MAX_ACTIVE_RULES = 250_000
-        const val MAX_LINE_CHARS = 4096
+        // Real ABP lists contain long domain scopes/selectors. Never truncate a rule.
+        const val MAX_LINE_CHARS = 64 * 1024
 
         fun detectFormat(text: String): FilterListFormat {
             val lines = text.lineSequence().map { it.trim() }.filter { it.isNotEmpty() }.take(200).toList()
@@ -164,6 +182,6 @@ class FilterSourceRepository(private val cache: FilterSourceCache, private val c
         }
 
         private fun compose(records: Map<String, CachedFilterSource>, reports: Map<String, FilterSourceReport>) = ActiveFilterSnapshot(
-            DomainFilterRules.compile(records.values.map { FilterRuleInput(it.id, it.format, it.text.lines()) }), records, reports)
+            MaintainedFilterRules.compile(records.values.map { FilterRuleInput(it.id, it.format, it.text.lines()) }), records, reports)
     }
 }

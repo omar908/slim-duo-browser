@@ -19,6 +19,7 @@ object BrowserPrivacy {
     }
 
     @Synchronized fun endPrivateSession() {
+        privateProfile?.requestTrace?.clear()
         privateProfile?.clearTemporary()
         privateProfile = null
     }
@@ -32,6 +33,8 @@ class PrivacyProfile(
 ) {
     private val persistence = PreferencesContentPolicyPersistence(policyPrefs, prefs)
     val store = ContentPolicyStore(persistence, incognito)
+    val adBlockDiagnostics = AdBlockDiagnostics()
+    val requestTrace = RequestTrace()
     private val mutableState = MutableLiveData(store.snapshot)
     private var reloadRequest: BrowserPageContext? = null
     val state: LiveData<ContentPolicySnapshot> = mutableState

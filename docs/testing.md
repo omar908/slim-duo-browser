@@ -2,7 +2,8 @@
 
 ## JVM suite
 
-Use JDK 17 and the Android SDK configured in `local.properties`. The suite uses Robolectric and does not require a connected device:
+Use JDK 17, Rust 1.99.1 and the Android SDK configured in `local.properties`. The suite uses
+Robolectric plus a real host JNI library and does not require a connected device:
 
 ```powershell
 .\scripts\test.ps1
@@ -15,6 +16,27 @@ The runner invokes `:app:testDebugUnitTest`. Use `-Offline` when all Gradle and 
 ```
 
 On other platforms, run `./gradlew :app:testDebugUnitTest` directly. Reports are written to `app/build/reports/tests/testDebugUnitTest/index.html`; machine-readable results are in `app/build/test-results/testDebugUnitTest/`.
+
+### Native filtering prerequisites
+
+Install Rust 1.99.1 (minimal profile). APK builds additionally need Android NDK 29.0.14206865
+and Rust targets `aarch64-linux-android`, `armv7-linux-androideabi`, `i686-linux-android`, and
+`x86_64-linux-android`. `native/filtering/rust-toolchain.toml` pins the compiler. Gradle
+builds the real host JNI library automatically for JVM tests and the four libraries for APKs.
+Use `cargo test --locked --manifest-path native/filtering/Cargo.toml` for native bridge tests.
+
+Windows can use MSVC with the corresponding C++ build tools, or Rust's GNU Windows toolchain
+without MSVC. For the latter, install `1.99.1-x86_64-pc-windows-gnu`, set a local rustup directory
+override in `native/filtering`, and add Android targets for that toolchain. The current workspace
+also has an isolated portable GNU toolchain under `app/build/native-tools`, detected by Gradle;
+it is not checked in and will disappear on a clean build. Other machines need the prerequisites.
+
+Dependency notices are packaged and available through Settings → Filtering engine licenses.
+When updating Cargo.lock, generate `cargo metadata --locked --format-version 1`, then run
+`scripts/generate-filtering-notices.ps1 -MetadataPath <metadata.json>` and review supplements.
+No filter lists or browsing traces are bundled with the new engine. The evaluation audit CLI
+can inspect a separately downloaded source via `cargo run --release --locked --manifest-path
+native/filtering/Cargo.toml --example audit -- <list-path>`; it is not a CI network fixture.
 
 ## Windows loopback startup workaround
 
@@ -32,7 +54,7 @@ The runner preserves existing `JAVA_TOOL_OPTIONS`, restores them afterward, remo
 
 ## Current regression coverage
 
-The debug JVM suite passes **278 tests across 30 suites, with no failures or skips**.
+The debug JVM suite passes **312 tests across 35 suites, with no failures or skips**.
 It includes real Android resource processing and Kotlin compilation,
 superseding the earlier source-only checks. See the current results under
 `app/build/test-results/testDebugUnitTest/`.
@@ -56,6 +78,13 @@ The job runs `bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest` us
 
 It also runs `:app:assembleDebugAndroidTest` to compile the instrumentation APK and catch
 device-test API/type errors. This compiles those tests; it does not execute them.
+
+The pipeline now installs Rust 1.99.1, the four Android Rust targets and NDK 29.0.14206865.
+It runs the Rust bridge tests with locked dependencies before the JVM tests. Gradle builds
+the host JNI library for actual native-backed tests and builds/package-checks Android libraries
+for arm64-v8a, armeabi-v7a, x86 and x86_64 when compiling the device APK. No prebuilt native
+binaries are checked in. First native builds require crates.io access; subsequent builds use
+Cargo's cache. Gradle `--offline` does not itself put Cargo offline.
 
 The [Gradle setup action](https://github.com/gradle/actions/blob/main/docs/setup-gradle.md) caches Gradle dependencies and validates wrapper JARs. Pull requests only read the cache. The workflow grants read-only repository contents access, cancels older runs for the same ref, and limits jobs to 20 minutes. A failed test fails the job.
 
@@ -134,6 +163,32 @@ conversion issues are still follow-up work.
 
 ## Validated filter sources manual check
 
+### Investigation build after the unsuccessful navigation experiment
+
+The latest navigation-filter experiment was reverted after the user reported ads/popups
+and redirects appearing with both queue settings. Filtering/navigation again follows the
+committed `0ddbdcc` baseline. No root cause for the device symptom has been established.
+
+Settings now shows **Request diagnostics (this process session)**. Counters are passive,
+per-profile and in-memory; no URLs, cookies or headers are stored. They count resource-gate
+decisions, not ad inventories, and are cumulative until that profile/process ends.
+
+For the next Thor check:
+
+1. Install the updated signed release without clearing app data. Leave sources, DNS and
+   site policies unchanged. Let any source update finish.
+2. Start a fresh app process with the queue disabled, reload the affected site and reproduce
+   the ads. Open Settings and record Rules Loaded plus every diagnostic counter.
+3. Repeat from a fresh process with the queue enabled, using the same site, sources, DNS
+   and site policy. Capture the counters again. Also confirm whether the previously stable
+   queue-disabled behavior has returned.
+4. A zero observed count suggests no resource-gate traffic; many disabled-policy/exception
+   decisions indicate bypasses; zero rule matches with active rules suggests coverage/context
+   needs investigation. None of these alone proves a cause. Report the exact numbers.
+
+Regressions cover concurrent counter updates, immutable snapshots, separate profile counters,
+recording real WebView block/bypass decisions and displaying the same counters in Settings.
+
 Thor feedback: the user reports the filtering build works, but AdBlock appears effective
 only with automatic cross-site navigation queuing disabled. This is an open device issue,
 not intended coupling. The request-gate regression now checks both queue settings on a
@@ -164,8 +219,84 @@ exercised. The local release build is unsigned; build/sign it through the usual 
    while downloading; stale results must not restore disabled rules.
 7. Check startup/Settings responsiveness with the normal lists and any larger opt-in lists.
    Text/rule budgets are enforced, but cached compilation currently runs synchronously.
-8. In private browsing, source controls should be read-only. After changing sources in
-   regular browsing, restart the private process to load the new shared cache/selection.
+8. In private browsing, source selection/clear controls remain read-only; Force Update
+   is supported through the coordinated regular-process service. Reopen private Settings
+   after changing sources elsewhere to synchronize the private snapshot.
+
+## Request tracing and incognito updater validation
+
+### Maintained-engine Thor gate
+
+The initial update build's 4,096-character line guard rejected real EasyList/uBlock lines.
+The corrected build raises that bounded cap to 65,536 and adds long-domain-scope refresh/
+cold-cache tests plus precise oversize errors/last-good retention coverage. After updating
+the release, retry Force Update without clearing data. EasyList passed the full repository
+audit locally; uBlock filters remain incompatible with unsupported conditional directives.
+
+To audit a separately downloaded list through the same repository/cache path, run:
+
+```powershell
+.\gradlew.bat :app:auditFilteringSource '-PfilterSource=app/build/engine-evaluation/easylist.txt'
+```
+
+This opt-in task does not download a list or run in the normal test suite. It reports rejection
+reasons, and for accepted sources verifies text preservation and cold-cache reconstruction.
+Use the Windows loopback environment workaround above if Gradle cannot start on that JDK.
+
+1. Build/sign the latest release and retain app data. In regular Settings → Manage Custom
+   Rules, enable EasyList and Force Update. Existing selections are intentionally preserved;
+   the engine upgrade alone does not opt existing users into a new list.
+2. Wait for completion. Confirm EasyList has accepted network rules and Settings shows
+   **Brave adblock-rust 0.13.5** as the active engine. A HOSTS-only label means no ABP source
+   is active. Many skipped EasyList lines are cosmetics/inactive channels, not failed downloads.
+3. Use the same affected pages with global On, then saved site Off. Test scripts/video players,
+   login, in-page ads, ordinary links and queue On/Off. Fully restart and verify saved policies,
+   loaded rules and native engine status. Initial comparison should use System Default DNS.
+4. Test incognito Force Update, return to the page and reload without restarting the private
+   process. Check partial/offline failure diagnostics and last-good data. Confirm source choices
+   and private site policies stay separate from regular policies.
+5. Recheck Thor display placement, Links/Site controls and leaving/returning to the app. Note
+   cold-start/Settings/update responsiveness with EasyList enabled and any native-load errors.
+6. If coverage is still missing, capture a short trace after updates finish and copy before
+   restarting. Same-site resources may now show actual native rule matches; cosmetics and
+   popup-only rules remain inactive, so visible ad removal is not guaranteed.
+
+`NativeFilteringInstrumentedTest` adds two device cases for packaged-ABI matching and concurrent
+JNI calls. They compile locally but have not executed without a connected device. Together with
+the three existing WebView policy prototype cases, they can run using `connectedDebugAndroidTest`.
+
+Build/sign the release through the usual workflow; the local release output is unsigned.
+Keep existing app data. The instrumentation APK compiles, but JVM IPC tests do not establish
+real Binder/process or Thor WebView behavior.
+
+1. With updates finished and DNS/sources/site policy held constant, start a fresh app process.
+   Set queue Off. Open Settings → Request trace → Start new capture. Return to the affected
+   page, reload, then repeat the clicks/playback that show ads or redirects.
+2. Open Request trace → Stop capture, reopen it and Copy the report. Copy exports hostnames
+   to the clipboard only at your request. Do not restart before copying: traces are memory-only.
+   Repeat from a fresh process/capture with queue On and the same page/actions.
+3. Reports contain at most 200 newest events (plus dropped count) and expire ten minutes after
+   Start when accessed. FIRST_PARTY + ruleBlocked=true is an exemption gap candidate; NO_MATCH
+   with no source suggests no matching rule; a false rule result with source/line may be an allow
+   exception. Navigation shadow matches are diagnostic only. No in-page ad removal is promised.
+4. In incognito Settings, wait for the updater connection, then Force Update. Check progress,
+   completion/partial-failure status, Rules Loaded and source diagnostics. Return to the page
+   and reload. The private snapshot should update without restarting the private process.
+5. Open regular Settings while a private update runs: it should join/show the same update,
+   not start another writer. Cancel from either caller and confirm both leave updating state.
+   Retry offline: last-good data must remain, and failures should remain visible privately.
+6. Leave/destroy Settings during an update, then reopen. Check reconnect/status, retry and
+   absence of late UI callbacks. A process kill may interrupt an update; atomic caches and
+   last-good recovery must still work after relaunch. Closing Settings does not guarantee
+   that a background update will finish.
+7. Check that private policy/trace changes do not alter regular policy or trace. End private
+   browsing: its trace must disappear. Source files are intentionally shared public filter data.
+   Thor display placement and foreground restoration should remain unchanged.
+
+Regression coverage includes ring capacity, expiry, redaction, concurrency, immutable snapshots,
+actual WebView block/first-party shadow decisions, queue-action tracing, dialog controls, private
+session cleanup, IPC joins/cancel/detach, early cancellation, reader reload without preference
+writes, incognito button routing, and propagation of last-good failure diagnostics.
 
 Regression coverage includes scoped script rules allowing unrelated player/media requests,
 allow exceptions through the actual WebView request gate, source selection migration,

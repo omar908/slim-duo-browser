@@ -3,11 +3,11 @@ package com.squirrelly.slimbrowser.privacy
 import okhttp3.HttpUrl
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-enum class FilterResourceType { DOCUMENT, SCRIPT, FRAME, FONT, MEDIA, IMAGE, STYLESHEET, OTHER, UNKNOWN }
+enum class FilterResourceType { DOCUMENT, SCRIPT, FRAME, FONT, MEDIA, IMAGE, STYLESHEET, XMLHTTPREQUEST, OTHER, UNKNOWN }
 enum class FilterListFormat { HOSTS, ABP }
 data class FilterRuleInput(val sourceId: String, val format: FilterListFormat, val lines: List<String>)
 data class SkippedFilterRule(val sourceId: String, val line: Int, val reason: String, val exceptionRule: Boolean = false)
-data class FilterRequest(val url: String, val topLevelUrl: String?, val type: FilterResourceType)
+data class FilterRequest(val url: String, val topLevelUrl: String?, val type: FilterResourceType, val method: String? = null)
 
 /**
  * Deliberately bounded phase-1 compiler, not full EasyList/uBlock compatibility.
@@ -15,12 +15,12 @@ data class FilterRequest(val url: String, val topLevelUrl: String?, val type: Fi
  */
 class DomainFilterRules private constructor(
     private val rulesByHost: Map<String, List<Rule>>,
-    val acceptedRules: Int,
-    val skipped: List<SkippedFilterRule>
-) {
+    override val acceptedRules: Int,
+    override val skipped: List<SkippedFilterRule>
+) : FilterRules {
     // Dropping an unsupported allow exception could turn a valid block into overblocking.
     // A future updater must retain its last good snapshot instead of activating this one.
-    val canActivate: Boolean = skipped.none { it.exceptionRule }
+    override val canActivate: Boolean = skipped.none { it.exceptionRule }
     private data class Rule(
         val host: ResourceHost,
         val subdomains: Boolean,
@@ -65,7 +65,7 @@ class DomainFilterRules private constructor(
         }
     }
 
-    fun evaluate(request: FilterRequest): AdBlockRuleDecision {
+    override fun evaluate(request: FilterRequest): AdBlockRuleDecision {
         check(canActivate) { "Unsupported exception rules prevent safe activation of this filter snapshot" }
         val url = request.url.toHttpUrlOrNull() ?: return AdBlockRuleDecision(false)
         val host = ResourceHost.from(url.host)?.value ?: return AdBlockRuleDecision(false)

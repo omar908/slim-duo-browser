@@ -30,10 +30,10 @@ class NetworkFilterSourcesTest {
         }
     }
 
-    @Test fun newInstallHasSmallHostsBasedDefaults() {
+    @Test fun newInstallHasBalancedNetworkDefaults() {
         val active = NetworkManager.getActiveSources(context)
-        assertEquals(setOf("Bundled baseline", "Peter Lowe's List", "AdAway Repo"), active.map { it.name }.toSet())
-        assertFalse(NetworkManager.isSourceEnabled(context, "https://easylist.to/easylist/easylist.txt"))
+        assertEquals(setOf("Bundled baseline", "Peter Lowe's List", "AdAway Repo", "EasyList"), active.map { it.name }.toSet())
+        assertTrue(NetworkManager.isSourceEnabled(context, "https://easylist.to/easylist/easylist.txt"))
     }
 
     @Test fun explicitLegacySelectionAndCustomSourcesMigrateDurably() {

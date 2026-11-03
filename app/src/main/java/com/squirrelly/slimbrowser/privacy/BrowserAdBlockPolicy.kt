@@ -19,7 +19,12 @@ object BrowserAdBlockPolicy {
     }
 
     fun evaluate(snapshot: ContentPolicySnapshot, page: BrowserPageContext, resourceUrl: String,
-                 isMainFrame: Boolean, matchHost: (String) -> Boolean): BrowserAdBlockDecision {
+                 isMainFrame: Boolean, matchHost: (String) -> Boolean): BrowserAdBlockDecision =
+        evaluateScoped(snapshot, page, resourceUrl, isMainFrame, null, matchHost)
+
+    fun evaluateScoped(snapshot: ContentPolicySnapshot, page: BrowserPageContext, resourceUrl: String,
+                 isMainFrame: Boolean, firstPartyMatch: ((String) -> Boolean)?,
+                 matchHost: (String) -> Boolean): BrowserAdBlockDecision {
         val resourceSite = SiteKey.fromUrl(resourceUrl)
             ?: return BrowserAdBlockDecision(false, AdBlockRequestReason.UNSUPPORTED_URL)
         val resource = resourceUrl.toHttpUrlOrNull()!!
@@ -31,8 +36,13 @@ object BrowserAdBlockPolicy {
             return BrowserAdBlockDecision(false, AdBlockRequestReason.SITE_EXCEPTION)
         // Preserve the existing first-party compatibility exemption for this integration slice.
         val mainHost = site?.origin?.toHttpUrlOrNull()?.host
-        if (mainHost != null && (host.value == mainHost || host.value.endsWith(".$mainHost")))
+        if (mainHost != null && (host.value == mainHost || host.value.endsWith(".$mainHost"))) {
+            if (!isMainFrame && firstPartyMatch != null) {
+                val blocked = firstPartyMatch(host.value)
+                return BrowserAdBlockDecision(blocked, if (blocked) AdBlockRequestReason.FILTER_RULE else AdBlockRequestReason.NO_MATCH)
+            }
             return BrowserAdBlockDecision(false, AdBlockRequestReason.FIRST_PARTY)
+        }
         val blocked = matchHost(host.value)
         return BrowserAdBlockDecision(blocked, if (blocked) AdBlockRequestReason.FILTER_RULE else AdBlockRequestReason.NO_MATCH)
     }

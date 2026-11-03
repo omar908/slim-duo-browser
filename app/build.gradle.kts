@@ -1,3 +1,5 @@
+import org.gradle.api.tasks.testing.Test
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -40,6 +42,9 @@ android {
             isIncludeAndroidResources = true
         }
     }
+    // AGP 8.2 cannot guarantee 16 KiB ZIP alignment for uncompressed JNI entries.
+    // Extract compressed libraries at install time; ELF LOAD segments are 16 KiB aligned.
+    packaging { jniLibs.useLegacyPackaging = true }
 }
 
 dependencies {
@@ -89,3 +94,75 @@ dependencies {
     // Instrumented test helpers
     androidTestImplementation("androidx.window:window-testing:1.2.0")
 }
+
+
+
+val nativeRoot = rootProject.file("native/filtering")
+val nativeTarget = layout.buildDirectory.dir("native-filtering").get().asFile
+val windows = System.getProperty("os.name").startsWith("Windows")
+val portableCargoHome = layout.buildDirectory.dir("native-tools/cargo").get().asFile
+val portableRustupHome = layout.buildDirectory.dir("native-tools/rustup").get().asFile
+val portableCargo = portableCargoHome.resolve("bin/cargo.exe")
+val cargo = providers.gradleProperty("filterCargo").orNull ?: if (windows && portableCargo.exists()) portableCargo.absolutePath else "cargo"
+val localToolchain = windows && portableCargo.exists()
+
+fun Exec.rustEnvironment() {
+    workingDir(nativeRoot)
+    if (localToolchain) {
+        environment("CARGO_HOME", portableCargoHome.absolutePath)
+        environment("RUSTUP_HOME", portableRustupHome.absolutePath)
+        environment("RUSTUP_TOOLCHAIN", "stable-x86_64-pc-windows-gnu")
+    }
+    inputs.files(fileTree(nativeRoot) { include("src/**", "Cargo.toml", "Cargo.lock", "rust-toolchain.toml") })
+}
+val hostName = if (windows) "vbrowser_filtering.dll" else if (System.getProperty("os.name").startsWith("Mac")) "libvbrowser_filtering.dylib" else "libvbrowser_filtering.so"
+val hostLibrary = nativeTarget.resolve("release/$hostName")
+val hostBuild = tasks.register<Exec>("buildFilteringHost") {
+    rustEnvironment()
+    outputs.file(hostLibrary)
+    commandLine(cargo, "build", "--locked", "--release", "--manifest-path", nativeRoot.resolve("Cargo.toml"), "--target-dir", nativeTarget)
+}
+tasks.withType<Test>().configureEach {
+    dependsOn(hostBuild)
+    systemProperty("vbrowser.filtering.library", hostLibrary.absolutePath)
+}
+tasks.register<JavaExec>("auditFilteringSource") {
+    dependsOn(hostBuild, "compileDebugUnitTestKotlin")
+    classpath = tasks.named<Test>("testDebugUnitTest").get().classpath
+    mainClass.set("com.squirrelly.slimbrowser.privacy.FilterSourceAudit")
+    systemProperty("vbrowser.filtering.library", hostLibrary.absolutePath)
+    doFirst {
+        val path = providers.gradleProperty("filterSource").orNull
+            ?: error("Pass -PfilterSource=<downloaded-list-path>")
+        args(rootProject.file(path).absolutePath)
+    }
+}
+
+val android = extensions.getByType<com.android.build.gradle.AppExtension>()
+val ndk = android.sdkDirectory.resolve("ndk/29.0.14206865")
+val hostTag = if (windows) "windows-x86_64" else if (System.getProperty("os.name").startsWith("Mac")) "darwin-x86_64" else "linux-x86_64"
+val toolchain = ndk.resolve("toolchains/llvm/prebuilt/$hostTag/bin")
+val abis = mapOf("arm64-v8a" to "aarch64-linux-android", "armeabi-v7a" to "armv7-linux-androideabi",
+    "x86" to "i686-linux-android", "x86_64" to "x86_64-linux-android")
+val jni = layout.buildDirectory.dir("filter-jni").get().asFile
+val androidBuilds = abis.map { (abi, target) ->
+    val build = tasks.register<Exec>("buildFiltering${abi.replace("-", "").replace("_", "")}") {
+        rustEnvironment()
+        val clangTarget = if (abi == "armeabi-v7a") "armv7a-linux-androideabi" else target
+        val linker = toolchain.resolve("${clangTarget}24-clang${if (windows) ".cmd" else ""}")
+        environment("CARGO_TARGET_${target.uppercase().replace('-', '_')}_LINKER", linker.absolutePath)
+        environment("CARGO_TARGET_${target.uppercase().replace('-', '_')}_RUSTFLAGS", "-C link-arg=-Wl,-z,max-page-size=16384")
+        doFirst { check(linker.exists()) { "Install Android NDK 29.0.14206865 before building native filtering" } }
+        outputs.file(nativeTarget.resolve("$target/release/libvbrowser_filtering.so"))
+        commandLine(cargo, "build", "--locked", "--release", "--target", target, "--manifest-path", nativeRoot.resolve("Cargo.toml"), "--target-dir", nativeTarget)
+    }
+    tasks.register<Copy>("copyFiltering${abi.replace("-", "").replace("_", "")}") {
+        dependsOn(build)
+        from(nativeTarget.resolve("$target/release/libvbrowser_filtering.so"))
+        into(jni.resolve(abi))
+    }
+}
+android.sourceSets.getByName("main").jniLibs.srcDir(jni)
+android.sourceSets.getByName("main").assets.srcDir(nativeRoot.resolve("licenses"))
+tasks.matching { it.name in setOf("mergeDebugNativeLibs", "mergeReleaseNativeLibs",
+    "mergeDebugJniLibFolders", "mergeReleaseJniLibFolders") }.configureEach { dependsOn(androidBuilds) }

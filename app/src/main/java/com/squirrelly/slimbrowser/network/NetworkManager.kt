@@ -155,7 +155,7 @@ object NetworkManager {
     private const val KEY_ENABLED_SOURCES = "enabled_blocklist_sources"
 
     private fun defaultEnabledSources(): Set<String> = DEFAULT_SOURCES.filter {
-        it.url == BUNDLED_SOURCE || it.name == "Peter Lowe's List" || it.name == "AdAway Repo"
+        it.url == BUNDLED_SOURCE || it.name == "Peter Lowe's List" || it.name == "AdAway Repo" || it.name == "EasyList"
     }.map { it.url }.toSet()
 
     private fun sourcePreferences(context: android.content.Context): android.content.SharedPreferences {
@@ -280,29 +280,77 @@ object NetworkManager {
         else existing.configure(sourceSpecs(context), resumeAfterClear = true)
     }
 
+    @Synchronized
+    fun reloadCoordinatedSources(context: android.content.Context, activeIds: List<String>,
+                                reports: List<FilterSourceReport> = emptyList()) {
+        // Regular Settings already shares the writer's memory. A delayed IPC status
+        // must not invalidate a newer update that started after that status was sent.
+        if (isUpdating()) return
+        require(activeIds.size <= FilterSourceRepository.MAX_SOURCES && activeIds.distinct().size == activeIds.size)
+        val specs = activeIds.map { id ->
+            if (id == BUNDLED_SOURCE) FilterSourceSpec(id, FilterListFormat.HOSTS,
+                context.assets.open("hosts.txt").bufferedReader().use { it.readText() })
+            else FilterSourceSpec(id)
+        }
+        val reader = repository ?: FilterSourceRepository(DiskFilterSourceCache(File(context.filesDir, "filter_sources_v2")))
+        reader.configure(specs)
+        reader.applyWriterReports(reports)
+        repository = reader
+    }
     fun getSourceReports(context: android.content.Context): Map<String, FilterSourceReport> = filters(context).snapshot.reports
+    private val emptyRules: FilterRules = DomainFilterRules.compile(emptyList())
+    fun activeRules(): FilterRules = repository?.snapshot?.rules ?: emptyRules
+    fun filteringEngineName(): String = if (activeRules().hasScopedRules)
+        "Brave adblock-rust 0.13.5 (network) + exact HOSTS" else "Exact HOSTS; no active ABP rules"
     fun evaluate(request: FilterRequest): AdBlockRuleDecision =
         repository?.snapshot?.rules?.evaluate(request) ?: AdBlockRuleDecision(false)
 
-    fun isUpdating(): Boolean = updateJob?.isActive == true
+    private val updateListeners = linkedSetOf<UpdateListener>()
+    @Synchronized fun isUpdating(): Boolean = updateJob != null
+    @Synchronized fun removeUpdateListener(listener: UpdateListener) { updateListeners.remove(listener) }
+    @Synchronized fun observeUpdate(listener: UpdateListener): Boolean {
+        if (updateJob == null) return false
+        updateListeners.add(listener)
+        return true
+    }
+    private fun notifyUpdateProgress(message: String) {
+        val listeners = synchronized(this) { updateListeners.toList() }
+        listeners.forEach { runCatching { it.onProgress(message) } }
+    }
+    private fun finishUpdate(success: Boolean, count: Int) {
+        val listeners = synchronized(this) {
+            updateJob = null
+            updateListeners.toList().also { updateListeners.clear() }
+        }
+        listeners.forEach { runCatching { it.onFinished(success, count) } }
+    }
+    @Synchronized private fun finishOwnedUpdate(job: Job, success: Boolean, count: Int) {
+        if (updateJob === job) finishUpdate(success, count)
+    }
     fun cancelUpdate() { repository?.cancelRefresh(); updateJob?.cancel() }
 
     @OptIn(kotlinx.coroutines.InternalCoroutinesApi::class)
-    fun downloadAndUpdateBlocklists(context: android.content.Context, listener: UpdateListener) {
+    @Synchronized fun downloadAndUpdateBlocklists(context: android.content.Context, listener: UpdateListener) {
         if (isPrivateProcess(context)) {
             listener.onProgress("Source updates are available in regular Settings")
             listener.onFinished(false, getBlocklistCount())
             return
         }
-        if (isUpdating()) { listener.onProgress("Update already in progress"); return }
+        if (isUpdating()) {
+            updateListeners.add(listener)
+            listener.onProgress("Joining update in progress")
+            return
+        }
         val repo = filters(context)
         val revision = repo.revision
-        updateJob = scope.launch {
+        updateListeners.add(listener)
+        val job = scope.launch(start = CoroutineStart.LAZY) {
+            val runningJob = coroutineContext[Job]!!
             try {
                 val client = OkHttpClient.Builder().callTimeout(30, TimeUnit.SECONDS).followSslRedirects(false).build()
                 val result = repo.refresh(revision) { source ->
                     ensureActive()
-                    listener.onProgress("Fetching: ${source.id}")
+                    notifyUpdateProgress("Fetching: ${source.id}")
                     val call = client.newCall(okhttp3.Request.Builder().url(source.id).build())
                     require(call.request().url.isHttps) { "Filter sources require HTTPS" }
                     // Cancellation must interrupt a blocked socket, not wait for its timeout.
@@ -332,20 +380,32 @@ object NetworkManager {
                 }
                 val failures = result.reports.values.count { it.status in setOf(FilterSourceStatus.FAILED, FilterSourceStatus.REJECTED, FilterSourceStatus.UNAVAILABLE) }
                 withContext(Dispatchers.Main) {
-                    listener.onProgress(if (failures == 0) "Sources updated" else "$failures sources failed or were rejected. See Manage Sources.")
-                    listener.onFinished(failures == 0, result.rules.acceptedRules)
+                    notifyUpdateProgress(if (failures == 0) "Sources updated" else "$failures sources failed or were rejected. See Manage Sources.")
+                    finishOwnedUpdate(runningJob, failures == 0, result.rules.acceptedRules)
                 }
             } catch (cancel: CancellationException) {
                 withContext(NonCancellable + Dispatchers.Main) {
-                    listener.onProgress("Update cancelled")
-                    listener.onFinished(false, getBlocklistCount())
+                    notifyUpdateProgress("Update cancelled")
+                    finishOwnedUpdate(runningJob, false, getBlocklistCount())
                 }
                 throw cancel
             } catch (error: Exception) {
                 withContext(Dispatchers.Main) {
-                    listener.onProgress(error.message ?: "Update failed")
-                    listener.onFinished(false, getBlocklistCount())
+                    notifyUpdateProgress(error.message ?: "Update failed")
+                    finishOwnedUpdate(runningJob, false, getBlocklistCount())
                 }
+            }
+        }
+        updateJob = job
+        monitorUpdateCompletion(job)
+        job.start()
+    }
+
+    private fun monitorUpdateCompletion(job: Job) {
+        // Cancellation before the coroutine body starts never enters its try/catch.
+        job.invokeOnCompletion { error ->
+            if (error != null) scope.launch(Dispatchers.Main.immediate) {
+                finishOwnedUpdate(job, false, getBlocklistCount())
             }
         }
     }

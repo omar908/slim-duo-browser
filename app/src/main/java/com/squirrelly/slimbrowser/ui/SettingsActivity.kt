@@ -26,6 +26,7 @@ open class SettingsActivity : AppCompatActivity() {
     private lateinit var btnChangeDns: Button
     private lateinit var btnTestDns: Button
     private lateinit var privacyProfile: PrivacyProfile
+    private lateinit var filterUpdater: com.squirrelly.slimbrowser.network.FilterUpdateClient
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Apply Dynamic Colors (Material You)
@@ -56,9 +57,8 @@ open class SettingsActivity : AppCompatActivity() {
         }
 
         btnUpdate.setOnClickListener {
-            if (NetworkManager.isUpdating()) {
-                // "Unless force stopping it then a pull is allowed"
-                NetworkManager.cancelUpdate()
+            if (filterUpdater.updating) {
+                filterUpdater.cancel()
                 refreshUI()
             } else {
                 startUpdate()
@@ -204,6 +204,24 @@ open class SettingsActivity : AppCompatActivity() {
             testDnsConnection()
         }
 
+        findViewById<Button>(R.id.btnRequestTrace).setOnClickListener { showRequestTrace() }
+        findViewById<Button>(R.id.btnFilteringLicenses).setOnClickListener {
+            val text = TextView(this).apply {
+                setTextIsSelectable(true); setPadding(24, 12, 24, 12)
+                text = assets.open("filtering-notices.txt").bufferedReader().use { it.readText() }
+            }
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Filtering engine licenses")
+                .setView(android.widget.ScrollView(this).apply { addView(text) })
+                .setPositiveButton(android.R.string.ok, null).show()
+        }
+        filterUpdater = com.squirrelly.slimbrowser.network.FilterUpdateClient(this,
+            changed = { refreshUI() },
+            progress = { tvProgress.visibility = View.VISIBLE; tvProgress.text = it },
+            finished = { success ->
+                Toast.makeText(this, if (success) "Filter sources updated. Reload the page to apply."
+                    else "Update incomplete. See source details.", Toast.LENGTH_LONG).show()
+            }, privateReader = privacyProfile.incognito)
+        filterUpdater.connect()
         refreshUI()
     }
     
@@ -322,34 +340,8 @@ open class SettingsActivity : AppCompatActivity() {
     private fun startUpdate() {
         tvProgress.visibility = View.VISIBLE
         tvProgress.text = "Starting download..."
-        
-        NetworkManager.downloadAndUpdateBlocklists(this, object : NetworkManager.UpdateListener {
-            override fun onProgress(message: String) {
-                runOnUiThread {
-                    tvProgress.text = message
-                }
-            }
-
-            override fun onFinished(success: Boolean, count: Int) {
-                runOnUiThread {
-                    tvProgress.visibility = View.VISIBLE
-                    
-                    // Explicitly reset button state because job might still be structurally "active"
-                    btnUpdate.text = "Force Update Blocklist"
-                    btnUpdate.isEnabled = true
-                    
-                    val msg = if (success) "Update Complete! $count rules." else "Some sources failed or update cancelled. See Manage Sources."
-                    android.widget.Toast.makeText(this@SettingsActivity, msg, android.widget.Toast.LENGTH_LONG).show()
-                    
-                    refreshUI()
-                    btnUpdate.text = "Force Update Blocklist"
-                }
-            }
-        })
-        
-        refreshUI()
+        filterUpdater.update()
     }
-
     private fun showDnsSelectionDialog() {
         val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.dialog_dns_selection, null)
@@ -475,13 +467,25 @@ open class SettingsActivity : AppCompatActivity() {
     private fun refreshUI() {
         val lastUpdated = NetworkManager.getLastUpdated(this)
         val count = NetworkManager.getBlocklistCount()
-        val isUpdating = NetworkManager.isUpdating()
+        val isUpdating = ::filterUpdater.isInitialized && filterUpdater.updating
         val selectedDns = NetworkManager.getSelectedDns(this)
 
         val timeString = if (lastUpdated == 0L) "Never" else DateUtils.getRelativeTimeSpanString(lastUpdated)
         val countString = NumberFormat.getInstance().format(count.toLong())
 
         tvStatus.text = "Rules Loaded: $countString\nLast Updated: $timeString"
+        tvStatus.append("\nEngine: ${NetworkManager.filteringEngineName()}")
+        NetworkManager.activeRules().healthError?.let { tvStatus.append("\n$it") }
+        val decisions = privacyProfile.adBlockDiagnostics.snapshot()
+        val blocked = decisions.getValue(AdBlockRequestReason.FILTER_RULE)
+        val matched = blocked + decisions.getValue(AdBlockRequestReason.NO_MATCH)
+        tvStatus.append("\n\nRequest diagnostics (this process session)" +
+            "\nObserved: ${decisions.values.sum()} · Blocked: $blocked" +
+            "\nRules evaluated: $matched · No match: ${decisions.getValue(AdBlockRequestReason.NO_MATCH)}" +
+            "\nAdBlock Off: ${decisions.getValue(AdBlockRequestReason.DISABLED)}" +
+            "\nSite exceptions: ${decisions.getValue(AdBlockRequestReason.SITE_EXCEPTION)}" +
+            "\nFirst-party bypass: ${decisions.getValue(AdBlockRequestReason.FIRST_PARTY)}" +
+            "\nUnsupported URLs: ${decisions.getValue(AdBlockRequestReason.UNSUPPORTED_URL)}")
         tvCurrentDns.text = "Current DNS: ${selectedDns.name}\n${selectedDns.url}"
 
         val visibility = View.VISIBLE
@@ -492,18 +496,56 @@ open class SettingsActivity : AppCompatActivity() {
         findViewById<View>(R.id.btnClearBlocklist).isEnabled = !privacyProfile.incognito
         findViewById<View>(R.id.switchAutoUpdate).isEnabled = !privacyProfile.incognito
         if (privacyProfile.incognito) {
-            btnUpdate.isEnabled = false
-            tvStatus.append("\nSource management is available in regular Settings.")
-            return
+            tvStatus.append("\nSource selection and clearing are available in regular Settings.")
         }
 
         if (isUpdating) {
             btnUpdate.text = "Cancel / Stop Update"
-            btnUpdate.isEnabled = true // "Force stopping it"
+            btnUpdate.isEnabled = filterUpdater.connected
         } else {
             btnUpdate.text = "Force Update Blocklist"
-            btnUpdate.isEnabled = true
+            btnUpdate.isEnabled = ::filterUpdater.isInitialized && filterUpdater.connected
         }
+    }
+
+    private fun showRequestTrace() {
+        val trace = privacyProfile.requestTrace
+        val snapshot = trace.snapshot()
+        val report = buildString {
+            appendLine("Request trace: ${if (snapshot.recording) "recording" else "stopped"}")
+            appendLine("${snapshot.entries.size}/200 entries; ${snapshot.dropped} older entries dropped.")
+            appendLine("Memory only; expires 10 minutes after starting. Hosts only, no paths/queries/headers.")
+            appendLine("Rule matches on FIRST_PARTY/navigation entries are shadow checks, not blocked requests.")
+            appendLine("Profile: ${if (privacyProfile.incognito) "private" else "regular"}; Queue: ${privacyProfile.queueAutomaticNavigations}")
+            appendLine("Rules: ${NetworkManager.getBlocklistCount()}")
+            appendLine("Engine: ${NetworkManager.filteringEngineName()}")
+            NetworkManager.getSourceReports(this@SettingsActivity).values.forEach {
+                appendLine("Source ${RequestTrace.sourceLabel(it.id)}: ${it.status}; ${it.accepted} supported; ${it.skipped} skipped")
+            }
+            snapshot.entries.forEach {
+                appendLine("${it.sequence} ${it.action} page=${it.pageHost ?: "-"} host=${it.resourceHost ?: "-"} ${it.type} " +
+                    "decision=${it.reason ?: "-"} ruleBlocked=${it.ruleBlocked ?: "-"} source=${it.source ?: "-"} line=${it.line ?: "-"}")
+            }
+        }
+        val text = TextView(this).apply {
+            this.text = report; setTextIsSelectable(true); setPadding(24, 12, 24, 12)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Request trace")
+            .setView(android.widget.ScrollView(this).apply { addView(text) })
+            .setPositiveButton(if (snapshot.recording) "Stop capture" else "Start new capture") { _, _ ->
+                if (snapshot.recording) trace.stop() else trace.start()
+            }
+            .setNegativeButton("Clear") { _, _ -> trace.clear() }
+            .setNeutralButton("Copy") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Request trace", report))
+                Toast.makeText(this, "Trace copied. Hostnames may reveal sites you visited.", Toast.LENGTH_LONG).show()
+            }.show()
+    }
+
+    override fun onDestroy() {
+        if (::filterUpdater.isInitialized) filterUpdater.close()
+        super.onDestroy()
     }
 
     private fun showSiteControls(site: SiteKey, tabId: String?) {

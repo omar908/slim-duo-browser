@@ -34,7 +34,7 @@ class BrowserPrivacyIntegrationTest {
         for (name in listOf("regular", "privateProfile")) BrowserPrivacy::class.java.getDeclaredField(name)
             .apply { isAccessible = true }.set(null, null)
         ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("slimbrowser_prefs", Context.MODE_PRIVATE)
-            .edit().clear().commit()
+            .edit().clear().putBoolean("auto_update_blocklist", false).commit()
         ApplicationProvider.getApplicationContext<Context>().getSharedPreferences(BrowserPrivacy.POLICY_PREFS_NAME, Context.MODE_PRIVATE)
             .edit().clear().commit()
     }
@@ -51,8 +51,10 @@ class BrowserPrivacyIntegrationTest {
             assertTrue(NetworkManager.shouldBlock("graph.facebook.com"))
             assertEquals(403, client.shouldInterceptRequest(web, request)!!.statusCode)
             val profile = BrowserPrivacy.profile(activity, false)
+            assertEquals(1L, profile.adBlockDiagnostics.snapshot().getValue(AdBlockRequestReason.FILTER_RULE))
             profile.setAdBlockMode(SiteKey.fromUrl("https://publisher.example")!!, TabManager.getCurrentTab()!!.id, SiteMode.DISABLE, false)
             assertNull(client.shouldInterceptRequest(web, request))
+            assertEquals(1L, profile.adBlockDiagnostics.snapshot().getValue(AdBlockRequestReason.DISABLED))
             assertTrue("Proxy must not independently apply a context-free blocker", NetworkManager.provideOkHttpClient(activity).interceptors.isEmpty())
         } finally { controller.pause().stop().destroy() }
     }
@@ -81,6 +83,48 @@ class BrowserPrivacyIntegrationTest {
         assertFalse(NetworkManager.shouldBlock("notgraph.facebook.com.attacker.example"))
     }
 
+    @Test fun traceRecordsActualBlocksAndFirstPartyShadowChecksWithoutChangingDecisions() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val load = MainActivity::class.java.getDeclaredMethod("loadBrowserUrl", String::class.java).apply { isAccessible = true }
+            load.invoke(activity, "https://publisher.example/watch?token=private")
+            val web = activity.findViewById<WebView>(R.id.webView)
+            val profile = BrowserPrivacy.profile(activity, false)
+            profile.requestTrace.start()
+            assertEquals(403, web.webViewClient.shouldInterceptRequest(web, Request("https://graph.facebook.com/player.js?auth=private"))!!.statusCode)
+            val blocked = profile.requestTrace.snapshot().entries.single()
+            assertEquals(AdBlockRequestReason.FILTER_RULE, blocked.reason)
+            assertEquals(true, blocked.ruleBlocked)
+            assertNotNull(blocked.source)
+            load.invoke(activity, "https://graph.facebook.com/")
+            assertNull(web.webViewClient.shouldInterceptRequest(web, Request("https://graph.facebook.com/player.js")))
+            val exempt = profile.requestTrace.snapshot().entries.last()
+            assertEquals(AdBlockRequestReason.FIRST_PARTY, exempt.reason)
+            assertEquals(true, exempt.ruleBlocked)
+            assertFalse(profile.requestTrace.snapshot().toString().contains("token="))
+            assertFalse(profile.requestTrace.snapshot().toString().contains("auth="))
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun traceDistinguishesQueuedAndAllowedNavigationWithoutChangingQueueBehavior() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            MainActivity::class.java.getDeclaredMethod("loadBrowserUrl", String::class.java).apply { isAccessible = true }
+                .invoke(activity, "https://publisher.example/watch")
+            val web = activity.findViewById<WebView>(R.id.webView)
+            val profile = BrowserPrivacy.profile(activity, false)
+            profile.requestTrace.start()
+            profile.setQueueAutomaticNavigations(true)
+            assertTrue(web.webViewClient.shouldOverrideUrlLoading(web, Request("https://other.example/next?secret=yes", true)))
+            assertEquals(TraceAction.NAVIGATION_QUEUED, profile.requestTrace.snapshot().entries.last().action)
+            profile.setQueueAutomaticNavigations(false)
+            assertFalse(web.webViewClient.shouldOverrideUrlLoading(web, Request("https://other.example/next", true)))
+            assertEquals(TraceAction.NAVIGATION_ALLOWED, profile.requestTrace.snapshot().entries.last().action)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun liveRequestGatePreservesFilterPathsTypesExceptionsAndSiteOff() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         val field = NetworkManager::class.java.getDeclaredField("repository").apply { isAccessible = true }
@@ -90,7 +134,8 @@ class BrowserPrivacyIntegrationTest {
             val repo = FilterSourceRepository(cache)
             repo.configure(listOf(FilterSourceSpec("fixture", FilterListFormat.ABP,
                 "||cdn.example/ads.js\$script,domain=publisher.example\n" +
-                    "@@||cdn.example/ads.js?allowed=1|\$script")))
+                    "@@||cdn.example/ads.js?allowed=1|\$script\n" +
+                    "||publisher.example/ads/*\$script\n@@||publisher.example/ads/player.js\$script")))
             field.set(NetworkManager, repo)
             val activity = controller.get()
             MainActivity::class.java.getDeclaredMethod("loadBrowserUrl", String::class.java).apply { isAccessible = true }
@@ -104,6 +149,9 @@ class BrowserPrivacyIntegrationTest {
                 assertNull(intercept("/player.js"))
                 assertNull(intercept("/stream.m3u8"))
                 assertNull(intercept("/ads.js?allowed=1"))
+                assertEquals(403, web.webViewClient.shouldInterceptRequest(web, Request("https://publisher.example/ads/banner.js"))!!.statusCode)
+                assertNull(web.webViewClient.shouldInterceptRequest(web, Request("https://publisher.example/ads/player.js")))
+                assertNull(web.webViewClient.shouldInterceptRequest(web, Request("https://publisher.example/player.js")))
             }
             BrowserPrivacy.profile(activity, false).setAdBlockMode(SiteKey.fromUrl("https://publisher.example")!!,
                 TabManager.getCurrentTab()!!.id, SiteMode.DISABLE, false)

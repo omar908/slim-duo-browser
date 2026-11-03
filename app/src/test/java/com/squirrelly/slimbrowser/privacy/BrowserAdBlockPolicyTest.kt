@@ -40,6 +40,19 @@ class BrowserAdBlockPolicyTest {
         assertEquals(AdBlockRequestReason.UNSUPPORTED_URL,
             BrowserAdBlockPolicy.evaluate(ContentPolicySnapshot(), page, "blob:https://publisher.example/id", false) { error("No host") }.reason)
     }
+    @Test fun firstPartyCanUseScopedRulesWithoutReintroducingBroadHostOrDocumentBlocks() {
+        val state = ContentPolicySnapshot()
+        val resource = "https://publisher.example/ads/banner.js"
+        assertTrue(BrowserAdBlockPolicy.evaluateScoped(state, page, resource, false, { true }) {
+            error("First-party matching must not use broad HOSTS callback")
+        }.blocked)
+        assertFalse(BrowserAdBlockPolicy.evaluateScoped(state, page, resource, true, { error("Main document compatibility") }) {
+            error("Main document compatibility")
+        }.blocked)
+        val off = ContentPolicySnapshot(sites = mapOf(site to SiteContentPolicy(adBlockMode = SiteMode.DISABLE)))
+        assertEquals(AdBlockRequestReason.DISABLED,
+            BrowserAdBlockPolicy.evaluateScoped(off, page, resource, false, { error("Site Off") }) { error("Site Off") }.reason)
+    }
     @Test fun reloadIsNeededOnlyWhenTheCurrentSitesEffectiveAdPolicyChanges() {
         val initial = ContentPolicySnapshot()
         val unrelated = ContentPolicySnapshot(sites = mapOf(SiteKey.fromUrl("https://other.example")!! to SiteContentPolicy(adBlockMode = SiteMode.DISABLE)))

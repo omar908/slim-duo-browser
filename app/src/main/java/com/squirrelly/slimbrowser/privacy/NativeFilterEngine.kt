@@ -1,0 +1,95 @@
+package com.squirrelly.slimbrowser.privacy
+
+import androidx.annotation.Keep
+import com.google.gson.JsonArray
+import com.google.gson.JsonObject
+import com.google.gson.JsonParser
+
+/** JNI receiver stays live throughout each call. Registry handles are never raw pointers. */
+@Keep
+class NativeFilterEngine private constructor() : FilterRules {
+    private var handle = 0L
+    override var acceptedRules = 0; private set
+    override var skippedRules = 0; private set
+    override var skipped: List<SkippedFilterRule> = emptyList(); private set
+    override var canActivate = false; private set
+    @Volatile override var healthError: String? = null; private set
+    override val hasScopedRules get() = acceptedRules > 0
+    data class Result(val decision: AdBlockRuleDecision, val exception: Boolean, val failed: Boolean = false)
+    private external fun nativeCompile(sources: String): Long
+    private external fun nativeMetadata(handle: Long): String
+    private external fun nativeEvaluate(handle: Long, url: String, page: String, type: String, method: String): String
+    private external fun nativeDestroy(handle: Long)
+
+    @Synchronized fun result(request: FilterRequest): Result {
+        check(handle != 0L && canActivate)
+        // Unknown page context cannot safely establish domain/party scope for ABP rules.
+        if (request.topLevelUrl?.let { SiteKey.fromUrl(it) } == null) return Result(AdBlockRuleDecision(false), false)
+        return try {
+            val kind = when (request.type) {
+                FilterResourceType.DOCUMENT -> "document"
+                FilterResourceType.FRAME -> "subdocument"
+                FilterResourceType.UNKNOWN -> "unknown"
+                else -> request.type.name.lowercase()
+            }
+            val json = JsonParser.parseString(nativeEvaluate(handle, request.url, request.topLevelUrl!!, kind, request.method.orEmpty())).asJsonObject
+            fun optional(name: String) = json.get(name)?.takeUnless { it.isJsonNull }?.asString
+            Result(AdBlockRuleDecision(json.get("blocked").asBoolean, optional("ruleId"), optional("sourceId")),
+                json.get("exception").asBoolean)
+        } catch (_: RuntimeException) {
+            healthError = "Native filtering failed; affected requests are allowed to preserve exception safety. Reload sources."
+            Result(AdBlockRuleDecision(false), false, failed = true)
+        }
+    }
+    override fun evaluate(request: FilterRequest) = result(request).decision
+    @Synchronized override fun close() {
+        if (handle != 0L) { nativeDestroy(handle); handle = 0 }
+    }
+    @Suppress("deprecation")
+    protected fun finalize() { runCatching { close() } }
+
+    companion object {
+        @Volatile private var loaded = false
+        @Synchronized private fun load() {
+            if (loaded) return
+            try {
+                val host = System.getProperty("vbrowser.filtering.library")
+                if (host != null) {
+                    // Robolectric SDK sandboxes each have their own classloader. A JVM
+                    // native image cannot be loaded by multiple loaders at the same path.
+                    val original = java.io.File(host)
+                    val copies = java.io.File(original.parentFile, "test-copies").apply { mkdirs() }
+                    val copy = java.io.File.createTempFile("filter-", ".${original.extension}", copies)
+                    original.inputStream().use { input -> copy.outputStream().use { input.copyTo(it) } }
+                    System.load(copy.absolutePath)
+                } else System.loadLibrary("vbrowser_filtering")
+                loaded = true
+            } catch (error: LinkageError) { throw IllegalStateException("Native filtering library unavailable for this ABI", error) }
+        }
+        fun compile(sources: List<FilterRuleInput>): NativeFilterEngine {
+            load()
+            val input = JsonArray()
+            sources.forEach { source ->
+                input.add(JsonObject().apply {
+                    addProperty("id", source.sourceId)
+                    add("lines", JsonArray().apply { source.lines.forEach { add(it) } })
+                })
+            }
+            val result = NativeFilterEngine()
+            try {
+                result.handle = result.nativeCompile(input.toString())
+                check(result.handle != 0L)
+                val metadata = JsonParser.parseString(result.nativeMetadata(result.handle)).asJsonObject
+                result.acceptedRules = metadata.get("acceptedRules").asInt
+                result.skippedRules = metadata.get("skippedCount").asInt
+                result.canActivate = metadata.get("canActivate").asBoolean
+                result.skipped = metadata.getAsJsonArray("skipped").map { item ->
+                    val value = item.asJsonObject
+                    SkippedFilterRule(value.get("sourceId").asString, value.get("line").asInt,
+                        value.get("reason").asString, value.get("exceptionRule").asBoolean)
+                }
+                return result
+            } catch (error: Exception) { result.close(); throw error }
+        }
+    }
+}

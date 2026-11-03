@@ -506,14 +506,26 @@ open class MainActivity : AppCompatActivity() {
 
                 // Capture the page once for policy and filter scope on this request thread.
                 val page = requestPage
+                val type = com.squirrelly.slimbrowser.privacy.FilterRequestClassifier.classify(
+                    url, request.isForMainFrame, request.requestHeaders)
+                var rule: com.squirrelly.slimbrowser.privacy.AdBlockRuleDecision? = null
+                val rules = NetworkManager.activeRules()
+                val filterRequest = com.squirrelly.slimbrowser.privacy.FilterRequest(url, page.url, type, request.method)
                 // One site-aware gate before either native networking or the DoH proxy.
-                val decision = BrowserAdBlockPolicy.evaluate(privacyProfile.store.snapshot, page,
-                    url, request.isForMainFrame) {
-                        NetworkManager.evaluate(com.squirrelly.slimbrowser.privacy.FilterRequest(
-                            url, page.url,
-                            com.squirrelly.slimbrowser.privacy.FilterRequestClassifier.classify(
-                                url, request.isForMainFrame, request.requestHeaders))).blocked
+                val decision = BrowserAdBlockPolicy.evaluateScoped(privacyProfile.store.snapshot, page,
+                    url, request.isForMainFrame,
+                    if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(filterRequest).also { rule = it }.blocked } } else null) {
+                        rules.evaluate(filterRequest).also { rule = it }.blocked
                     }
+                privacyProfile.adBlockDiagnostics.record(decision.reason)
+                val trace = privacyProfile.requestTrace
+                if (trace.isRecording()) {
+                    // Shadow evaluation exposes exemption gaps without changing enforcement.
+                    val observedRule = rule ?: if (decision.reason == com.squirrelly.slimbrowser.privacy.AdBlockRequestReason.FIRST_PARTY)
+                        rules.evaluate(filterRequest) else null
+                    trace.record(com.squirrelly.slimbrowser.privacy.TraceAction.RESOURCE,
+                        page.url, url, type, decision.reason, observedRule)
+                }
                 if (decision.blocked) {
                     return WebResourceResponse("text/plain", "utf-8", 403, "Blocked by AdBlock",
                         mapOf("Cache-Control" to "no-store"), java.io.ByteArrayInputStream(byteArrayOf()))
@@ -619,12 +631,14 @@ open class MainActivity : AppCompatActivity() {
                 // Embedded player/frame navigation is handled by request filtering, not a top-level queue.
                 if (!request.isForMainFrame) return false
                 fun allowNavigation(): Boolean {
+                    traceNavigation(url, com.squirrelly.slimbrowser.privacy.TraceAction.NAVIGATION_ALLOWED)
                     if (request.isForMainFrame) preparePageContext(url)
                     return false
                 }
                 
                 // Intercept direct video clicks
                 if (isVideoUrl(url)) {
+                    traceNavigation(url, com.squirrelly.slimbrowser.privacy.TraceAction.VIDEO_ACTION)
                     showPlayOptionsDialog(url)
                     return true
                 }
@@ -638,6 +652,7 @@ open class MainActivity : AppCompatActivity() {
                 val isUserNavigation = request.hasGesture() || isUserGesture
                 if (BrowserNavigationPolicy.shouldQueue(url, view?.url, request.isForMainFrame,
                         isUserNavigation, privacyProfile.queueAutomaticNavigations)) {
+                    traceNavigation(url, com.squirrelly.slimbrowser.privacy.TraceAction.NAVIGATION_QUEUED)
                     showRedirectQueuePrompt(url)
                     return true 
                 }
@@ -647,9 +662,12 @@ open class MainActivity : AppCompatActivity() {
             
             private fun isAdUrl(url: String): Boolean {
                  val page = requestPage
-                 return BrowserAdBlockPolicy.evaluate(privacyProfile.store.snapshot, page, url, false) {
-                     NetworkManager.evaluate(com.squirrelly.slimbrowser.privacy.FilterRequest(
-                         url, page.url, com.squirrelly.slimbrowser.privacy.FilterResourceType.MEDIA)).blocked
+                 val rules = NetworkManager.activeRules()
+                 val request = com.squirrelly.slimbrowser.privacy.FilterRequest(url, page.url,
+                     com.squirrelly.slimbrowser.privacy.FilterResourceType.MEDIA, "GET")
+                 return BrowserAdBlockPolicy.evaluateScoped(privacyProfile.store.snapshot, page, url, false,
+                     if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(request).blocked } } else null) {
+                     rules.evaluate(request).blocked
                  }.blocked
             }
             
@@ -953,6 +971,15 @@ open class MainActivity : AppCompatActivity() {
         }
         
         return headers
+    }
+
+    private fun traceNavigation(url: String, action: com.squirrelly.slimbrowser.privacy.TraceAction) {
+        val trace = privacyProfile.requestTrace
+        if (!trace.isRecording()) return
+        val page = requestPage
+        val type = com.squirrelly.slimbrowser.privacy.FilterResourceType.DOCUMENT
+        trace.record(action, page.url, url, type, null,
+            NetworkManager.evaluate(com.squirrelly.slimbrowser.privacy.FilterRequest(url, page.url, type)))
     }
 
     private fun showRedirectQueuePrompt(url: String) {

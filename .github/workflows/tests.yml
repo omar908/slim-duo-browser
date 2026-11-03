@@ -32,7 +32,16 @@ jobs:
       - name: Set up Android SDK
         uses: android-actions/setup-android@v4
         with:
-          packages: 'platform-tools platforms;android-34 build-tools;34.0.0'
+          packages: 'platform-tools platforms;android-34 build-tools;34.0.0 ndk;29.0.14206865'
+
+      - name: Set up pinned native filtering toolchain
+        run: |
+          rustup toolchain install 1.99.1 --profile minimal
+          rustup default 1.99.1
+          rustup target add --toolchain 1.99.1 aarch64-linux-android armv7-linux-androideabi i686-linux-android x86_64-linux-android
+
+      - name: Run native filtering regressions
+        run: cargo test --locked --manifest-path native/filtering/Cargo.toml --target-dir app/build/native-filtering
 
       - name: Set up Gradle and validate wrapper
         uses: gradle/actions/setup-gradle@v6

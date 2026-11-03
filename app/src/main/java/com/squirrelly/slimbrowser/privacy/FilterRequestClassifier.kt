@@ -17,6 +17,10 @@ object FilterRequestClassifier {
             else -> null
         }
         if (explicit != null) return explicit
+        if (destination == "" && headers.entries.any { it.key.equals("Sec-Fetch-Mode", true) && it.value in setOf("cors", "same-origin") })
+            return FilterResourceType.XMLHTTPREQUEST
+        if (headers.entries.any { it.key.equals("X-Requested-With", true) && it.value.equals("XMLHttpRequest", true) })
+            return FilterResourceType.XMLHTTPREQUEST
         val path = url.toHttpUrlOrNull()?.encodedPath ?: return FilterResourceType.UNKNOWN
         return when (path.substringAfterLast('.').lowercase()) {
             "js", "mjs" -> FilterResourceType.SCRIPT

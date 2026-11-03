@@ -2,12 +2,132 @@
 
 > **Status:** AdBlock site-policy persistence and per-site overrides verified by the user
 > in a release APK on AYN Thor. Validated source snapshots and scoped filtering are now
-> connected and tested by the user on Thor, with an open navigation-queue interaction below.
+> connected and tested by the user on Thor. Captures confirm filtering in both queue modes;
+> remaining work concerns filtering coverage.
 > NoScript enforcement remains gated.
+> Bounded tracing and the coordinated incognito updater are implemented locally and await Thor validation.
+> Broader network filtering now uses pinned Brave adblock-rust 0.13.5; native/compatibility Thor validation is next.
 > **Purpose:** Revamp built-in ad/tracker filtering and add NoScript-style content
 > permissions, with global defaults and site-level overrides.
 
 ## Implementation progress
+
+### Maintained network engine
+
+The [engine decision](filter_engine_decision.md) compares expanding the custom parser with
+Brave, Ghostery, AdGuard and Adblock Plus integrations. **Brave adblock-rust 0.13.5** is selected
+and compiled from locked sources through a small local JNI bridge. The live compiler is
+`MaintainedFilterRules`; `DomainFilterRules` remains the exact HOSTS matcher and constrained
+reference implementation. Rules now support broader wildcard/path/regex semantics, cross-list
+exceptions, important rules, badfilter and explicit document allowances through upstream code.
+
+Same-site subresources can use enabled ABP rules, while broad HOSTS rules retain their own
+first-party exemption. Site Off and explicit policy exceptions precede both matchers. Unknown
+types/methods remain conservative. Non-installed channels are skipped together with their
+corresponding exceptions; unsupported resource exceptions/directives still reject a candidate
+and retain last-good data. Queue behavior, cosmetics, scriptlets and NoScript are unchanged.
+
+Existing source choices are preserved. To test this upgrade, enable **EasyList** in regular
+Settings → Manage Custom Rules and Force Update. New configurations include EasyList with the
+three earlier HOSTS defaults. The decision doc records the four-ABI build, distribution notices,
+prototype results and next device gate. No claim is made that all visible ads will disappear.
+
+### Current device investigation
+
+The next pair of supplied request traces had the same 10,127 rules: bundled 24,
+Peter Lowe 3,563, AdAway 6,540 (two skipped lines). The complete queue-Off upload
+retained 200 entries: 176 FIRST_PARTY with shadow ruleBlocked=false, 22 NO_MATCH,
+and two FILTER_RULE matches for the bundled analytics rule. The queue-On upload
+was truncated after 154 complete entries, despite its header reporting 200:
+131 FIRST_PARTY with shadow ruleBlocked=false, 22 NO_MATCH, and one match for the
+same analytics rule. Neither retained portion contained navigation events. The
+captures had already dropped their earliest 64/66 events before export.
+
+The shadow checks narrow the diagnosis: removing the first-party exemption would
+not block those retained first-party requests with the current rules. Missing rule
+coverage remains a concrete limitation; the trace does not establish which unmatched
+request produced an ad, nor show inline content or cosmetic-selector coverage. There
+is no retained evidence of the queue changing a request's filter decision. Repeated
+first-party traffic can evict more useful startup/navigation events from the ring;
+future trace refinement should aggregate repetition or reserve navigation/block events.
+The truncated queue-On upload cannot support whole-capture count comparisons. Do not
+add blanket host blocks or broaden first-party enforcement based on these captures.
+
+The subsequent controlled Thor comparison used 10,127 loaded rules and global AdBlock On
+in both runs. Queue Off: observed 216, blocked 2, no match 57, first-party bypass 157.
+Queue On: observed 296, blocked 2, no match 58, first-party bypass 236. Both runs reported
+zero disabled-policy, site-exception or unsupported-URL decisions; ads were visible in both.
+The supplied On value of 69 rules evaluated is inconsistent with blocked + no match = 60;
+the Settings implementation computes that sum from one captured counter map. The other On
+counts sum to 296. Do not infer an additional nine evaluations from this discrepancy.
+
+These observations do not show the queue disabling AdBlock. They show identical matched
+block counts with most observations bypassing rules through the preserved first-party
+exemption. That exemption includes main documents and same-host/subdomain resources; its
+counts are not counts of ads. Remaining evaluated requests overwhelmingly did not match.
+The constrained engine also lacks cosmetics/scriptlets and does not provide full ABP source
+compatibility. Rule count alone does not establish coverage of the site's actual ad requests.
+Without identifying those requests, neither the exemption nor missing rules is established
+as the cause of a specific visible ad. Resource counters do not describe queue callbacks or
+every popup/redirect. The next investigation should capture bounded, ephemeral request-host,
+type, decision and source diagnostics, omitting queries/headers, before changing enforcement.
+
+Incognito Force Update was disabled to avoid competing cache writers. It is now routed through
+the coordinated updater described below; actual cross-process behavior awaits Thor validation.
+
+### Bounded tracing and coordinated updates
+
+Settings → **Request trace** starts an opt-in capture for that profile. `RequestTrace` retains
+the newest 200 entries, reports dropped entries, and expires the capture after ten minutes
+(expiry is enforced on reads/records). Start replaces the previous capture; Stop pauses it;
+Clear erases it. Process death erases it, and ending a private session explicitly clears it.
+No trace is saved to disk or sent over IPC/network. Copy is a user action that exports the
+displayed text to the clipboard; copied text may outlive the private session.
+
+Entries contain page/resource **hosts only**, resource type, resource decision or navigation
+action, and matched-source label/line. Paths, queries, fragments, credentials, headers and raw
+rule IDs are never retained. Source labels contain the list host plus a short stable hash of
+its ID, distinguishing lists without exporting source paths/tokens. Hosts are length-bounded.
+Resources skipped by the first-party exemption get an opt-in **shadow rule evaluation**;
+navigation proposals also get shadow evaluations labelled allowed/queued/video action. Shadow
+matches never change enforcement and must not be read as actual blocked requests. NO_MATCH
+resource decisions can also include supported allow exceptions; source/line identifies these.
+Trace headers include active counts and sanitized source status/skip counts.
+
+`FilterUpdateClient` binds regular and private Settings to the non-exported, default-process
+`FilterUpdateService`. Only the regular process downloads and writes shared source caches;
+direct private-process writer calls remain rejected. Automatic and manual updates use the
+same synchronized NetworkManager job. Concurrent callers join it, receive progress/completion,
+and can cancel that shared job. Observers detach on Activity destruction/binder death; late
+replies are ignored. Completion also handles cancellation before the coroutine body starts.
+The binding keeps the owner process important while Settings is open; updates are not a
+scheduled/background-work guarantee after callers close or the app is killed.
+
+Private completion/status replies include the writer's selected source IDs and per-source
+reports. The private process reloads validated disk records into its own immutable snapshot,
+without writing source preferences or private/site policy. Writer failure diagnostics survive
+the reload when cached timestamps match; local corrupt-cache diagnostics take precedence.
+Regular Settings already shares the writer's memory and does not reload stale IPC metadata.
+Source selection/clear/automatic-update controls remain regular-only. Loaded pages require
+reload to use newly fetched resources. JVM Messenger tests simulate caller boundaries; actual
+Binder process death, lifecycle behavior and real network updates require the next Thor check.
+
+The user clarified that the queue-setting issue affects in-page ads and popups/redirects
+on `https://anikototv.to` and other sites. The subsequent uncommitted navigation-filter
+experiment passed synthetic regressions but did not restore device blocking: the user
+reported ads appearing with either queue setting, despite AdBlock showing On and no
+source errors. That experiment is reverted to the committed `0ddbdcc` filtering behavior,
+whose queue-disabled behavior the user had found stable. This is a baseline restoration,
+not a claim that the underlying queue/device issue is fixed.
+
+`AdBlockDiagnostics` adds passive, thread-safe counts to each regular/private profile.
+Settings displays actual resource observations, blocked/filter-evaluated requests, no-match,
+disabled-policy, site-exception, first-party and unsupported-URL decisions. Counters contain
+no URLs/headers, are not persisted, and last only for the profile's process session. They
+do not change a filter decision, source selection, policy or navigation. Counts are cumulative,
+not a per-page inventory, and do not establish whether a blocked request was an advertisement.
+Use these together with Rules Loaded and source reports to diagnose the next Thor reproduction
+before changing enforcement again. No cause for the full device symptom is yet established.
 
 The user tested this filtering build on physical AYN Thor and reported that it works,
 with one unresolved interaction: AdBlock appears effective only when **Queue automatic
@@ -37,8 +157,9 @@ to a site's third-party requests before either native networking or the DoH prox
 a tab revokes its temporary policies; process restart drops all temporary policies.
 
 The duplicate context-free OkHttp blocker has been removed. The live request gate now uses
-`DomainFilterRules` with the full URL, top-level page and conservative resource classification.
-The existing first-party compatibility exemption is retained. Unknown resource types remain
+`MaintainedFilterRules` with the full URL, top-level page and conservative resource classification.
+The first-party compatibility exemption is retained for HOSTS/main documents; scoped ABP rules
+can evaluate same-site subresources. Unknown resource types remain
 unknown; HTML Accept headers do not turn fetches into frames. Video-queue eligibility uses
 the same scoped engine rather than substring heuristics.
 
@@ -53,16 +174,17 @@ The old flattened cache is not imported: its lost options/exceptions cannot be r
 Its explicitly empty state is migrated as Clear. Saved source selections/custom URLs migrate
 to a dedicated regular-writer preferences file, preserving explicit selections plus the
 historically forced baseline on that one-time migration. The baseline is now independently
-disableable. With no saved selection, defaults are bundled hosts, Peter Lowe and AdAway;
+disableable. With no saved selection, defaults are bundled hosts, Peter Lowe, AdAway and EasyList;
 annoyance, regional and ABP lists remain available as opt-ins. Private processes read cached
-sources but cannot update/clear/change the shared configuration. Running processes capture
-their source snapshot at initialization; cross-process live source synchronization is not
-implemented, so restart private browsing after changing regular source settings.
+sources and request updates through the regular-process service; they cannot directly write,
+clear or change shared configuration. Opening private Settings or completing its Force Update
+reloads the writer's selected cached sources. Changes made elsewhere are not continuously
+broadcast to closed Settings/private browsing; reopen Settings to synchronize the snapshot.
 
 Manage Sources shows per-source state, supported/skipped counts and failure/fallback details.
 The downloader accepts HTTPS, requires HTTP success, rejects HTML/empty or unusable lists,
 decodes strict UTF-8 and caps downloads at 6 MiB per source. Limits are 40 active sources,
-150,000 lines/source, 4,096 characters/line, 16 MiB combined source text and a conservative
+150,000 lines/source, 65,536 characters/line, 16 MiB combined source text and a conservative
 250,000-rule/line active budget. Attempts have a 30-second call timeout and daily automatic
 retry backoff. Startup compilation and source-selection changes are currently synchronous;
 large-list startup responsiveness and real player compatibility require device validation.
@@ -83,7 +205,7 @@ site's effective AdBlock policy changed. Explicitly approved reloads are origin/
 resource-level controls remain pending the WebView prototype/device evidence below.
 This integration does not claim NoScript-only browsing is enabled in the running app yet.
 
-The JVM suite passes **278 tests across 30 suites**. It covers policy/filter and live integration cases, source failure recovery,
+The JVM suite passes **312 tests across 35 suites**, including the real host JNI library. It covers policy/filter and live integration cases, source failure recovery,
 durable cache reconstruction, selection migration and clear/cancellation races.
 `WebViewPolicyPrototypeTest` adds three instrumentation cases for whole-document script
 denial and external-request blocking versus inline execution. The instrumentation APK
@@ -127,7 +249,10 @@ updated release APK on physical AYN Thor hardware and confirmed that site polici
 persist and per-site AdBlock overrides work. This resolves the reported policy issue;
 it does not establish NoScript enforcement coverage or completion of every device scenario.
 
-### Initial filter support matrix
+### Constrained reference compiler support matrix (historical phase-1 scope)
+
+This table describes the retained reference compiler. The live ABP adapter now follows the
+[maintained engine contract](filter_engine_decision.md#adapter-contract).
 
 | Rule feature | Prototype behavior |
 | --- | --- |
