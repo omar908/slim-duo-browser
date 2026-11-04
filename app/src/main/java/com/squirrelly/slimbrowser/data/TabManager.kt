@@ -2,7 +2,6 @@ package com.squirrelly.slimbrowser.data
 
 import android.content.Context
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
 import java.util.UUID
 
 data class Tab(
@@ -105,8 +104,9 @@ object TabManager {
         tabs.clear()
         if (json != null) {
             try {
-                val type = object : TypeToken<List<Tab>>() {}.type
-                val savedTabs: List<Tab> = Gson().fromJson(json, type)
+                // A concrete array class survives R8 without anonymous generic signatures.
+                // Its JSON representation is identical to the previously stored List<Tab>.
+                val savedTabs = Gson().fromJson(json, Array<Tab>::class.java)
                 tabs.addAll(savedTabs)
             } catch (e: Exception) {
                 e.printStackTrace()

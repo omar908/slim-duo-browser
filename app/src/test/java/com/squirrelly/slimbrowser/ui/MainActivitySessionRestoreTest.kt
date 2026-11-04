@@ -28,6 +28,20 @@ class MainActivitySessionRestoreTest {
     private fun emptyMemory() {
         (TabManager::class.java.getDeclaredField("tabs").apply { isAccessible = true }.get(TabManager) as MutableList<*>).clear()
     }
+    @Test fun coldLauncherStartRestoresExistingJsonAndSelectedPage() {
+        // Existing released versions wrote this list-shaped JSON. Keep it readable.
+        context.getSharedPreferences("slimbrowser_tabs", 0).edit()
+            .putString("open_tabs", """[{"id":"first","title":"First","url":"https://first.example/watch"},{"id":"second","title":"Second","url":"https://second.example/watch"}]""")
+            .putInt("current_tab_index", 1).commit()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val web = controller.get().findViewById<WebView>(R.id.webView)
+            awaitMainCondition { web.url == "https://second.example/watch" }
+            assertEquals(2, TabManager.getTabs().size)
+            assertEquals("second", TabManager.getCurrentTab()!!.id)
+            assertEquals("Second", TabManager.getCurrentTab()!!.title)
+        } finally { controller.pause().stop().destroy() }
+    }
     @Test fun processDeathWithSavedBundleRestoresSelectedRegularTab() {
         TabManager.addTab("https://first.example/watch", "First")
         TabManager.addTab("https://second.example/watch", "Second")

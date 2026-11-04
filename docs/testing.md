@@ -396,3 +396,22 @@ Manage Sources, Force Update and Clear controls. `VBrowserFilterMemory` Logcat e
 Java heap usage/limit, rule count and source failure count at cold load and after update.
 Those are point-in-time measurements, not peak-memory benchmarks. Repeat after process death
 to ensure cached updates cannot recreate the startup blank screen.
+
+## Release session restoration
+
+Regular tab restoration reads the existing list-shaped JSON as a concrete `Tab[]` class.
+The previous anonymous `TypeToken<List<Tab>>` lost its generic signature under R8, throwing
+on release startup and falling back to Google despite saved tabs. Debug-only tests could
+not detect that shrinker failure. The storage schema is unchanged; incognito stays ephemeral.
+
+`MainActivitySessionRestoreTest` covers a cold launcher start from existing JSON, selected
+tab restoration with an Android saved Bundle, and ignored teardown callbacks. Also test a
+minified release APK: open two different pages, select one, fully stop the app, then launch
+without an external URL. The selected page and tab count must survive. Repeat after a swipe
+from Recents; an intentional new tab should still start at the default page. Check Logcat
+for restoration exceptions. Tabs already overwritten by a previous fallback cannot be recovered.
+
+Local validation passed 333 JVM tests and the release APK build. A minified release emulator
+smoke check opened `https://example.com/session-restore-check`, fully stopped the process,
+and launched with MAIN/LAUNCHER and no data URL. The browser restored example.com with no
+TypeToken restoration exception. The user also confirmed the fix works on AYN Thor and Pixel.
