@@ -66,6 +66,7 @@
             android:exported="false" />
             
         <!-- Content Stream Contract: Exposes current page data to companion apps -->
+        <service android:name=".network.FilterUpdateService" android:exported="false" />
         <provider
             android:name=".data.BrowserContentProvider"
             android:authorities="com.squirrelly.slimbrowser.provider"

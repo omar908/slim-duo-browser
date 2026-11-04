@@ -20,3 +20,4 @@ deploymentTargetDropDown.xml
 render.experimental.xml
 favorite.xml
 /app/release/
+/.tools/

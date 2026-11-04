@@ -1,0 +1,73 @@
+package com.squirrelly.slimbrowser.ui
+
+import android.content.Context
+import android.os.Bundle
+import android.webkit.WebView
+import androidx.test.core.app.ApplicationProvider
+import com.squirrelly.slimbrowser.R
+import com.squirrelly.slimbrowser.data.TabManager
+import com.squirrelly.slimbrowser.testutil.awaitMainCondition
+import org.junit.Assert.*
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class MainActivitySessionRestoreTest {
+    private val context get() = ApplicationProvider.getApplicationContext<Context>()
+    @Before fun reset() {
+        context.getSharedPreferences("slimbrowser_prefs", 0).edit().putBoolean("auto_update_blocklist", false).commit()
+        context.getSharedPreferences("slimbrowser_tabs", 0).edit().clear().commit()
+        TabManager.setStorageSuffix("")
+        emptyMemory()
+    }
+    private fun emptyMemory() {
+        (TabManager::class.java.getDeclaredField("tabs").apply { isAccessible = true }.get(TabManager) as MutableList<*>).clear()
+    }
+    @Test fun coldLauncherStartRestoresExistingJsonAndSelectedPage() {
+        // Existing released versions wrote this list-shaped JSON. Keep it readable.
+        context.getSharedPreferences("slimbrowser_tabs", 0).edit()
+            .putString("open_tabs", """[{"id":"first","title":"First","url":"https://first.example/watch"},{"id":"second","title":"Second","url":"https://second.example/watch"}]""")
+            .putInt("current_tab_index", 1).commit()
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val web = controller.get().findViewById<WebView>(R.id.webView)
+            awaitMainCondition { web.url == "https://second.example/watch" }
+            assertEquals(2, TabManager.getTabs().size)
+            assertEquals("second", TabManager.getCurrentTab()!!.id)
+            assertEquals("Second", TabManager.getCurrentTab()!!.title)
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun processDeathWithSavedBundleRestoresSelectedRegularTab() {
+        TabManager.addTab("https://first.example/watch", "First")
+        TabManager.addTab("https://second.example/watch", "Second")
+        TabManager.switchTo(0)
+        TabManager.saveState(context)
+        emptyMemory() // A new process has no singleton tabs even when Android supplies a Bundle.
+        val controller = Robolectric.buildActivity(MainActivity::class.java).create(Bundle()).start().resume().visible()
+        try {
+            val web = controller.get().findViewById<WebView>(R.id.webView)
+            awaitMainCondition { web.url == "https://first.example/watch" }
+            assertEquals(2, TabManager.getTabs().size)
+            assertEquals(0, TabManager.currentTabIndex)
+        } finally { controller.pause().stop().destroy() }
+    }
+    @Test fun teardownCallbacksCannotReplaceTheSavedPageWithBlank() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        val activity = controller.get()
+        val web = activity.findViewById<WebView>(R.id.webView)
+        val client = web.webViewClient
+        MainActivity::class.java.getDeclaredMethod("loadBrowserUrl", String::class.java).apply { isAccessible = true }
+            .invoke(activity, "https://publisher.example/watch")
+        awaitMainCondition { web.url == "https://publisher.example/watch" }
+        controller.pause().stop().destroy()
+        client.doUpdateVisitedHistory(web, "about:blank", false)
+        emptyMemory()
+        TabManager.restoreState(context)
+        assertEquals("https://publisher.example/watch", TabManager.getCurrentTab()!!.url)
+    }
+}

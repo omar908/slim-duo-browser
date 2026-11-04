@@ -14,15 +14,23 @@ import okhttp3.Request
 import android.net.Uri
 import android.widget.Toast
 import android.content.Intent
+import com.squirrelly.slimbrowser.privacy.*
+import com.squirrelly.slimbrowser.ui.bottomscreen.SiteControlsView
 
 open class SettingsActivity : AppCompatActivity() {
 
+    private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var changingSources = false
     private lateinit var tvStatus: TextView
     private lateinit var tvProgress: TextView
     private lateinit var tvCurrentDns: TextView
     private lateinit var btnUpdate: Button
     private lateinit var btnChangeDns: Button
     private lateinit var btnTestDns: Button
+    private lateinit var privacyProfile: PrivacyProfile
+    private lateinit var filterUpdater: com.squirrelly.slimbrowser.network.FilterUpdateClient
+    private var cspProbe: CspScriptProbe? = null
+    private var cspProbeDialog: androidx.appcompat.app.AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Apply Dynamic Colors (Material You)
@@ -30,6 +38,7 @@ open class SettingsActivity : AppCompatActivity() {
         super.onCreate(savedInstanceState)
 
         val isIncognito = intent.getBooleanExtra("is_incognito", false)
+        privacyProfile = BrowserPrivacy.profile(this, isIncognito)
         if (isIncognito) {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         }
@@ -52,9 +61,8 @@ open class SettingsActivity : AppCompatActivity() {
         }
 
         btnUpdate.setOnClickListener {
-            if (NetworkManager.isUpdating()) {
-                // "Unless force stopping it then a pull is allowed"
-                NetworkManager.cancelUpdate()
+            if (filterUpdater.updating) {
+                filterUpdater.cancel()
                 refreshUI()
             } else {
                 startUpdate()
@@ -79,31 +87,77 @@ open class SettingsActivity : AppCompatActivity() {
         val switchAutoUpdate = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchAutoUpdate)
         
         if (switchEnableAdBlock != null) {
-            val isEnabled = adPrefs.getBoolean("enable_ad_block", true)
+            val isEnabled = privacyProfile.store.snapshot.global.adBlockEnabledByDefault
             switchEnableAdBlock.isChecked = isEnabled
+            switchEnableAdBlock.isEnabled = privacyProfile.canEdit
             
             // Initial Visibility
-            val visibility = if (isEnabled) View.VISIBLE else View.GONE
+            val visibility = View.VISIBLE // Site overrides can enable AdBlock even when the default is off.
             switchAutoUpdate?.visibility = visibility
             btnUpdate.visibility = visibility
             tvStatus.visibility = visibility
             
             switchEnableAdBlock.setOnCheckedChangeListener { _, isChecked ->
-                adPrefs.edit().putBoolean("enable_ad_block", isChecked).apply()
-                
-                if (!isChecked) {
-                    clearBrowserCache()
-                    android.widget.Toast.makeText(this, "AdBlocking Disabled & Cache Cleared", android.widget.Toast.LENGTH_SHORT).show()
+                if (privacyProfile.store.snapshot.global.adBlockEnabledByDefault != isChecked) {
+                    try { privacyProfile.setAdBlockDefault(isChecked) }
+                    catch (_: RuntimeException) {
+                        switchEnableAdBlock.isChecked = privacyProfile.store.snapshot.global.adBlockEnabledByDefault
+                        Toast.makeText(this, R.string.privacy_edit_error, Toast.LENGTH_LONG).show()
+                    }
                 }
-                
-                // Toggle dependencies
-                val v = if (isChecked) View.VISIBLE else View.GONE
-                switchAutoUpdate?.visibility = v
-                btnUpdate.visibility = v
-                tvStatus.visibility = v
-                findViewById<View>(R.id.btnManageSources).visibility = v
             }
         }
+
+        findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchEnableNoScript).apply {
+            isChecked = privacyProfile.store.snapshot.global.noScriptEnabledByDefault
+            isEnabled = privacyProfile.canEdit
+            setOnCheckedChangeListener { _, checked ->
+                if (privacyProfile.store.snapshot.global.noScriptEnabledByDefault != checked) {
+                    try { privacyProfile.setNoScriptDefault(checked) }
+                    catch (_: RuntimeException) {
+                        isChecked = privacyProfile.store.snapshot.global.noScriptEnabledByDefault
+                        Toast.makeText(this@SettingsActivity, R.string.privacy_edit_error, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        val contentDefaults = findViewById<View>(R.id.btnNoScriptDefaults)
+        findViewById<View>(R.id.btnCspScriptCheck).setOnClickListener { showCspScriptCheck() }
+        privacyProfile.state.observe(this) {
+            contentDefaults.isEnabled = privacyProfile.canEdit && it.global.noScriptEnabledByDefault
+        }
+        contentDefaults.setOnClickListener {
+            val types = ControlledContent.values()
+            val labels = listOf(R.string.privacy_content_script, R.string.privacy_content_frame, R.string.privacy_content_font, R.string.privacy_content_media)
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_content_defaults)
+                .setItems(types.mapIndexed { index, type -> "${getString(labels[index])}: ${privacyProfile.store.snapshot.global.permission(type)}" }.toTypedArray()) { _, index ->
+                    val type = types[index]
+                    androidx.appcompat.app.AlertDialog.Builder(this).setTitle(getString(labels[index]))
+                        .setItems(arrayOf(getString(R.string.privacy_permission_allow), getString(R.string.privacy_permission_block))) { _, choice ->
+                            try { privacyProfile.setContentDefault(type, if (choice == 0) ContentPermission.ALLOW else ContentPermission.BLOCK) }
+                            catch (_: RuntimeException) { Toast.makeText(this, R.string.privacy_edit_error, Toast.LENGTH_LONG).show() }
+                        }.show()
+                }.show()
+        }
+        findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchQueueNavigation).apply {
+            isChecked = privacyProfile.queueAutomaticNavigations
+            setOnCheckedChangeListener { _, checked -> privacyProfile.setQueueAutomaticNavigations(checked) }
+        }
+        val site = intent.getStringExtra(PrivacyProfile.SITE_EXTRA)?.let { SiteKey.fromUrl(it) }
+        findViewById<View>(R.id.btnCurrentSitePolicy).apply {
+            isEnabled = site != null
+            setOnClickListener { if (site != null) showSiteControls(site, intent.getStringExtra(PrivacyProfile.TAB_EXTRA)) }
+        }
+        findViewById<View>(R.id.btnSavedSitePolicies).setOnClickListener {
+            val sites = privacyProfile.store.snapshot.sites.filterValues { it != SiteContentPolicy() }.keys.sortedBy { it.origin }
+            if (sites.isEmpty()) Toast.makeText(this, R.string.privacy_no_saved_sites, Toast.LENGTH_SHORT).show()
+            else androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_saved_sites)
+                .setItems(sites.map { it.origin }.toTypedArray()) { _, index ->
+                    val target = sites[index]
+                    showSiteControls(target, if (target == site) intent.getStringExtra(PrivacyProfile.TAB_EXTRA) else null)
+                }.show()
+        }
+        if (!privacyProfile.canEdit) findViewById<TextView>(R.id.tvPrivacyNotice).setText(R.string.privacy_storage_error)
 
         // Auto Update Blocklist Switch
         if (switchAutoUpdate != null) {
@@ -185,6 +239,28 @@ open class SettingsActivity : AppCompatActivity() {
             testDnsConnection()
         }
 
+        findViewById<Button>(R.id.btnRequestTrace).setOnClickListener { showRequestTrace() }
+        findViewById<Button>(R.id.btnFilteringLicenses).setOnClickListener {
+            val text = TextView(this).apply {
+                setTextIsSelectable(true); setPadding(24, 12, 24, 12)
+                text = assets.open("filtering-notices.txt").bufferedReader().use { it.readText() }
+            }
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Filtering engine licenses")
+                .setView(android.widget.ScrollView(this).apply { addView(text) })
+                .setPositiveButton(android.R.string.ok, null).show()
+        }
+        filterUpdater = com.squirrelly.slimbrowser.network.FilterUpdateClient(this,
+            changed = { refreshUI() },
+            progress = { tvProgress.visibility = View.VISIBLE; tvProgress.text = it },
+            finished = { success ->
+                Toast.makeText(this, if (success) "Filter sources updated. Reload the page to apply."
+                    else "Update incomplete. See source details.", Toast.LENGTH_LONG).show()
+            }, privateReader = privacyProfile.incognito)
+        settingsScope.launch {
+            withContext(Dispatchers.IO) { NetworkManager.initializeFilters(applicationContext) }
+            filterUpdater.connect()
+            refreshUI()
+        }
         refreshUI()
     }
     
@@ -194,6 +270,7 @@ open class SettingsActivity : AppCompatActivity() {
         dialog.setContentView(view)
 
         val btnAdd = view.findViewById<Button>(R.id.btnAddAdBlockSource)
+        btnAdd.isEnabled = !privacyProfile.incognito
         btnAdd.setOnClickListener {
             dialog.dismiss()
             showAddSourceDialog()
@@ -212,16 +289,42 @@ open class SettingsActivity : AppCompatActivity() {
             override fun onBindViewHolder(holder: AdBlockViewHolder, position: Int) {
                 val source = sources[position]
                 holder.tvName.text = source.name
-                holder.tvUrl.text = source.url
+                val report = NetworkManager.getSourceReports(this@SettingsActivity)[source.url]
+                holder.tvUrl.text = source.url + (report?.let {
+                    "\n${it.status}: ${it.accepted} supported, ${it.skipped} skipped" +
+                        (it.message?.let { message -> "\n$message" } ?: "")
+                } ?: "\nDisabled or cleared")
+                holder.switchEnabled.isEnabled = !privacyProfile.incognito && !changingSources && !filterUpdater.updating
                 
                 holder.switchEnabled.setOnCheckedChangeListener(null) // PREVENT RECYCLING TRIGGER
                 holder.switchEnabled.isChecked = NetworkManager.isSourceEnabled(this@SettingsActivity, source.url)
                 holder.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
-                    NetworkManager.setSourceEnabled(this@SettingsActivity, source.url, isChecked)
+                    if (changingSources) return@setOnCheckedChangeListener
+                    changingSources = true
+                    btnAdd.isEnabled = false
+                    holder.switchEnabled.isEnabled = false
+                    notifyDataSetChanged()
+                    refreshUI()
+                    settingsScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { NetworkManager.setSourceEnabled(applicationContext, source.url, isChecked) }
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (_: RuntimeException) {
+                            Toast.makeText(this@SettingsActivity, "Could not apply source selection. Reopen Settings and retry.", Toast.LENGTH_LONG).show()
+                        } finally {
+                            changingSources = false
+                            if (!isDestroyed) {
+                                btnAdd.isEnabled = !privacyProfile.incognito
+                                notifyDataSetChanged()
+                                refreshUI()
+                            }
+                        }
+                    }
                 }
 
-                if (!source.isDefault) {
+                if (!source.isDefault && !privacyProfile.incognito) {
                     holder.btnDelete.visibility = View.VISIBLE
+                    holder.btnDelete.isEnabled = !changingSources
                     holder.btnDelete.setOnClickListener {
                         androidx.appcompat.app.AlertDialog.Builder(this@SettingsActivity)
                             .setTitle("Remove Source?")
@@ -262,12 +365,12 @@ open class SettingsActivity : AppCompatActivity() {
             .setView(input)
             .setPositiveButton("Add") { _, _ ->
                 val url = input.text.toString().trim()
-                if (url.isNotEmpty() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                if (url.startsWith("https://") && Uri.parse(url).host != null && NetworkManager.getAllSources(this).size < FilterSourceRepository.MAX_SOURCES) {
                     NetworkManager.addCustomSource(this, url)
                     android.widget.Toast.makeText(this, "Added. Force Update to apply.", android.widget.Toast.LENGTH_SHORT).show()
                     showManageSourcesDialog() // Re-open
                 } else {
-                    android.widget.Toast.makeText(this, "Invalid URL", android.widget.Toast.LENGTH_SHORT).show()
+                    android.widget.Toast.makeText(this, "Use a valid HTTPS URL (maximum 40 sources)", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
             .setNegativeButton("Cancel") { _, _ -> showManageSourcesDialog() }
@@ -295,42 +398,8 @@ open class SettingsActivity : AppCompatActivity() {
     private fun startUpdate() {
         tvProgress.visibility = View.VISIBLE
         tvProgress.text = "Starting download..."
-        
-        NetworkManager.downloadAndUpdateBlocklists(this, object : NetworkManager.UpdateListener {
-            override fun onProgress(message: String) {
-                runOnUiThread {
-                    tvProgress.text = message
-                }
-            }
-
-            override fun onFinished(success: Boolean, count: Int) {
-                runOnUiThread {
-                    tvProgress.visibility = View.GONE
-                    
-                    // Explicitly reset button state because job might still be structurally "active"
-                    btnUpdate.text = "Force Update Blocklist"
-                    btnUpdate.isEnabled = true
-                    
-                    val msg = if (success) "Update Complete! $count rules." else "Update Failed."
-                    android.widget.Toast.makeText(this@SettingsActivity, msg, android.widget.Toast.LENGTH_LONG).show()
-                    
-                    // Refresh labels (timestamps etc)
-                    // We call refreshUI but prevent it from reverting the button if checking isUpdating
-                    // Actually, refreshUI checks isUpdating.
-                    // If isUpdating is TRUE, it reverts to CANCEL.
-                    // So we must rely on NetworkManager finishing soon.
-                    // Or we assume that by the time we click again, it's done.
-                    // Let's just update the status text manually here to be safe.
-                    val timeString = DateUtils.getRelativeTimeSpanString(System.currentTimeMillis())
-                    val countString = NumberFormat.getInstance().format(count.toLong())
-                    tvStatus.text = "Rules Loaded: $countString\nLast Updated: $timeString"
-                }
-            }
-        })
-        
-        refreshUI()
+        filterUpdater.update()
     }
-
     private fun showDnsSelectionDialog() {
         val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.dialog_dns_selection, null)
@@ -454,31 +523,131 @@ open class SettingsActivity : AppCompatActivity() {
     }
 
     private fun refreshUI() {
+        findViewById<View>(R.id.btnRequestTrace).isEnabled = NetworkManager.isFilteringReady()
+        val lastUpdated = if (NetworkManager.isFilteringReady()) NetworkManager.getLastUpdated(this) else 0
         val count = NetworkManager.getBlocklistCount()
-        val lastUpdated = NetworkManager.getLastUpdated(this)
-        val isUpdating = NetworkManager.isUpdating()
+        val isUpdating = ::filterUpdater.isInitialized && filterUpdater.updating
         val selectedDns = NetworkManager.getSelectedDns(this)
 
         val timeString = if (lastUpdated == 0L) "Never" else DateUtils.getRelativeTimeSpanString(lastUpdated)
         val countString = NumberFormat.getInstance().format(count.toLong())
 
         tvStatus.text = "Rules Loaded: $countString\nLast Updated: $timeString"
+        tvStatus.append("\nEngine: ${NetworkManager.filteringEngineName()}")
+        NetworkManager.activeRules().healthError?.let { tvStatus.append("\n$it") }
+        val decisions = privacyProfile.adBlockDiagnostics.snapshot()
+        val blocked = decisions.getValue(AdBlockRequestReason.FILTER_RULE)
+        val matched = blocked + decisions.getValue(AdBlockRequestReason.NO_MATCH)
+        tvStatus.append("\n\nRequest diagnostics (this process session)" +
+            "\nObserved: ${decisions.values.sum()} · Blocked: $blocked" +
+            "\nRules evaluated: $matched · No match: ${decisions.getValue(AdBlockRequestReason.NO_MATCH)}" +
+            "\nAdBlock Off: ${decisions.getValue(AdBlockRequestReason.DISABLED)}" +
+            "\nSite exceptions: ${decisions.getValue(AdBlockRequestReason.SITE_EXCEPTION)}" +
+            "\nFirst-party bypass: ${decisions.getValue(AdBlockRequestReason.FIRST_PARTY)}" +
+            "\nUnsupported URLs: ${decisions.getValue(AdBlockRequestReason.UNSUPPORTED_URL)}")
         tvCurrentDns.text = "Current DNS: ${selectedDns.name}\n${selectedDns.url}"
 
-        val adBlockEnabled = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE).getBoolean("enable_ad_block", true)
-        val visibility = if (adBlockEnabled) View.VISIBLE else View.GONE
+        val visibility = View.VISIBLE
         findViewById<View>(R.id.btnManageSources).visibility = visibility
+        findViewById<View>(R.id.btnManageSources).isEnabled = NetworkManager.isFilteringReady() && !changingSources
         findViewById<View>(R.id.switchAutoUpdate).visibility = visibility
         btnUpdate.visibility = visibility
         tvStatus.visibility = visibility
+        findViewById<View>(R.id.btnClearBlocklist).isEnabled = NetworkManager.isFilteringReady() && !privacyProfile.incognito && !changingSources
+        findViewById<View>(R.id.switchAutoUpdate).isEnabled = !privacyProfile.incognito
+        if (privacyProfile.incognito) {
+            tvStatus.append("\nSource selection and clearing are available in regular Settings.")
+        }
 
         if (isUpdating) {
             btnUpdate.text = "Cancel / Stop Update"
-            btnUpdate.isEnabled = true // "Force stopping it"
+            btnUpdate.isEnabled = filterUpdater.connected
         } else {
             btnUpdate.text = "Force Update Blocklist"
-            btnUpdate.isEnabled = true
+            btnUpdate.isEnabled = ::filterUpdater.isInitialized && filterUpdater.connected && !changingSources
         }
+    }
+
+    private fun showRequestTrace() {
+        val trace = privacyProfile.requestTrace
+        val snapshot = trace.snapshot()
+        val report = buildString {
+            appendLine("Request trace: ${if (snapshot.recording) "recording" else "stopped"}")
+            appendLine("${snapshot.entries.size}/200 entries; ${snapshot.dropped} older entries dropped.")
+            appendLine("Memory only; expires 10 minutes after starting. Hosts only, no paths/queries/headers.")
+            appendLine("Rule matches on FIRST_PARTY/navigation entries are shadow checks, not blocked requests.")
+            appendLine("Profile: ${if (privacyProfile.incognito) "private" else "regular"}; Queue: ${privacyProfile.queueAutomaticNavigations}")
+            appendLine("Rules: ${NetworkManager.getBlocklistCount()}")
+            appendLine("Engine: ${NetworkManager.filteringEngineName()}")
+            NetworkManager.getSourceReports(this@SettingsActivity).values.forEach {
+                appendLine("Source ${RequestTrace.sourceLabel(it.id)}: ${it.status}; ${it.accepted} supported; ${it.skipped} skipped")
+            }
+            snapshot.entries.forEach {
+                appendLine("${it.sequence} ${it.action} page=${it.pageHost ?: "-"} host=${it.resourceHost ?: "-"} ${it.type} " +
+                    "adBlock=${it.reason ?: "-"} ruleBlocked=${it.ruleBlocked ?: "-"} source=${it.source ?: "-"} line=${it.line ?: "-"} " +
+                    "noScript=${it.noScript?.permission ?: "-"} policySource=${it.noScript?.source ?: "-"} contentReason=${it.noScript?.reason ?: "-"}")
+            }
+        }
+        val text = TextView(this).apply {
+            this.text = report; setTextIsSelectable(true); setPadding(24, 12, 24, 12)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Request trace")
+            .setView(android.widget.ScrollView(this).apply { addView(text) })
+            .setPositiveButton(if (snapshot.recording) "Stop capture" else "Start new capture") { _, _ ->
+                if (snapshot.recording) trace.stop() else trace.start()
+            }
+            .setNegativeButton("Clear") { _, _ -> trace.clear() }
+            .setNeutralButton("Copy") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Request trace", report))
+                Toast.makeText(this, "Trace copied. Hostnames may reveal sites you visited.", Toast.LENGTH_LONG).show()
+            }.show()
+    }
+
+    override fun onDestroy() {
+        cspProbeDialog?.dismiss()
+        cspProbe?.close()
+        cspProbe = null
+        settingsScope.cancel()
+        if (::filterUpdater.isInitialized) filterUpdater.close()
+        super.onDestroy()
+    }
+
+    private fun showCspScriptCheck() {
+        cspProbeDialog?.dismiss()
+        val column = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(24, 12, 24, 12) }
+        val result = TextView(this).apply {
+            id = R.id.privacy_csp_result
+            text = getString(R.string.privacy_csp_check_running)
+        }
+        column.addView(result)
+        val probe = CspScriptProbe(this) { outcome ->
+            result.text = outcome.message + "\n\n" + getString(R.string.privacy_csp_check_limits)
+        }
+        cspProbe = probe
+        column.addView(probe.view, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, (140 * resources.displayMetrics.density).toInt()))
+        cspProbeDialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_csp_check)
+            .setView(android.widget.ScrollView(this).apply { addView(column) }).setPositiveButton(android.R.string.ok, null).create().also { dialog ->
+                dialog.setOnDismissListener { probe.close(); if (cspProbe === probe) { cspProbe = null; cspProbeDialog = null } }
+                dialog.show()
+            }
+        probe.start()
+    }
+
+    private fun showSiteControls(site: SiteKey, tabId: String?) {
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val page = BrowserPageContext(tabId, site.origin)
+        val controls = SiteControlsView(dialog.context, this, privacyProfile) {
+            if (tabId != null) {
+                privacyProfile.requestReload(page)
+                dialog.dismiss()
+                finish()
+            } else dialog.dismiss()
+        }
+        controls.bind(page)
+        dialog.setContentView(controls)
+        dialog.setOnDismissListener { controls.close() }
+        dialog.show()
     }
 
     override fun onStart() {

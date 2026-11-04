@@ -1,7 +1,6 @@
 package com.squirrelly.slimbrowser.ui
 
 import android.app.Activity
-import android.graphics.Rect
 import androidx.test.core.app.ActivityScenario
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.action.ViewActions.click
@@ -32,7 +31,7 @@ class DualScreenNavigatorTest {
     private fun simulateHorizontalFold(activity: Activity) {
         val hinge = TestFoldingFeature(
             activity = activity,
-            bounds = Rect(0, 1000, 1080, 1000),
+            // Window testing 1.2 computes bounds from the actual Activity dimensions.
             state = FoldingFeature.State.FLAT,
             orientation = FoldingFeature.Orientation.HORIZONTAL
         )
