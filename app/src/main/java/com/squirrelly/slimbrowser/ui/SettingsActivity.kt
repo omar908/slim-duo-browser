@@ -29,6 +29,8 @@ open class SettingsActivity : AppCompatActivity() {
     private lateinit var btnTestDns: Button
     private lateinit var privacyProfile: PrivacyProfile
     private lateinit var filterUpdater: com.squirrelly.slimbrowser.network.FilterUpdateClient
+    private var cspProbe: CspScriptProbe? = null
+    private var cspProbeDialog: androidx.appcompat.app.AlertDialog? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         // Apply Dynamic Colors (Material You)
@@ -120,6 +122,7 @@ open class SettingsActivity : AppCompatActivity() {
             }
         }
         val contentDefaults = findViewById<View>(R.id.btnNoScriptDefaults)
+        findViewById<View>(R.id.btnCspScriptCheck).setOnClickListener { showCspScriptCheck() }
         privacyProfile.state.observe(this) {
             contentDefaults.isEnabled = privacyProfile.canEdit && it.global.noScriptEnabledByDefault
         }
@@ -602,9 +605,33 @@ open class SettingsActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        cspProbeDialog?.dismiss()
+        cspProbe?.close()
+        cspProbe = null
         settingsScope.cancel()
         if (::filterUpdater.isInitialized) filterUpdater.close()
         super.onDestroy()
+    }
+
+    private fun showCspScriptCheck() {
+        cspProbeDialog?.dismiss()
+        val column = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(24, 12, 24, 12) }
+        val result = TextView(this).apply {
+            id = R.id.privacy_csp_result
+            text = getString(R.string.privacy_csp_check_running)
+        }
+        column.addView(result)
+        val probe = CspScriptProbe(this) { outcome ->
+            result.text = outcome.message + "\n\n" + getString(R.string.privacy_csp_check_limits)
+        }
+        cspProbe = probe
+        column.addView(probe.view, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, (140 * resources.displayMetrics.density).toInt()))
+        cspProbeDialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_csp_check)
+            .setView(android.widget.ScrollView(this).apply { addView(column) }).setPositiveButton(android.R.string.ok, null).create().also { dialog ->
+                dialog.setOnDismissListener { probe.close(); if (cspProbe === probe) { cspProbe = null; cspProbeDialog = null } }
+                dialog.show()
+            }
+        probe.start()
     }
 
     private fun showSiteControls(site: SiteKey, tabId: String?) {

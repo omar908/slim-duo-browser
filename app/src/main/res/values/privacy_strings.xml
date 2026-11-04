@@ -21,6 +21,9 @@
     <string name="privacy_no_observations">No observed requests for this site and tab.</string>
     <string name="privacy_observed_count">Showing %1$d of %2$d aggregate rows; %3$d observations omitted at the 128-row limit.</string>
     <string name="privacy_observed_show_all">Show all observed rows</string>
+    <string name="privacy_csp_check">Check selective script support</string>
+    <string name="privacy_csp_check_running">Running an offline check with synthetic pages. No browsing data or saved permissions are used.</string>
+    <string name="privacy_csp_check_limits">This checks CSP on controlled responses only. It does not enable strict script-host permissions for browsing. Native loading, redirects, form submissions, frames, cache and worker delivery still need a consistent enforcement path.</string>
     <string name="privacy_request_permissions_help">Exact site origin; host overrides also match the exact resource host and content type. These control classified network requests, not embedded data, blob URLs or cached/worker execution. Enable NoScript for this site before editing. A temporary site-wide choice takes precedence over saved host permissions.</string>
     <string name="privacy_external_scripts_help">External script requests only. Allowing this host cannot enable scripts when page scripting is blocked. With page scripting allowed, inline scripts and event handlers remain allowed; this is not an execution allowlist. Unknown types and later redirect targets are not covered. AdBlock remains independent.</string>
     <string name="privacy_noscript_label">NoScript · page JavaScript</string>

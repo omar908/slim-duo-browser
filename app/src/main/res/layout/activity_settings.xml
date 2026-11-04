@@ -209,6 +209,12 @@
         android:layout_height="wrap_content"
         android:text="@string/privacy_content_defaults" />
 
+    <Button
+        android:id="@+id/btnCspScriptCheck"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_csp_check" />
+
     <!-- Auto Update Blocklist -->
     <Button
         android:id="@+id/btnFilteringLicenses"

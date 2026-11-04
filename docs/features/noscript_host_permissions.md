@@ -1,5 +1,9 @@
 # NoScript content controls and observed resource hosts
 
+The [CSP delivery follow-up](noscript_csp_delivery.md) now records the strict-policy compiler,
+delivery limitations, publisher-policy header fix and offline device check. The request
+controls below retain their established behavior and remain distinct from execution trust.
+
 This follows the [whole-page script slice](noscript_script_control.md), which the user tested
 on Pixel and confirmed disables JavaScript. The current slice adds independent global content
 defaults, saved/temporary site and exact-host/type overrides, and a current-navigation resource

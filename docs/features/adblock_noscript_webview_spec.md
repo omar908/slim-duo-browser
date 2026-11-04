@@ -9,6 +9,9 @@
 > request-versus-execution limits, also confirmed working by the user on Pixel. NoScript
 > remains off by default. See the current rollout below.
 > Cosmetic filtering and stronger selective-script/worker isolation remain pending.
+> The [CSP delivery follow-up](noscript_csp_delivery.md) adds a strict-policy research compiler,
+> explicit delivery gates, a DoH CSP-header preservation fix and a device-runnable offline check.
+> It does not enable strict host execution permissions on arbitrary pages.
 > **Purpose:** Revamp built-in ad/tracker filtering and add NoScript-style content
 > permissions, with global defaults and site-level overrides.
 
@@ -28,6 +31,7 @@ as one indivisible release:
 
 The [NoScript host permissions and observations](noscript_host_permissions.md) follow-up was
 confirmed working on Pixel. Thor-specific panel/display validation remains open.
+The next device gate is the [CSP support check and DoH compatibility checklist](noscript_csp_delivery.md#device-gate).
 The earlier [whole-page script slice](noscript_script_control.md) passed its emulator cases,
 minified release UI check and the user's Pixel check. The follow-up keeps that strong page
 switch while adding explicitly labelled request controls. A CSP research fixture demonstrates

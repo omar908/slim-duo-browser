@@ -556,20 +556,13 @@ object NetworkManager {
             val contentTypeAndCharset = parseContentType(response.header("Content-Type"))
             
             // Map headers for WebView
-            val responseHeaders = mutableMapOf<String, String>()
+            val responseHeaders = WebResponseHeaders.combine(response.headers.map { it.first to it.second })
             val cookieManager = android.webkit.CookieManager.getInstance()
             
             response.headers.forEach { pair ->
                 val name = pair.first
                 val value = pair.second
                 
-                // MULTI-VALUE HEADER HANDLING (especially Set-Cookie)
-                if (responseHeaders.containsKey(name)) {
-                    responseHeaders[name] = responseHeaders[name] + "; " + value
-                } else {
-                    responseHeaders[name] = value
-                }
-
                 // SYNC COOKIES BACK: Critical for Cloudflare challenge persistence
                 if (name.equals("Set-Cookie", ignoreCase = true)) {
                     cookieManager.setCookie(url, value)

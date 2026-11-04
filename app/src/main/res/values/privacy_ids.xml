@@ -16,4 +16,5 @@
     <item name="privacy_observed_rows" type="id" />
     <item name="privacy_permission_choice" type="id" />
     <item name="privacy_permission_temporary" type="id" />
+    <item name="privacy_csp_result" type="id" />
 </resources>

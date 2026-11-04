@@ -146,9 +146,16 @@ research fixture. Run all eight cases with debug/test APKs installed:
 adb shell am instrument -w -e class com.squirrelly.slimbrowser.privacy.WebViewPolicyPrototypeTest,com.squirrelly.slimbrowser.privacy.NoScriptNavigationInstrumentedTest,com.squirrelly.slimbrowser.privacy.CspScriptHostPrototypeTest com.squirrelly.slimbrowser.test/androidx.test.runner.AndroidJUnitRunner
 ```
 
-The CSP case proves selective external-script execution only in locally supplied responses;
+The CSP cases prove selective external-script execution only in locally supplied responses;
 it is not enabled on arbitrary browsing pages. The follow-up checklist covers the live
 request controls, host inventory, independent denials, persistence and private isolation.
+
+The [CSP delivery follow-up](features/noscript_csp_delivery.md) expands this to four CSP
+compiler/header fixtures plus the production offline probe. Add
+`com.squirrelly.slimbrowser.privacy.CspScriptProbeInstrumentedTest` to the class list above
+to run all twelve WebView cases. The targeted five-case command and manual device gate are
+in that document. JVM suites cover strict-policy precedence/budgets, unsupported delivery
+paths, CSP header preservation and report-only separation.
 
 The device-test APK compiled successfully locally. It also required fixing the existing
 foldable fixture to use the installed Window testing 1.2 API (computed window bounds).
