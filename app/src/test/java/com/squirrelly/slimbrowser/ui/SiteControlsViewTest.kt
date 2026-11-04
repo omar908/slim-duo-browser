@@ -109,4 +109,73 @@ class SiteControlsViewTest {
         assertEquals(SiteMode.DISABLE, profile.store.snapshot.sites[SiteKey.fromUrl("https://publisher.example")!!]!!.adBlockMode)
         assertEquals(1, reloads())
     }
+
+    @Test fun noScriptSavedAndTemporaryChoicesAreIndependentOfAdBlock() = withView { view, profile, reloads ->
+        val site = SiteKey.fromUrl("https://publisher.example")!!
+        profile.setAdBlockMode(site, "tab", SiteMode.DISABLE, false)
+        view.findViewById<Spinner>(R.id.privacy_noscript_mode).setSelection(SiteMode.ENABLE.ordinal)
+        view.findViewById<Button>(R.id.privacy_noscript_apply).performClick()
+        assertFalse(ContentPolicyResolver.mode(profile.store.snapshot, site, "tab", BlockingEngine.NOSCRIPT).enabled)
+        confirm()
+        assertFalse(BrowserNoScriptPolicy.javaScriptEnabled(profile.store.snapshot, BrowserPageContext("tab", site.origin)))
+        assertEquals(SiteMode.DISABLE, profile.store.snapshot.sites[site]!!.adBlockMode)
+        view.findViewById<CheckBox>(R.id.privacy_noscript_temporary).isChecked = true
+        view.findViewById<Spinner>(R.id.privacy_noscript_mode).setSelection(SiteMode.DISABLE.ordinal)
+        view.findViewById<Button>(R.id.privacy_noscript_apply).performClick()
+        confirm()
+        assertTrue(BrowserNoScriptPolicy.javaScriptEnabled(profile.store.snapshot, BrowserPageContext("tab", site.origin)))
+        view.findViewById<Button>(R.id.privacy_noscript_reset).performClick()
+        confirm()
+        assertEquals(SiteMode.DISABLE, profile.store.snapshot.sites[site]!!.adBlockMode)
+        assertTrue(profile.store.snapshot.temporary.isEmpty())
+        assertEquals(SiteMode.INHERIT, profile.store.snapshot.sites[site]!!.noScriptMode)
+        assertEquals(3, reloads())
+    }
+
+    @Test fun staleNoScriptConfirmationCannotChangeAnotherPage() = withView { view, profile, reloads ->
+        view.findViewById<Spinner>(R.id.privacy_noscript_mode).setSelection(SiteMode.ENABLE.ordinal)
+        view.findViewById<Button>(R.id.privacy_noscript_apply).performClick()
+        view.bind(BrowserPageContext("other-tab", "https://other.example"))
+        confirm()
+        assertTrue(profile.store.snapshot.sites.isEmpty())
+        assertEquals(0, reloads())
+    }
+
+    @Test fun contentEditorAppliesTemporaryCategoryOnlyAfterConfirmation() = withView { view, profile, reloads ->
+        val site = SiteKey.fromUrl("https://publisher.example")!!
+        profile.setNoScriptDefault(true)
+        view.findViewById<Button>(R.id.privacy_content_edit).performClick()
+        (ShadowDialog.getLatestDialog() as AlertDialog).listView.performItemClick(null, ControlledContent.MEDIA.ordinal, ControlledContent.MEDIA.ordinal.toLong())
+        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        dialog.findViewById<CheckBox>(R.id.privacy_permission_temporary)!!.isChecked = true
+        dialog.findViewById<Spinner>(R.id.privacy_permission_choice)!!.setSelection(2)
+        assertTrue(profile.store.snapshot.temporary.isEmpty())
+        confirm()
+        assertEquals(ContentPermission.BLOCK, profile.store.snapshot.temporary[TemporaryPolicyKey("tab", site)]!!.contentOverrides[ControlledContent.MEDIA])
+        assertEquals(1, reloads())
+        assertTrue(profile.store.snapshot.sites.isEmpty())
+    }
+
+    @Test fun observedHostEditorRejectsAnOldNavigationAndReleasesObservers() = withView { view, profile, reloads ->
+        profile.setNoScriptDefault(true)
+        val page = BrowserPageContext("tab", "https://publisher.example/watch", 1)
+        profile.beginObservation(page)
+        val classification = FilterRequestClassifier.describe("https://cdn.example/a.js", false, emptyMap())
+        profile.recordObservation(page, "https://cdn.example/a.js", classification,
+            BrowserAdBlockDecision(false, AdBlockRequestReason.NO_MATCH),
+            ContentPolicyDecision(ContentPermission.BLOCK, PolicySource.GLOBAL, ContentDecisionReason.CONTENT_PERMISSION), null)
+        shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(500))
+        val rows = view.findViewById<android.widget.LinearLayout>(R.id.privacy_observed_rows)
+        assertEquals(1, rows.childCount)
+        rows.getChildAt(0).performClick()
+        val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+        dialog.findViewById<Spinner>(R.id.privacy_permission_choice)!!.setSelection(1)
+        profile.beginObservation(page.copy(navigationId = 2))
+        confirm()
+        assertTrue(profile.store.snapshot.sites.isEmpty())
+        assertEquals(0, reloads())
+        assertTrue(profile.observations.hasObservers())
+        view.close()
+        assertFalse(profile.observations.hasObservers())
+    }
 }

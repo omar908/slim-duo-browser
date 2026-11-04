@@ -16,6 +16,27 @@ class PrivacyProfileTest {
     private val site = SiteKey.fromUrl("https://publisher.example")!!
     @Before fun clear() { prefs.edit().clear().commit() }
 
+    @Test fun contentAndHostCommandsRespectPrecedencePersistenceAndPrivateIsolation() {
+        val profile = PrivacyProfile(prefs, false)
+        profile.setNoScriptDefault(true)
+        profile.setContentDefault(ControlledContent.MEDIA, ContentPermission.BLOCK)
+        val host = ResourceHost.from("cdn.example")!!
+        profile.setContentPermission(site, "tab", ControlledContent.MEDIA, ContentPermission.ALLOW, false, host)
+        fun resolved(p: PrivacyProfile) = ContentPolicyResolver.content(p.store.snapshot, site, "tab", host, ControlledContent.MEDIA).permission
+        assertEquals(ContentPermission.ALLOW, resolved(profile))
+        profile.setContentPermission(site, "tab", ControlledContent.MEDIA, ContentPermission.BLOCK, true)
+        assertEquals(ContentPermission.BLOCK, resolved(profile))
+        val restarted = PrivacyProfile(prefs, false)
+        assertEquals(ContentPermission.ALLOW, resolved(restarted))
+        val before = prefs.all.toMap()
+        val private = PrivacyProfile(prefs, true)
+        private.setContentPermission(site, "tab", ControlledContent.MEDIA, ContentPermission.BLOCK, false, host)
+        assertEquals(before, prefs.all)
+        assertEquals(ContentPermission.BLOCK, resolved(private))
+        restarted.setContentPermission(site, "tab", ControlledContent.MEDIA, null, false, host)
+        assertEquals(ContentPermission.BLOCK, resolved(restarted))
+    }
+
     @Test fun defaultMigrationPreservesNavigationChoiceIndependentlyAcrossRestart() {
         for (original in listOf(true, false)) {
             prefs.edit().clear().putBoolean("enable_ad_block", original).commit()

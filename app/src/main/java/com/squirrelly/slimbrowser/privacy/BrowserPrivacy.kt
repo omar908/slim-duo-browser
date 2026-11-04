@@ -20,6 +20,7 @@ object BrowserPrivacy {
 
     @Synchronized fun endPrivateSession() {
         privateProfile?.requestTrace?.clear()
+        privateProfile?.clearObservations()
         privateProfile?.clearTemporary()
         privateProfile = null
     }
@@ -35,6 +36,28 @@ class PrivacyProfile(
     val store = ContentPolicyStore(persistence, incognito)
     val adBlockDiagnostics = AdBlockDiagnostics()
     val requestTrace = RequestTrace()
+    val observedResources = ObservedResources()
+    private val observedState = MutableLiveData(observedResources.snapshot())
+    val observations: LiveData<ObservedResourceSnapshot> = observedState
+    private val observationHandler = android.os.Handler(android.os.Looper.getMainLooper())
+    private val observationPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    fun beginObservation(page: BrowserPageContext) {
+        if (observedResources.begin(page)) observedState.value = observedResources.snapshot()
+    }
+    fun clearObservations() {
+        observationHandler.removeCallbacksAndMessages(null)
+        observationPending.set(false)
+        observedResources.clear()
+        observedState.value = observedResources.snapshot()
+    }
+    fun recordObservation(page: BrowserPageContext, url: String, classification: FilterRequestClassifier.Classification,
+                          adBlock: BrowserAdBlockDecision, noScript: ContentPolicyDecision, rule: AdBlockRuleDecision?) {
+        if (!observedResources.record(page, url, classification, adBlock, noScript, rule)) return
+        if (observationPending.compareAndSet(false, true)) observationHandler.postDelayed({
+            observationPending.set(false)
+            observedState.value = observedResources.snapshot()
+        }, 500)
+    }
     private val mutableState = MutableLiveData(store.snapshot)
     private var reloadRequest: BrowserPageContext? = null
     val state: LiveData<ContentPolicySnapshot> = mutableState
@@ -73,6 +96,22 @@ class PrivacyProfile(
     }
 
     fun resetAdBlock(site: SiteKey) = edit { store.resetSite(site, BlockingEngine.ADBLOCK) }
+    fun setNoScriptDefault(enabled: Boolean) = edit {
+        store.setGlobal(store.snapshot.global.copy(noScriptEnabledByDefault = enabled))
+    }
+    fun setNoScriptMode(site: SiteKey, tabId: String?, mode: SiteMode, temporary: Boolean) = edit {
+        if (temporary) store.setTemporaryMode(requireNotNull(tabId), site, BlockingEngine.NOSCRIPT, mode)
+        else store.setSiteMode(site, BlockingEngine.NOSCRIPT, mode)
+    }
+    fun resetNoScript(site: SiteKey) = edit { store.resetSite(site, BlockingEngine.NOSCRIPT) }
+    fun setContentDefault(type: ControlledContent, permission: ContentPermission) = edit {
+        store.setGlobal(store.snapshot.global.copy(contentDefaults = store.snapshot.global.contentDefaults + (type to permission)))
+    }
+    fun setContentPermission(site: SiteKey, tabId: String?, type: ControlledContent, permission: ContentPermission?,
+                             temporary: Boolean, host: ResourceHost? = null) = edit {
+        check(ContentPolicyResolver.mode(store.snapshot, site, tabId, BlockingEngine.NOSCRIPT).enabled) { "Enable NoScript before editing content permissions" }
+        store.setContent(site, tabId, type, permission, temporary, host)
+    }
     fun clearTemporary() = publish { store.clearTemporary() }
     fun closeTab(tabId: String) = publish { store.closeTab(tabId) }
 

@@ -64,6 +64,11 @@ class LinkNavigatorModuleTest {
                 pageData.value = BrowserPageState(status = BrowserPageState.Status.LOADING)
                 assertEquals(View.VISIBLE, restored.findViewById<View>(R.id.shimmerGroup).visibility)
                 assertTrue(viewModel.displayItems.value!!.isEmpty())
+                pageData.value = BrowserPageState(status = BrowserPageState.Status.SCRIPTS_DISABLED)
+                assertEquals(View.GONE, restored.findViewById<View>(R.id.shimmerGroup).visibility)
+                assertEquals(View.VISIBLE, restored.findViewById<View>(R.id.tvScriptsDisabledNotice).visibility)
+                pageData.value = BrowserPageState(status = BrowserPageState.Status.READY)
+                assertEquals(View.GONE, restored.findViewById<View>(R.id.tvScriptsDisabledNotice).visibility)
             } finally {
                 restored.close()
             }

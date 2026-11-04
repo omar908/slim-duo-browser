@@ -126,7 +126,29 @@ device/profile. The three synthetic-page cases verify JavaScript enabled/disable
 load and prove that denying an external script request does not deny inline execution.
 They never request real site content. They are a first enforcement probe, not evidence
 for complete NoScript parity or coverage of redirects, workers, cache, or all navigation
-paths. Those need additional device fixtures before live enforcement is enabled.
+paths. Those need additional device fixtures before expanding enforcement claims.
+
+All three prototype cases passed on the API 33 emulator. The next live slice and its
+production-Activity navigation fixtures are described in
+[NoScript script control](features/noscript_script_control.md), including the Thor/Pixel
+acceptance checklist and explicit limits. Run both classes after installing debug/test APKs:
+
+```sh
+adb shell am instrument -w -e class com.squirrelly.slimbrowser.privacy.WebViewPolicyPrototypeTest,com.squirrelly.slimbrowser.privacy.NoScriptNavigationInstrumentedTest com.squirrelly.slimbrowser.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The whole-page slice was subsequently verified on Pixel. The
+[content/host follow-up](features/noscript_host_permissions.md) adds the real production
+request gate to the Activity fixture, an external-host block/allow test, and a separate CSP
+research fixture. Run all eight cases with debug/test APKs installed:
+
+```sh
+adb shell am instrument -w -e class com.squirrelly.slimbrowser.privacy.WebViewPolicyPrototypeTest,com.squirrelly.slimbrowser.privacy.NoScriptNavigationInstrumentedTest,com.squirrelly.slimbrowser.privacy.CspScriptHostPrototypeTest com.squirrelly.slimbrowser.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The CSP case proves selective external-script execution only in locally supplied responses;
+it is not enabled on arbitrary browsing pages. The follow-up checklist covers the live
+request controls, host inventory, independent denials, persistence and private isolation.
 
 The device-test APK compiled successfully locally. It also required fixing the existing
 foldable fixture to use the installed Window testing 1.2 API (computed window bounds).

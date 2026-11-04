@@ -37,6 +37,8 @@ class LinkNavigatorModule(private val viewModel: LinkNavigatorViewModel) : Botto
             doAfterTextChanged { viewModel.setQuery(it?.toString() ?: "") }
         }
         services.page.observe(lifecycleOwner) { page ->
+            panel.findViewById<View>(R.id.tvScriptsDisabledNotice).visibility =
+                if (page.status == BrowserPageState.Status.SCRIPTS_DISABLED) View.VISIBLE else View.GONE
             viewModel.setLoading(page.status == BrowserPageState.Status.LOADING)
             viewModel.loadLinks(page.links)
         }

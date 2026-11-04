@@ -1,16 +1,44 @@
 # AdBlock & NoScript — Built-in Filtering and Site Policies
 
-> **Status:** AdBlock site-policy persistence and per-site overrides verified by the user
-> in a release APK on AYN Thor. Validated source snapshots and scoped filtering are now
-> connected and tested by the user on Thor. Captures confirm filtering in both queue modes;
-> remaining work concerns filtering coverage.
-> NoScript enforcement remains gated.
-> Bounded tracing and the coordinated incognito updater are implemented locally and await Thor validation.
-> Broader network filtering now uses pinned Brave adblock-rust 0.13.5; native/compatibility Thor validation is next.
+> **Status:** The maintained AdBlock engine, source compatibility fixes, memory recovery,
+> startup caching and release session restoration are implemented. The user confirmed the
+> latest startup and session fixes on AYN Thor and Pixel; AdBlock/source updates were also
+> validated in the preceding device iterations. Queue On/Off is not an established filtering defect.
+> Whole-page NoScript was verified by the user on Pixel. The current follow-up adds content
+> defaults, classified-request host/type permissions and observed resource hosts, with explicit
+> request-versus-execution limits, also confirmed working by the user on Pixel. NoScript
+> remains off by default. See the current rollout below.
+> Cosmetic filtering and stronger selective-script/worker isolation remain pending.
 > **Purpose:** Revamp built-in ad/tracker filtering and add NoScript-style content
 > permissions, with global defaults and site-level overrides.
 
 ## Implementation progress
+
+### Current rollout and remaining work
+
+The implementation has followed the engine-first sequence rather than completing each phase
+as one indivisible release:
+
+| Phase | Implemented | Remaining |
+| --- | --- | --- |
+| 1. Contract/prototype | Immutable policy model, precedence, durable encoding, independent engines; real-WebView inline/external prototype executed | Broader worker/cache/server-redirect enforcement evidence |
+| 2. Core/Settings | Maintained network engine, independent modes, source updates/recovery; NoScript page scripts, content defaults and classified-request permissions | Stronger selective script execution and worker/cache/redirect evidence |
+| 3. Site controls | Shared Thor module/Settings sheet, saved/temporary choices, separate resets, confirmed reload, bounded observed hosts and exact-host/type editing; Pixel verified | Thor-specific panel/display validation |
+| 4. Filtering expansion | Broader exception-aware engine, source compatibility, bounded diagnostics, memory recovery, compiled startup cache | Cosmetic selectors/exceptions, scriptlets, further compatibility work |
+
+The [NoScript host permissions and observations](noscript_host_permissions.md) follow-up was
+confirmed working on Pixel. Thor-specific panel/display validation remains open.
+The earlier [whole-page script slice](noscript_script_control.md) passed its emulator cases,
+minified release UI check and the user's Pixel check. The follow-up keeps that strong page
+switch while adding explicitly labelled request controls. A CSP research fixture demonstrates
+selective scripts in controlled responses; it is not a production arbitrary-page solution.
+It uses WebView's whole-page JavaScript setting; it is not extension-equivalent per-frame
+or per-host script isolation. Frame/font/media/host controls apply to classified intercepted
+requests only; unknown requests are allowed by NoScript. AdBlock remains independent. After
+device acceptance, review stronger script-policy delivery separately, then continue cosmetics.
+
+The investigation entries below retain historical evidence and superseded device gates;
+the status and rollout table above describe the current implementation.
 
 ### Maintained network engine
 
@@ -205,16 +233,20 @@ AdBlock-only reset. Apply/reset asks before reloading; stale confirmations and d
 views cannot apply changes. Returning from Settings offers reload only if the current
 site's effective AdBlock policy changed. Explicitly approved reloads are origin/tab scoped.
 
-**NoScript is not active yet**, and the UI says so. Its settings/enforcement adapters and
-resource-level controls remain pending the WebView prototype/device evidence below.
-This integration does not claim NoScript-only browsing is enabled in the running app yet.
+**NoScript whole-page script control is implemented in the current slice**, off by default.
+Global and origin/tab modes apply before app loads, reloads, history transitions and allowed
+main-frame navigation; page-start callbacks re-resolve the destination. Site controls reuses
+the existing panel/sheet and keeps independent Apply/Reset actions. Content defaults and
+exact-host/type permissions now gate classified requests, while per-host script execution
+isolation remains pending. See the rollout documents for evidence and limits.
 
-The JVM suite passes **312 tests across 35 suites**, including the real host JNI library. It covers policy/filter and live integration cases, source failure recovery,
+The JVM suite includes the real host JNI library and covers policy/filter and live integration cases, source failure recovery,
 durable cache reconstruction, selection migration and clear/cancellation races.
 `WebViewPolicyPrototypeTest` adds three instrumentation cases for whole-document script
 denial and external-request blocking versus inline execution. The instrumentation APK
-compiles, but no device/emulator was connected, so those cases have not been executed.
-Phase 1's device evidence gate therefore remains open. See [testing instructions](../testing.md#privacy-policy-and-enforcement-prototype).
+compiles, and all three cases now pass on the API 33 emulator. This establishes only the
+tested inline/external behavior. Broader phase-1 claims remain gated by the additional
+navigation fixtures and device evidence. See [testing instructions](../testing.md#privacy-policy-and-enforcement-prototype).
 
 The user tested the earlier policy-foundation build on physical AYN Thor hardware and confirmed that
 existing behavior still works as before. This is a compatibility check of the current

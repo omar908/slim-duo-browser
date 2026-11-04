@@ -30,6 +30,18 @@ class SiteControlsView(
     private val temporary = CheckBox(context)
     private val apply = Button(context)
     private val reset = Button(context)
+    private val noScriptStatus = TextView(context)
+    private val noScriptModes = Spinner(context)
+    private val noScriptTemporary = CheckBox(context)
+    private val noScriptApply = Button(context)
+    private val noScriptReset = Button(context)
+    private val contentStatus = TextView(context)
+    private val contentEdit = Button(context)
+    private val savedHosts = Button(context)
+    private val resourcesStatus = TextView(context)
+    private val resourceRows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private var resourcePage: ObservationPage? = null
+    private var showAllResources = false
     private val observer = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) { this@SiteControlsView.owner.registry.currentState = Lifecycle.State.STARTED }
         override fun onStop(owner: LifecycleOwner) { this@SiteControlsView.owner.registry.currentState = Lifecycle.State.CREATED }
@@ -43,6 +55,15 @@ class SiteControlsView(
         temporary.id = R.id.privacy_temporary
         apply.id = R.id.privacy_apply
         reset.id = R.id.privacy_reset
+        noScriptStatus.id = R.id.privacy_noscript_status
+        noScriptModes.id = R.id.privacy_noscript_mode
+        noScriptTemporary.id = R.id.privacy_noscript_temporary
+        noScriptApply.id = R.id.privacy_noscript_apply
+        noScriptReset.id = R.id.privacy_noscript_reset
+        contentEdit.id = R.id.privacy_content_edit
+        savedHosts.id = R.id.privacy_host_permissions
+        resourcesStatus.id = R.id.privacy_observed_status
+        resourceRows.id = R.id.privacy_observed_rows
         owner.registry.currentState = Lifecycle.State.CREATED
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -53,6 +74,7 @@ class SiteControlsView(
         title.textSize = 18f
         column.addView(title)
         if (profile.incognito) column.addView(TextView(context).apply { setText(R.string.privacy_private_session_help) })
+        column.addView(TextView(context).apply { setText(R.string.privacy_adblock_label) })
         column.addView(status)
         modes.contentDescription = context.getString(R.string.privacy_site_controls)
         modes.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
@@ -68,8 +90,43 @@ class SiteControlsView(
         reset.setOnClickListener { confirmApply(true) }
         column.addView(reset)
         column.addView(TextView(context).apply { setText(R.string.privacy_site_help) })
-        column.addView(TextView(context).apply { setText(R.string.privacy_noscript_pending) })
-        profile.state.observe(owner) { renderStatus() }
+        column.addView(TextView(context).apply { setText(R.string.privacy_noscript_label) })
+        column.addView(noScriptStatus)
+        noScriptModes.contentDescription = context.getString(R.string.privacy_noscript_label)
+        noScriptModes.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+            listOf(R.string.privacy_inherit, R.string.privacy_enable_site, R.string.privacy_disable_site).map { context.getString(it) })
+        column.addView(noScriptModes)
+        noScriptTemporary.setText(R.string.privacy_temporary)
+        noScriptTemporary.setOnCheckedChangeListener { _, _ -> renderNoScriptDraft() }
+        column.addView(noScriptTemporary)
+        noScriptApply.setText(R.string.privacy_apply)
+        noScriptApply.setOnClickListener { confirmApply(false, BlockingEngine.NOSCRIPT) }
+        column.addView(noScriptApply)
+        noScriptReset.setText(R.string.privacy_reset_noscript)
+        noScriptReset.setOnClickListener { confirmApply(true, BlockingEngine.NOSCRIPT) }
+        column.addView(noScriptReset)
+        column.addView(TextView(context).apply { setText(R.string.privacy_noscript_help) })
+        column.addView(contentStatus)
+        contentEdit.setText(R.string.privacy_content_edit)
+        contentEdit.setOnClickListener {
+            if (closed) return@setOnClickListener
+            val target = site
+            val tab = page.tabId
+            confirmation?.dismiss()
+            confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_content_edit)
+                .setItems(ControlledContent.values().map { contentLabel(it) }.toTypedArray()) { _, index ->
+                    if (!closed && target == site && tab == page.tabId) editPermission(ControlledContent.values()[index])
+                }.show()
+        }
+        column.addView(contentEdit)
+        savedHosts.setText(R.string.privacy_host_permissions)
+        savedHosts.setOnClickListener { showHostPermissions() }
+        column.addView(savedHosts)
+        column.addView(TextView(context).apply { setText(R.string.privacy_observed_help) })
+        column.addView(resourcesStatus)
+        column.addView(resourceRows)
+        profile.state.observe(owner) { renderStatus(); renderResources() }
+        profile.observations.observe(owner) { renderResources() }
         parentOwner.lifecycle.addObserver(observer)
         bind(page)
     }
@@ -80,8 +137,11 @@ class SiteControlsView(
         site = context.url?.let { SiteKey.fromUrl(it) }
         title.text = site?.origin ?: getContext().getString(R.string.privacy_no_site)
         temporary.isChecked = false
+        noScriptTemporary.isChecked = false
         renderDraft()
+        renderNoScriptDraft()
         renderStatus()
+        renderResources()
     }
 
     private fun renderDraft() {
@@ -98,7 +158,18 @@ class SiteControlsView(
         temporary.isEnabled = editable && !page.tabId.isNullOrBlank()
         apply.isEnabled = editable
         reset.isEnabled = editable
-        if (!profile.canEdit) { status.setText(R.string.privacy_storage_error); return }
+        noScriptModes.isEnabled = editable
+        noScriptTemporary.isEnabled = editable && !page.tabId.isNullOrBlank()
+        noScriptApply.isEnabled = editable
+        noScriptReset.isEnabled = editable
+        val noScriptEnabled = ContentPolicyResolver.mode(profile.store.snapshot, site, page.tabId, BlockingEngine.NOSCRIPT).enabled
+        contentEdit.isEnabled = editable && noScriptEnabled
+        savedHosts.isEnabled = editable && noScriptEnabled
+        if (!profile.canEdit) {
+            status.setText(R.string.privacy_storage_error)
+            noScriptStatus.setText(R.string.privacy_storage_error)
+            return
+        }
         val effective = ContentPolicyResolver.mode(profile.store.snapshot, site, page.tabId, BlockingEngine.ADBLOCK)
         val source = when (effective.source) {
             PolicySource.GLOBAL -> R.string.privacy_source_global
@@ -107,13 +178,137 @@ class SiteControlsView(
         }
         status.text = context.getString(R.string.privacy_effective_adblock,
             context.getString(if (effective.enabled) R.string.privacy_on else R.string.privacy_off), context.getString(source))
+        val noScript = ContentPolicyResolver.mode(profile.store.snapshot, site, page.tabId, BlockingEngine.NOSCRIPT)
+        val noScriptSource = when (noScript.source) {
+            PolicySource.GLOBAL -> R.string.privacy_source_global
+            PolicySource.SITE -> if (profile.incognito) R.string.privacy_source_private_site else R.string.privacy_source_site
+            PolicySource.TEMPORARY -> R.string.privacy_source_temporary
+        }
+        noScriptStatus.text = context.getString(R.string.privacy_effective_noscript,
+            context.getString(if (noScript.enabled) R.string.privacy_on else R.string.privacy_off), context.getString(noScriptSource),
+            context.getString(if (BrowserNoScriptPolicy.javaScriptEnabled(profile.store.snapshot, page)) R.string.privacy_scripts_allowed else R.string.privacy_scripts_blocked))
+        contentStatus.text = ControlledContent.values().joinToString("\n") { type ->
+            val decision = ContentPolicyResolver.content(profile.store.snapshot, site, page.tabId, null, type)
+            "${contentLabel(type)}: ${decision.permission} · ${decision.source}"
+        }
     }
 
-    private fun confirmApply(resetSite: Boolean) {
+    private fun contentLabel(type: ControlledContent): String = context.getString(when (type) {
+        ControlledContent.SCRIPT -> R.string.privacy_content_script
+        ControlledContent.FRAME -> R.string.privacy_content_frame
+        ControlledContent.FONT -> R.string.privacy_content_font
+        ControlledContent.MEDIA -> R.string.privacy_content_media
+    })
+
+    private fun editPermission(type: ControlledContent, host: ResourceHost? = null, observedPage: ObservationPage? = null) {
+        if (closed) return
         val target = site ?: return
         val captured = page
-        val mode = SiteMode.values()[modes.selectedItemPosition]
-        val tabOnly = temporary.isChecked
+        if (!profile.canEdit || !ContentPolicyResolver.mode(profile.store.snapshot, target, page.tabId, BlockingEngine.NOSCRIPT).enabled) return
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (16 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding)
+        }
+        val choices = Spinner(context).apply {
+            id = R.id.privacy_permission_choice
+            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+                listOf(R.string.privacy_permission_inherit, R.string.privacy_permission_allow, R.string.privacy_permission_block).map { context.getString(it) })
+        }
+        val tabOnly = CheckBox(context).apply {
+            id = R.id.privacy_permission_temporary
+            setText(R.string.privacy_temporary); isEnabled = !captured.tabId.isNullOrBlank()
+        }
+        fun draft() {
+            val snapshot = profile.store.snapshot
+            val policy = if (tabOnly.isChecked) captured.tabId?.let { snapshot.temporary[TemporaryPolicyKey(it, target)] } else snapshot.sites[target]
+            val value = if (host == null) policy?.contentOverrides?.get(type) else policy?.resourceOverrides?.get(ResourcePermissionKey(host, type))
+            choices.setSelection(when (value) { null -> 0; ContentPermission.ALLOW -> 1; ContentPermission.BLOCK -> 2 })
+        }
+        draft(); tabOnly.setOnCheckedChangeListener { _, _ -> draft() }
+        column.addView(TextView(context).apply {
+            val effective = ContentPolicyResolver.content(profile.store.snapshot, target, captured.tabId, host, type)
+            text = "${target.origin}\n${host?.value ?: contentLabel(type)}: ${effective.permission} · ${effective.source}\n" +
+                context.getString(if (host != null && type == ControlledContent.SCRIPT) R.string.privacy_external_scripts_help else R.string.privacy_request_permissions_help)
+        })
+        column.addView(choices); column.addView(tabOnly)
+        column.addView(TextView(context).apply { setText(R.string.privacy_reload_warning) })
+        confirmation?.dismiss()
+        confirmation = AlertDialog.Builder(context).setTitle(if (host == null) contentLabel(type) else "${host.value} · ${contentLabel(type)}")
+            .setView(column).setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.privacy_apply) { _, _ ->
+                if (closed || captured.tabId != page.tabId || site != target ||
+                    (observedPage != null && profile.observedResources.snapshot().page != observedPage)) return@setPositiveButton
+                val permission = when (choices.selectedItemPosition) { 1 -> ContentPermission.ALLOW; 2 -> ContentPermission.BLOCK; else -> null }
+                try { profile.setContentPermission(target, captured.tabId, type, permission, tabOnly.isChecked, host) }
+                catch (_: RuntimeException) { Toast.makeText(context, R.string.privacy_edit_error, Toast.LENGTH_LONG).show(); return@setPositiveButton }
+                onReload()
+            }.show()
+    }
+
+    private fun showHostPermissions() {
+        if (closed) return
+        val target = site ?: return
+        val tab = page.tabId
+        val snapshot = profile.store.snapshot
+        val saved = snapshot.sites[target]?.resourceOverrides.orEmpty()
+        val temporary = page.tabId?.let { snapshot.temporary[TemporaryPolicyKey(it, target)]?.resourceOverrides }.orEmpty()
+        val keys = (saved.keys + temporary.keys).sortedWith(compareBy({ it.host.value }, { it.content.name }))
+        if (keys.isEmpty()) { Toast.makeText(context, R.string.privacy_no_host_permissions, Toast.LENGTH_SHORT).show(); return }
+        confirmation?.dismiss()
+        confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_host_permissions)
+            .setItems(keys.map { "${it.host.value} · ${contentLabel(it.content)}\nSaved: ${saved[it] ?: "inherit"} · Tab: ${temporary[it] ?: "inherit"}" }.toTypedArray()) { _, index ->
+                if (!closed && target == site && tab == page.tabId) editPermission(keys[index].content, keys[index].host)
+            }.show()
+    }
+
+    private fun renderResources() {
+        resourceRows.removeAllViews()
+        val snapshot = profile.observedResources.snapshot()
+        if (resourcePage != snapshot.page) { resourcePage = snapshot.page; showAllResources = false }
+        if (site == null || page.tabId == null || snapshot.page?.site != site || snapshot.page?.tabId != page.tabId) {
+            resourcesStatus.setText(R.string.privacy_no_observations); return
+        }
+        val visible = snapshot.rows.sortedByDescending { it.adBlockBlocked + it.noScriptBlocked }.take(if (showAllResources) 128 else 64)
+        resourcesStatus.text = context.getString(R.string.privacy_observed_count, visible.size, snapshot.rows.size, snapshot.omitted)
+        visible.forEach { row ->
+            val type = BrowserNoScriptPolicy.controlled(row.key.type)
+            resourceRows.addView(Button(context).apply {
+                isAllCaps = false
+                val evidence = when (row.key.evidence) {
+                    FilterRequestClassifier.Evidence.MAIN_DOCUMENT -> "main document"
+                    FilterRequestClassifier.Evidence.FETCH_DESTINATION -> "request destination hint"
+                    FilterRequestClassifier.Evidence.REQUEST_HEADER -> "request header hint"
+                    FilterRequestClassifier.Evidence.URL_EXTENSION -> "inferred from URL extension"
+                    FilterRequestClassifier.Evidence.UNKNOWN -> "unknown type"
+                }
+                text = "${row.key.host.value} · ${row.key.type} · $evidence\n" +
+                    "Observed ${row.observed} · AdBlock blocked ${row.adBlockBlocked} · NoScript blocked ${row.noScriptBlocked} · Both ${row.bothBlocked}\n" +
+                    "Last: AdBlock ${row.lastAdBlockReason} · NoScript ${row.lastNoScript.permission} (${row.lastNoScript.source})" +
+                    (row.source?.let { "\n$it:${row.line ?: "?"}" } ?: "")
+                isEnabled = type != null && profile.canEdit && ContentPolicyResolver.mode(profile.store.snapshot, site, page.tabId, BlockingEngine.NOSCRIPT).enabled
+                setOnClickListener { if (type != null) editPermission(type, row.key.host, snapshot.page) }
+            })
+        }
+        if (visible.size < snapshot.rows.size) resourceRows.addView(Button(context).apply {
+            setText(R.string.privacy_observed_show_all)
+            setOnClickListener { showAllResources = true; renderResources() }
+        })
+    }
+
+    private fun renderNoScriptDraft() {
+        val snapshot = profile.store.snapshot
+        val key = site
+        val stored = if (noScriptTemporary.isChecked && key != null && !page.tabId.isNullOrBlank())
+            snapshot.temporary[TemporaryPolicyKey(page.tabId!!, key)] else snapshot.sites[key]
+        noScriptModes.setSelection((stored?.noScriptMode ?: SiteMode.INHERIT).ordinal)
+    }
+
+    private fun confirmApply(resetSite: Boolean, engine: BlockingEngine = BlockingEngine.ADBLOCK) {
+        val target = site ?: return
+        val captured = page
+        val mode = SiteMode.values()[(if (engine == BlockingEngine.ADBLOCK) modes else noScriptModes).selectedItemPosition]
+        val tabOnly = (if (engine == BlockingEngine.ADBLOCK) temporary else noScriptTemporary).isChecked
         confirmation?.dismiss()
         confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_reload_title)
             .setMessage(R.string.privacy_reload_warning)
@@ -123,13 +318,19 @@ class SiteControlsView(
                 // silently discard a confirmed choice. Other tabs/origins remain guarded.
                 if (closed || captured.tabId != page.tabId || site != target) return@setPositiveButton
                 try {
-                    if (resetSite) profile.resetAdBlock(target)
-                    else profile.setAdBlockMode(target, captured.tabId, mode, tabOnly)
+                    if (engine == BlockingEngine.ADBLOCK) {
+                        if (resetSite) profile.resetAdBlock(target)
+                        else profile.setAdBlockMode(target, captured.tabId, mode, tabOnly)
+                    } else {
+                        if (resetSite) profile.resetNoScript(target)
+                        else profile.setNoScriptMode(target, captured.tabId, mode, tabOnly)
+                    }
                 } catch (_: RuntimeException) {
                     Toast.makeText(context, R.string.privacy_edit_error, Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
                 renderDraft()
+                renderNoScriptDraft()
                 onReload()
             }.show()
     }

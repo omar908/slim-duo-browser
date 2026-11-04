@@ -67,6 +67,7 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var privacyProfile: PrivacyProfile
     @Volatile private var requestPage = BrowserPageContext(null, null)
+    private var navigationSequence = 0L
     private val privacyPage = MutableLiveData(requestPage)
     private var appliedPrivacyRevision = 0L
     private var appliedPrivacySnapshot = ContentPolicySnapshot()
@@ -93,6 +94,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     companion object {
+        private val nextNavigationId = java.util.concurrent.atomic.AtomicLong()
         const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
 
         // Broadcast action constants for companion apps
@@ -487,7 +489,7 @@ open class MainActivity : AppCompatActivity() {
         val pixel8UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230805.019; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 Mobile Safari/537.36"
 
         webView.settings.apply {
-            javaScriptEnabled = true
+            javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(privacyProfile.store.snapshot, requestPage)
             domStorageEnabled = true
             databaseEnabled = true
             
@@ -519,25 +521,23 @@ open class MainActivity : AppCompatActivity() {
                 if (request == null) return null
                 val url = request.url.toString()
                 
-                // 1. Video Pipeline: Intercept resource loads (e.g. video tags)
-                val isVideo = isVideoUrl(url)
-                if (isVideo && !isAdUrl(url)) {
-                    addVideoToQueue(url)
-                }
-
                 // Capture the page once for policy and filter scope on this request thread.
                 val page = requestPage
-                val type = com.squirrelly.slimbrowser.privacy.FilterRequestClassifier.classify(
+                val classification = FilterRequestClassifier.describe(
                     url, request.isForMainFrame, request.requestHeaders)
+                val type = classification.type
+                val policy = privacyProfile.store.snapshot
                 var rule: com.squirrelly.slimbrowser.privacy.AdBlockRuleDecision? = null
                 val rules = NetworkManager.activeRules()
                 val filterRequest = com.squirrelly.slimbrowser.privacy.FilterRequest(url, page.url, type, request.method)
                 // One site-aware gate before either native networking or the DoH proxy.
-                val decision = BrowserAdBlockPolicy.evaluateScoped(privacyProfile.store.snapshot, page,
+                val decision = BrowserAdBlockPolicy.evaluateScoped(policy, page,
                     url, request.isForMainFrame,
                     if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(filterRequest).also { rule = it }.blocked } } else null) {
                         rules.evaluate(filterRequest).also { rule = it }.blocked
                     }
+                val content = BrowserNoScriptPolicy.request(policy, page, url, type, request.isForMainFrame)
+                privacyProfile.recordObservation(page, url, classification, decision, content, rule)
                 privacyProfile.adBlockDiagnostics.record(decision.reason)
                 val trace = privacyProfile.requestTrace
                 if (trace.isRecording()) {
@@ -545,11 +545,23 @@ open class MainActivity : AppCompatActivity() {
                     val observedRule = rule ?: if (decision.reason == com.squirrelly.slimbrowser.privacy.AdBlockRequestReason.FIRST_PARTY)
                         rules.evaluate(filterRequest) else null
                     trace.record(com.squirrelly.slimbrowser.privacy.TraceAction.RESOURCE,
-                        page.url, url, type, decision.reason, observedRule)
+                        page.url, url, type, decision.reason, observedRule, content)
                 }
-                if (decision.blocked) {
-                    return WebResourceResponse("text/plain", "utf-8", 403, "Blocked by AdBlock",
+                if (decision.blocked || content.permission == ContentPermission.BLOCK) {
+                    val reason = if (decision.blocked && content.permission == ContentPermission.BLOCK) "Blocked by AdBlock and NoScript"
+                        else if (decision.blocked) "Blocked by AdBlock" else "Blocked by NoScript"
+                    return WebResourceResponse("text/plain", "utf-8", 403, reason,
                         mapOf("Cache-Control" to "no-store"), java.io.ByteArrayInputStream(byteArrayOf()))
+                }
+                if (isVideoUrl(url)) {
+                    // Preserve the existing media-specific AdBlock eligibility check for
+                    // the video queue, after both actual request gates have allowed it.
+                    val media = filterRequest.copy(type = FilterResourceType.MEDIA, method = "GET")
+                    val videoAd = BrowserAdBlockPolicy.evaluateScoped(policy, page, url, false,
+                        if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(media).blocked } } else null) {
+                            rules.evaluate(media).blocked
+                        }
+                    if (!videoAd.blocked) addVideoToQueue(url)
                 }
 
                 // 3. DNS Enforcement (Proxy via OkHttp with DoH)
@@ -560,9 +572,14 @@ open class MainActivity : AppCompatActivity() {
             }
             
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                if (tearingDown) return
                 super.onPageStarted(view, url, favicon)
-                url?.let { preparePageContext(it) }
+                url?.let {
+                    preparePageContext(it)
+                    applyDocumentScriptPolicy()
+                }
                 updateDomainLabel(url)
+                findViewById<View>(R.id.tvScriptsDisabledNotice)?.visibility = View.GONE
                 detectedVideos.clear()
                 refreshVideoQueueUI()
                 // Clear stale cache for new navigation
@@ -657,7 +674,10 @@ open class MainActivity : AppCompatActivity() {
                 if (!request.isForMainFrame) return false
                 fun allowNavigation(): Boolean {
                     traceNavigation(url, com.squirrelly.slimbrowser.privacy.TraceAction.NAVIGATION_ALLOWED)
-                    if (request.isForMainFrame) preparePageContext(url)
+                    if (request.isForMainFrame) {
+                        preparePageContext(url, true)
+                        applyDocumentScriptPolicy()
+                    }
                     return false
                 }
                 
@@ -683,17 +703,6 @@ open class MainActivity : AppCompatActivity() {
                 }
 
                 return allowNavigation()
-            }
-            
-            private fun isAdUrl(url: String): Boolean {
-                 val page = requestPage
-                 val rules = NetworkManager.activeRules()
-                 val request = com.squirrelly.slimbrowser.privacy.FilterRequest(url, page.url,
-                     com.squirrelly.slimbrowser.privacy.FilterResourceType.MEDIA, "GET")
-                 return BrowserAdBlockPolicy.evaluateScoped(privacyProfile.store.snapshot, page, url, false,
-                     if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(request).blocked } } else null) {
-                     rules.evaluate(request).blocked
-                 }.blocked
             }
             
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
@@ -773,6 +782,17 @@ open class MainActivity : AppCompatActivity() {
      */
     @Suppress("SetJavaScriptEnabled")
     private fun extractPageContent(view: WebView, url: String) {
+        if (tearingDown || view.url != url) return
+        // Do not enable page scripts to populate Links. Publish an explicit unavailable state.
+        if (!view.settings.javaScriptEnabled) {
+            val metadata = PageMetadata(url = url, title = view.title.orEmpty())
+            BrowserContentCache.update(metadata, emptyList())
+            bottomScreenViewModel.publish(BrowserPageState(metadata, status = BrowserPageState.Status.SCRIPTS_DISABLED))
+            findViewById<View>(R.id.tvScriptsDisabledNotice)?.visibility = View.VISIBLE
+            linkNavigatorViewModel.loadLinks(emptyList())
+            linkNavigatorViewModel.setLoading(false)
+            return
+        }
         val js = """
             (function() {
                 var meta = {
@@ -808,6 +828,7 @@ open class MainActivity : AppCompatActivity() {
         """.trimIndent()
 
         view.evaluateJavascript(js) { rawJson ->
+            if (tearingDown || !view.settings.javaScriptEnabled || view.url != url) return@evaluateJavascript
             if (rawJson == null || rawJson == "null") {
                 publishBottomScreenFailure(url)
                 return@evaluateJavascript
@@ -1201,27 +1222,36 @@ open class MainActivity : AppCompatActivity() {
             preparePageContext(visibleUrl)
     }
 
-    private fun preparePageContext(url: String) {
-        requestPage = BrowserPageContext(TabManager.getCurrentTab()?.id, url)
+    private fun preparePageContext(url: String, newNavigation: Boolean = false) {
+        val tab = TabManager.getCurrentTab()?.id
+        if (newNavigation || requestPage.url != url || requestPage.tabId != tab) navigationSequence = nextNavigationId.incrementAndGet()
+        requestPage = BrowserPageContext(tab, url, navigationSequence)
+        privacyProfile.beginObservation(requestPage)
         privacyPage.value = requestPage
         appliedPrivacyRevision = privacyProfile.revision
         appliedPrivacySnapshot = privacyProfile.store.snapshot
     }
 
+    private fun applyDocumentScriptPolicy() {
+        webView.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(privacyProfile.store.snapshot, requestPage)
+    }
+
     private fun loadBrowserUrl(url: String) {
-        preparePageContext(url)
+        preparePageContext(url, true)
         TabManager.updateCurrentTab(url, null)
         if (!isIncognito) TabManager.saveState(this)
         navigationJob?.cancel()
         if (NetworkManager.isFilteringReady()) {
             showFilterLoadWarning()
             logFirstNavigation()
+            applyDocumentScriptPolicy()
             webView.loadUrl(url)
         } else navigationJob = activityScope.launch {
             filteringReady.await()
             if (!tearingDown) {
                 showFilterLoadWarning()
                 logFirstNavigation()
+                applyDocumentScriptPolicy()
                 webView.loadUrl(url)
             }
         }
@@ -1262,14 +1292,16 @@ open class MainActivity : AppCompatActivity() {
             loadBrowserUrl(requestPage.url ?: TabManager.getCurrentTab()?.url ?: "https://www.google.com")
             return
         }
-        preparePageContext(webView.url ?: requestPage.url ?: "about:blank")
+        preparePageContext(webView.url ?: requestPage.url ?: "about:blank", true)
+        applyDocumentScriptPolicy()
         webView.reload()
     }
 
     private fun navigateBrowserHistory(offset: Int) {
         val history = webView.copyBackForwardList()
         val target = history.currentIndex + offset
-        if (target in 0 until history.size) preparePageContext(history.getItemAtIndex(target).url)
+        if (target in 0 until history.size) preparePageContext(history.getItemAtIndex(target).url, true)
+        applyDocumentScriptPolicy()
         if (offset < 0) webView.goBack() else webView.goForward()
     }
 
@@ -1285,7 +1317,8 @@ open class MainActivity : AppCompatActivity() {
         val approvedReload = privacyProfile.consumeReloadRequest(requestPage)
         if (approvedReload) reloadBrowserPage()
         else if (appliedPrivacyRevision != privacyProfile.revision) {
-            val needsReload = BrowserAdBlockPolicy.requiresReload(appliedPrivacySnapshot, privacyProfile.store.snapshot, requestPage)
+            val needsReload = BrowserAdBlockPolicy.requiresReload(appliedPrivacySnapshot, privacyProfile.store.snapshot, requestPage) ||
+                BrowserNoScriptPolicy.requiresReload(appliedPrivacySnapshot, privacyProfile.store.snapshot, requestPage)
             appliedPrivacyRevision = privacyProfile.revision
             appliedPrivacySnapshot = privacyProfile.store.snapshot
             if (needsReload) androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_reload_title)

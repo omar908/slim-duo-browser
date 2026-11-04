@@ -39,6 +39,99 @@ class BrowserPrivacyIntegrationTest {
             .edit().clear().commit()
     }
 
+    @Test fun noScriptAppliesBeforeLoadAndAtMainNavigationButNotForFramesOrQueuedNavigation() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val profile = BrowserPrivacy.profile(context, false)
+        profile.setNoScriptDefault(true)
+        val allowed = SiteKey.fromUrl("https://allowed.example")!!
+        profile.setNoScriptMode(allowed, null, SiteMode.DISABLE, false)
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val web = activity.findViewById<WebView>(R.id.webView)
+            val load = MainActivity::class.java.getDeclaredMethod("loadBrowserUrl", String::class.java).apply { isAccessible = true }
+            load.invoke(activity, "https://blocked.example/page")
+            com.squirrelly.slimbrowser.testutil.awaitMainCondition { web.url == "https://blocked.example/page" }
+            assertFalse(web.settings.javaScriptEnabled)
+            val client = web.webViewClient
+            assertFalse(client.shouldOverrideUrlLoading(web, Request("https://allowed.example/frame", false)))
+            assertFalse("A frame must not enable its parent's JavaScript", web.settings.javaScriptEnabled)
+            profile.setQueueAutomaticNavigations(false)
+            assertFalse(client.shouldOverrideUrlLoading(web, Request("https://allowed.example/page", true, true)))
+            assertTrue(web.settings.javaScriptEnabled)
+            client.onPageStarted(web, "https://blocked.example/redirected", null)
+            assertFalse("Page-start fallback must resolve the destination", web.settings.javaScriptEnabled)
+            profile.setQueueAutomaticNavigations(true)
+            assertTrue(client.shouldOverrideUrlLoading(web, Request("https://allowed.example/popup", true)))
+            assertFalse("Queued proposals must not change scripting on the current page", web.settings.javaScriptEnabled)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun noScriptChoicesPersistButPrivateEditsAndTemporaryTrustDoNot() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val profile = BrowserPrivacy.profile(context, false)
+        val site = SiteKey.fromUrl("https://publisher.example")!!
+        profile.setNoScriptDefault(true)
+        profile.setNoScriptMode(site, "tab", SiteMode.DISABLE, false)
+        profile.setNoScriptMode(site, "tab", SiteMode.ENABLE, true)
+        val prefs = context.getSharedPreferences("slimbrowser_prefs", 0)
+        val policyPrefs = context.getSharedPreferences(BrowserPrivacy.POLICY_PREFS_NAME, 0)
+        val restarted = PrivacyProfile(prefs, false, policyPrefs)
+        assertTrue(restarted.store.snapshot.global.noScriptEnabledByDefault)
+        assertTrue(restarted.store.snapshot.temporary.isEmpty())
+        assertEquals(SiteMode.DISABLE, restarted.store.snapshot.sites[site]!!.noScriptMode)
+        val private = PrivacyProfile(prefs, true, policyPrefs)
+        private.setNoScriptDefault(false)
+        private.setNoScriptMode(site, "private-tab", SiteMode.ENABLE, false)
+        val regular = PrivacyProfile(prefs, false, policyPrefs)
+        assertTrue(regular.store.snapshot.global.noScriptEnabledByDefault)
+        assertEquals(SiteMode.DISABLE, regular.store.snapshot.sites[site]!!.noScriptMode)
+    }
+
+    @Test fun noScriptGlobalSettingsSwitchLeavesAdBlockUnchanged() {
+        val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val profile = BrowserPrivacy.profile(activity, false)
+            val adBlock = profile.store.snapshot.global.adBlockEnabledByDefault
+            val toggle = activity.findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchEnableNoScript)
+            assertFalse(toggle.isChecked)
+            toggle.isChecked = true
+            assertTrue(profile.store.snapshot.global.noScriptEnabledByDefault)
+            assertEquals(adBlock, profile.store.snapshot.global.adBlockEnabledByDefault)
+            toggle.isChecked = false
+            assertFalse(profile.store.snapshot.global.noScriptEnabledByDefault)
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun requestGateCombinesIndependentDenialsAndSiteOffBypassesOnlyItsEngine() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val activity = controller.get()
+            val url = "https://publisher.example/watch"
+            MainActivity::class.java.getDeclaredMethod("loadBrowserUrl", String::class.java).apply { isAccessible = true }.invoke(activity, url)
+            val web = activity.findViewById<WebView>(R.id.webView)
+            com.squirrelly.slimbrowser.testutil.awaitMainCondition { web.url == url }
+            val profile = BrowserPrivacy.profile(activity, false)
+            val site = SiteKey.fromUrl(url)!!
+            val tab = TabManager.getCurrentTab()!!.id
+            val resource = Request("https://graph.facebook.com/player.js")
+            profile.setNoScriptDefault(true)
+            profile.requestTrace.start()
+            val both = web.webViewClient.shouldInterceptRequest(web, resource)!!
+            assertEquals("Blocked by AdBlock and NoScript", both.reasonPhrase)
+            assertEquals(ContentPermission.BLOCK, profile.requestTrace.snapshot().entries.last().noScript!!.permission)
+            profile.setAdBlockMode(site, tab, SiteMode.DISABLE, false)
+            assertEquals("Blocked by NoScript", web.webViewClient.shouldInterceptRequest(web, resource)!!.reasonPhrase)
+            profile.setNoScriptMode(site, tab, SiteMode.DISABLE, false)
+            assertNull(web.webViewClient.shouldInterceptRequest(web, resource))
+            val row = profile.observedResources.snapshot().rows.single { it.key.host.value == "graph.facebook.com" }
+            assertEquals(3L, row.observed)
+            assertEquals(1L, row.bothBlocked)
+            assertEquals(2L, row.noScriptBlocked)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun webViewUsesSiteOverride_andProxyClientCannotReblockIt() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
         try {

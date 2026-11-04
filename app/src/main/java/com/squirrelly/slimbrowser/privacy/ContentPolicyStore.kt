@@ -31,6 +31,20 @@ class ContentPolicyStore(private val persistence: ContentPolicyPersistence, priv
         setTemporary(tabId, site, (snapshot.temporary[key] ?: SiteContentPolicy()).withMode(engine, mode))
     }
 
+    @Synchronized fun setContent(site: SiteKey, tabId: String?, type: ControlledContent,
+                                 permission: ContentPermission?, temporary: Boolean, host: ResourceHost? = null) {
+        val old = if (temporary) snapshot.temporary[TemporaryPolicyKey(requireNotNull(tabId), site)]
+            else snapshot.sites[site]
+        val policy = old ?: SiteContentPolicy()
+        val updated = if (host == null) policy.copy(contentOverrides = policy.contentOverrides.toMutableMap().apply {
+            if (permission == null) remove(type) else put(type, permission)
+        }) else policy.copy(resourceOverrides = policy.resourceOverrides.toMutableMap().apply {
+            val key = ResourcePermissionKey(host, type)
+            if (permission == null) remove(key) else put(key, permission)
+        })
+        if (temporary) setTemporary(requireNotNull(tabId), site, updated) else setSite(site, updated)
+    }
+
     /** Reset one engine for this origin in saved policy and across all currently open tabs. */
     @Synchronized fun resetSite(site: SiteKey, engine: BlockingEngine) {
         val sites = snapshot.sites.toMutableMap()

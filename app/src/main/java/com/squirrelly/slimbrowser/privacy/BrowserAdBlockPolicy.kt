@@ -2,7 +2,7 @@ package com.squirrelly.slimbrowser.privacy
 
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
-data class BrowserPageContext(val tabId: String?, val url: String?)
+data class BrowserPageContext(val tabId: String?, val url: String?, val navigationId: Long = 0)
 enum class AdBlockRequestReason { DISABLED, SITE_EXCEPTION, FIRST_PARTY, FILTER_RULE, NO_MATCH, UNSUPPORTED_URL }
 data class BrowserAdBlockDecision(val blocked: Boolean, val reason: AdBlockRequestReason)
 

@@ -106,6 +106,36 @@ open class SettingsActivity : AppCompatActivity() {
             }
         }
 
+        findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchEnableNoScript).apply {
+            isChecked = privacyProfile.store.snapshot.global.noScriptEnabledByDefault
+            isEnabled = privacyProfile.canEdit
+            setOnCheckedChangeListener { _, checked ->
+                if (privacyProfile.store.snapshot.global.noScriptEnabledByDefault != checked) {
+                    try { privacyProfile.setNoScriptDefault(checked) }
+                    catch (_: RuntimeException) {
+                        isChecked = privacyProfile.store.snapshot.global.noScriptEnabledByDefault
+                        Toast.makeText(this@SettingsActivity, R.string.privacy_edit_error, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        val contentDefaults = findViewById<View>(R.id.btnNoScriptDefaults)
+        privacyProfile.state.observe(this) {
+            contentDefaults.isEnabled = privacyProfile.canEdit && it.global.noScriptEnabledByDefault
+        }
+        contentDefaults.setOnClickListener {
+            val types = ControlledContent.values()
+            val labels = listOf(R.string.privacy_content_script, R.string.privacy_content_frame, R.string.privacy_content_font, R.string.privacy_content_media)
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_content_defaults)
+                .setItems(types.mapIndexed { index, type -> "${getString(labels[index])}: ${privacyProfile.store.snapshot.global.permission(type)}" }.toTypedArray()) { _, index ->
+                    val type = types[index]
+                    androidx.appcompat.app.AlertDialog.Builder(this).setTitle(getString(labels[index]))
+                        .setItems(arrayOf(getString(R.string.privacy_permission_allow), getString(R.string.privacy_permission_block))) { _, choice ->
+                            try { privacyProfile.setContentDefault(type, if (choice == 0) ContentPermission.ALLOW else ContentPermission.BLOCK) }
+                            catch (_: RuntimeException) { Toast.makeText(this, R.string.privacy_edit_error, Toast.LENGTH_LONG).show() }
+                        }.show()
+                }.show()
+        }
         findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchQueueNavigation).apply {
             isChecked = privacyProfile.queueAutomaticNavigations
             setOnCheckedChangeListener { _, checked -> privacyProfile.setQueueAutomaticNavigations(checked) }
@@ -551,7 +581,8 @@ open class SettingsActivity : AppCompatActivity() {
             }
             snapshot.entries.forEach {
                 appendLine("${it.sequence} ${it.action} page=${it.pageHost ?: "-"} host=${it.resourceHost ?: "-"} ${it.type} " +
-                    "decision=${it.reason ?: "-"} ruleBlocked=${it.ruleBlocked ?: "-"} source=${it.source ?: "-"} line=${it.line ?: "-"}")
+                    "adBlock=${it.reason ?: "-"} ruleBlocked=${it.ruleBlocked ?: "-"} source=${it.source ?: "-"} line=${it.line ?: "-"} " +
+                    "noScript=${it.noScript?.permission ?: "-"} policySource=${it.noScript?.source ?: "-"} contentReason=${it.noScript?.reason ?: "-"}")
             }
         }
         val text = TextView(this).apply {

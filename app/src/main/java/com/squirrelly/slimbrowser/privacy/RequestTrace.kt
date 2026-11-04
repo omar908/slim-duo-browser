@@ -6,7 +6,7 @@ import java.security.MessageDigest
 enum class TraceAction { RESOURCE, NAVIGATION_ALLOWED, NAVIGATION_QUEUED, VIDEO_ACTION }
 data class TraceEntry(val sequence: Long, val action: TraceAction, val pageHost: String?,
     val resourceHost: String?, val type: FilterResourceType, val reason: AdBlockRequestReason?,
-    val ruleBlocked: Boolean?, val source: String?, val line: Int?)
+    val ruleBlocked: Boolean?, val source: String?, val line: Int?, val noScript: ContentPolicyDecision? = null)
 data class TraceSnapshot(val recording: Boolean, val entries: List<TraceEntry>, val dropped: Long)
 
 /** Opt-in, process-only ring buffer. No raw URLs or headers are retained. */
@@ -28,13 +28,13 @@ class RequestTrace(private val clock: () -> Long = { System.nanoTime() / 1_000_0
         return TraceSnapshot(recording, entries.toList(), dropped)
     }
     @Synchronized fun record(action: TraceAction, pageUrl: String?, resourceUrl: String,
-        type: FilterResourceType, reason: AdBlockRequestReason?, rule: AdBlockRuleDecision?) {
+        type: FilterResourceType, reason: AdBlockRequestReason?, rule: AdBlockRuleDecision?, noScript: ContentPolicyDecision? = null) {
         expire()
         if (!recording) return
         if (entries.size == MAX_ENTRIES) { entries.removeFirst(); dropped++ }
         entries.addLast(TraceEntry(++sequence, action, host(pageUrl), host(resourceUrl), type, reason,
             rule?.blocked, rule?.sourceId?.let { sourceLabel(it) },
-            rule?.ruleId?.substringAfterLast(':')?.toIntOrNull()?.takeIf { it > 0 }))
+            rule?.ruleId?.substringAfterLast(':')?.toIntOrNull()?.takeIf { it > 0 }, noScript))
     }
     private fun expire() { if (deadline != 0L && clock() >= deadline) clear() }
     private fun host(url: String?) = url?.toHttpUrlOrNull()?.host?.takeIf { it.length <= 253 }

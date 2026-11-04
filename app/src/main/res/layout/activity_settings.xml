@@ -194,8 +194,20 @@
     <TextView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:text="@string/privacy_noscript_pending"
+        android:text="@string/privacy_noscript_help"
         android:layout_marginBottom="16dp" />
+
+    <com.google.android.material.switchmaterial.SwitchMaterial
+        android:id="@+id/switchEnableNoScript"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_noscript_default" />
+
+    <Button
+        android:id="@+id/btnNoScriptDefaults"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/privacy_content_defaults" />
 
     <!-- Auto Update Blocklist -->
     <Button

@@ -17,7 +17,7 @@ data class BrowserPageState(
     val links: List<ExtractedLink> = emptyList(),
     val status: Status = Status.IDLE
 ) {
-    enum class Status { IDLE, LOADING, READY, FAILED }
+    enum class Status { IDLE, LOADING, READY, FAILED, SCRIPTS_DISABLED }
 }
 
 /** Capabilities available to built-in modules; modules never receive the WebView or Activity. */
