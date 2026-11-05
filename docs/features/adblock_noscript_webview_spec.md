@@ -8,12 +8,36 @@
 > defaults, classified-request host/type permissions and observed resource hosts, with explicit
 > request-versus-execution limits, also confirmed working by the user on Pixel. NoScript
 > remains off by default. See the current rollout below.
-> Cosmetic filtering and stronger selective-script/worker isolation remain pending.
+> Cosmetic filtering is an unscheduled candidate. Deeper selective-script/worker isolation
+> is deferred; GeckoView evaluation is paused. See the [product backlog](../prioritized_backlog.md).
 > The [CSP delivery follow-up](noscript_csp_delivery.md) adds a strict-policy research compiler,
 > explicit delivery gates, a DoH CSP-header preservation fix and a device-runnable offline check.
 > It does not enable strict host execution permissions on arbitrary pages.
 > **Purpose:** Revamp built-in ad/tracker filtering and add NoScript-style content
 > permissions, with global defaults and site-level overrides.
+
+## Current product direction and cross-cutting requirements
+
+The [purpose and principles](../purpose_and_principles.md) guide this work. The
+[prioritized product backlog](../prioritized_backlog.md) governs the next steps: everyday
+browsing UX, unexpected redirects/popups, second-screen refinement, then site recovery and
+control clarity. The existing WebView app is the improved, working baseline.
+
+Reliability and performance apply to every implementation step and acceptance gate. Preserve
+filtering correctness, site compatibility, responsive browsing, session behavior and incognito
+isolation throughout. Validate specific risks and demonstrated regressions with appropriate
+tests and device checks; these requirements are not a separate final optimization phase.
+
+Retain current whole-page JavaScript and classified-request controls with their documented
+limits. Deeper NoScript execution enforcement is deferred, not a prerequisite for UX work or
+redirect fixes. Cosmetic filtering remains a candidate subject to benefit and effort review;
+scriptlets are not an automatic follow-up commitment. GeckoView research is paused, with its
+isolated lab and findings retained on `codex/geckoview-policy-lab`. WebView remains the
+production foundation. Resume engine evaluation only through explicit reconsideration after
+the active work is addressed.
+
+The historical phases and investigation entries below retain technical context. Unfinished
+capabilities in those plans do not override the current backlog or imply scheduled work.
 
 ## Implementation progress
 
@@ -24,22 +48,24 @@ as one indivisible release:
 
 | Phase | Implemented | Remaining |
 | --- | --- | --- |
-| 1. Contract/prototype | Immutable policy model, precedence, durable encoding, independent engines; real-WebView inline/external prototype executed | Broader worker/cache/server-redirect enforcement evidence |
-| 2. Core/Settings | Maintained network engine, independent modes, source updates/recovery; NoScript page scripts, content defaults and classified-request permissions | Stronger selective script execution and worker/cache/redirect evidence |
+| 1. Contract/prototype | Immutable policy model, precedence, durable encoding, independent engines; real-WebView inline/external prototype executed | Deeper execution-enforcement research deferred; retain documented boundaries |
+| 2. Core/Settings | Maintained network engine, independent modes, source updates/recovery; NoScript page scripts, content defaults and classified-request permissions | Stronger selective execution deferred; maintain current supported behavior |
 | 3. Site controls | Shared Thor module/Settings sheet, saved/temporary choices, separate resets, confirmed reload, bounded observed hosts and exact-host/type editing; Pixel verified | Thor-specific panel/display validation |
-| 4. Filtering expansion | Broader exception-aware engine, source compatibility, bounded diagnostics, memory recovery, compiled startup cache | Cosmetic selectors/exceptions, scriptlets, further compatibility work |
+| 4. Filtering expansion | Broader exception-aware engine, source compatibility, bounded diagnostics, memory recovery, compiled startup cache | Cosmetics are a candidate; scriptlets unscheduled; reliability/performance apply across all work |
 
 The [NoScript host permissions and observations](noscript_host_permissions.md) follow-up was
 confirmed working on Pixel. Thor-specific panel/display validation remains open.
-The next device gate is the [CSP support check and DoH compatibility checklist](noscript_csp_delivery.md#device-gate).
+The [CSP support check and DoH compatibility checklist](noscript_csp_delivery.md#device-gate)
+retains its validation instructions; Pixel passed the controlled CSP check. Outstanding
+compatibility checks remain relevant to changes touching those paths.
 The earlier [whole-page script slice](noscript_script_control.md) passed its emulator cases,
 minified release UI check and the user's Pixel check. The follow-up keeps that strong page
 switch while adding explicitly labelled request controls. A CSP research fixture demonstrates
 selective scripts in controlled responses; it is not a production arbitrary-page solution.
 It uses WebView's whole-page JavaScript setting; it is not extension-equivalent per-frame
 or per-host script isolation. Frame/font/media/host controls apply to classified intercepted
-requests only; unknown requests are allowed by NoScript. AdBlock remains independent. After
-device acceptance, review stronger script-policy delivery separately, then continue cosmetics.
+requests only; unknown requests are allowed by NoScript. AdBlock remains independent.
+Stronger script-policy delivery is deferred; cosmetics are not an automatic next phase.
 
 The investigation entries below retain historical evidence and superseded device gates;
 the status and rollout table above describe the current implementation.
