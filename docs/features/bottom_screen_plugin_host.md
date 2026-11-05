@@ -2,12 +2,12 @@
 
 ## Scope
 
-The secondary display hosts trusted, compiled-in UI modules. Links and Site controls are
+The secondary display hosts trusted, compiled-in UI modules. Links and Settings are
 registered in `MainActivity`. Adding another module does not require changing display
 detection, Presentation theming, or foreground restoration. The user verified saved site
 policy persistence and per-site AdBlock overrides in the updated release APK on Thor.
 
-This is an in-process extension interface, not an APK loader or a third-party plugin SDK. The existing exported Content Provider and page broadcasts are a separate companion-app interface; their permission model is unchanged by this refactor. Single-screen devices now open the same module host in a manually opened bottom sheet through the existing Links entry point. The selector exposes Links and Site controls; Close tools, Back or dismissal closes the host and its observers. Foldable in-window placement retains the existing Link Navigator UI.
+This is an in-process extension interface, not an APK loader or a third-party plugin SDK. The existing exported Content Provider and page broadcasts are a separate companion-app interface; their permission model is unchanged by this refactor. Single-screen devices open the same module host in a manually opened bottom sheet through Links or Settings. The selector exposes Links and Settings, with Current site inside Settings; Close tools, Back or dismissal closes the host and its observers. Foldable in-window placement retains the existing Link Navigator UI. See the [shared Settings implementation](reusable_settings_module.md).
 
 ## Site controls window recovery
 
@@ -22,9 +22,9 @@ and preserves its themed context. Private editors also set `FLAG_SECURE`. Editor
 dismissed when the module closes. See Android's
 [window type and token contract](https://developer.android.com/reference/android/view/WindowManager.LayoutParams).
 
-This fixes dialog ownership; it does not migrate global Settings into a module. That remains
-a separate roadmap item. Validate the updated release on Thor before considering the
-physical-device crash resolved.
+The user confirmed the dialog-ownership fix works on Thor. The subsequent
+[Settings module migration](reusable_settings_module.md) reuses this groundwork and has its
+own device gate; that confirmation does not validate the newer migration.
 
 Local validation: 361 JVM tests, debug/instrumentation builds and the minified release build
 passed. The new real-window host tests cover virtual-display confirmation/cancellation,
@@ -60,7 +60,8 @@ Source files live in `app/src/main/java/com/squirrelly/slimbrowser/ui/bottomscre
 | `BottomScreenModuleHost` | Registry validation, tool selector, mounting, and per-module lifecycle |
 | `BottomScreenPresentation` | Explicitly themed secondary-display window and deferred show/cancellation |
 | `LinkNavigatorModule` | Existing link layout, adapter, search, loading state, and navigation binding |
-| `SiteControlsModule` / `SiteControlsView` | AdBlock site-policy UI, shared with the Settings bottom sheet |
+| `SettingsModule` / `SettingsContent` | Shared browser-wide Settings, Current site section, updater and dialog ownership |
+| `SiteControlsView` | Existing independent engine controls, scoped policies and observed resources inside Settings |
 
 The selector is hidden with one registered module. With multiple modules, a spinner lists their localized titles. IDs must be nonblank and unique; an unknown saved ID falls back to the first registered module. Only the selected module is mounted.
 

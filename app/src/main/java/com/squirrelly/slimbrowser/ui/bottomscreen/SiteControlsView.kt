@@ -14,7 +14,7 @@ class SiteControlsView(
     private val parentOwner: LifecycleOwner,
     private val profile: PrivacyProfile,
     private val onReload: () -> Unit
-) : ScrollView(context), AutoCloseable {
+) : androidx.core.widget.NestedScrollView(context), AutoCloseable {
     private class ViewOwner : LifecycleOwner {
         val registry = LifecycleRegistry(this)
         override val lifecycle: Lifecycle get() = registry
@@ -341,7 +341,9 @@ class SiteControlsView(
         return create().also { dialog ->
             dialog.window?.apply {
                 setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
-                attributes = attributes.apply { token = windowToken }
+                // A Settings editor can itself be an attached sheet: attach to its
+                // top-level host rather than creating an unsupported subwindow of a subwindow.
+                attributes = attributes.apply { token = applicationWindowToken }
                 if (profile.incognito) addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             }
             dialog.show()

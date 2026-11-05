@@ -106,14 +106,74 @@ class SiteControlsHostTest {
                 open.invoke(activity)
                 val sheet = sheetField.get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
                 host = findHost(sheet.window!!.decorView)!!
-                assertTrue(host.selectModule("site-controls"))
+                assertTrue(host.selectModule("settings"))
+                sheet.findViewById<View>(R.id.settings_site_tab)!!.performClick()
                 assertNotNull(sheet.findViewById<View>(R.id.privacy_adblock_mode))
                 assertTrue(host.selectModule("links"))
                 sheet.dismiss()
             }
             instrumentation.waitForIdleSync()
-            main { assertFalse("Dismissed host must reject new mounts", host.selectModule("site-controls")) }
+            main { assertFalse("Dismissed host must reject new mounts", host.selectModule("settings")) }
         }
+    }
+
+    @Test fun settingsDialogsWorkOnPresentationAndCloseWithContent() {
+        lateinit var content: SettingsContent
+        lateinit var presentation: Presentation
+        lateinit var cleanup: () -> Unit
+        lateinit var currentSiteDialog: android.app.Dialog
+        val site = SiteKey.fromUrl("https://settings-host.example")!!
+        main {
+            val activity = rule.activity
+            val texture = SurfaceTexture(0).apply { setDefaultBufferSize(800, 900) }
+            val surface = Surface(texture)
+            val manager = activity.getSystemService(Context.DISPLAY_SERVICE) as DisplayManager
+            val display = manager.createVirtualDisplay("Settings regression", 800, 900, 160,
+                surface, DisplayManager.VIRTUAL_DISPLAY_FLAG_PRESENTATION or DisplayManager.VIRTUAL_DISPLAY_FLAG_OWN_CONTENT_ONLY)
+            presentation = Presentation(activity, display.display, R.style.Theme_SlimBrowser)
+            val profile = PrivacyProfile(activity.getSharedPreferences("settings_module_test", Context.MODE_PRIVATE), true)
+            content = SettingsContent(presentation.context, activity, profile,
+                androidx.lifecycle.MutableLiveData(BrowserPageContext("test-tab", site.origin)), {})
+            presentation.setContentView(content.view)
+            cleanup = {
+                content.close(); presentation.dismiss(); profile.clearObservations()
+                display.release(); surface.release(); texture.release()
+            }
+        }
+        try {
+            main { presentation.show() }
+            instrumentation.waitForIdleSync()
+            main {
+                assertFalse(content.view.findViewById<View>(R.id.btnClearBlocklist).isEnabled)
+                content.view.findViewById<View>(R.id.btnChangeDns).performClick()
+                val dialogsField = SettingsContent::class.java.getDeclaredField("dialogs").apply { isAccessible = true }
+                @Suppress("UNCHECKED_CAST")
+                val dialogs = dialogsField.get(content) as Set<android.app.Dialog>
+                val dns = dialogs.last()
+                assertTrue(dns.isShowing)
+                assertEquals(content.view.windowToken, dns.window!!.attributes.token)
+                assertNotNull(dns.findViewById<View>(R.id.rvDnsProviders))
+                dns.dismiss()
+                content.view.findViewById<View>(R.id.btnCurrentSitePolicy).performClick()
+                currentSiteDialog = dialogs.last()
+                assertTrue(currentSiteDialog.isShowing)
+                assertNotNull(currentSiteDialog.findViewById<View>(R.id.privacy_adblock_mode))
+            }
+            instrumentation.waitForIdleSync()
+            main {
+                currentSiteDialog.findViewById<View>(R.id.privacy_apply).performClick()
+                val controls = currentSiteDialog.findViewById<View>(R.id.privacy_apply).parent.parent as SiteControlsView
+                val confirmationField = SiteControlsView::class.java.getDeclaredField("confirmation").apply { isAccessible = true }
+                val confirmation = confirmationField.get(controls) as AlertDialog
+                assertTrue("Nested current-site confirmation must open", confirmation.isShowing)
+                content.close()
+            }
+            instrumentation.waitForIdleSync()
+            main {
+                val dialogsField = SettingsContent::class.java.getDeclaredField("dialogs").apply { isAccessible = true }
+                assertTrue((dialogsField.get(content) as Set<*>).isEmpty())
+            }
+        } finally { main { cleanup() } }
     }
 
     private fun findHost(view: View): com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost? {
@@ -122,5 +182,46 @@ class SiteControlsHostTest {
             findHost(view.getChildAt(i))?.let { return it }
         }
         return null
+    }
+
+    @Test fun settingsContentScrollsBackWithoutDraggingSheetAndLinksReopens() {
+        val activity = rule.activity
+        lateinit var sheet: com.google.android.material.bottomsheet.BottomSheetDialog
+        main {
+            activity.findViewById<View>(R.id.btnPanelSettings).performClick()
+            sheet = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
+                .get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+        }
+        instrumentation.waitForIdleSync()
+        val content = androidx.test.espresso.Espresso.onView(
+            androidx.test.espresso.matcher.ViewMatchers.withId(R.id.settings_global_content))
+        content.perform(androidx.test.espresso.action.ViewActions.swipeUp(), androidx.test.espresso.action.ViewActions.swipeUp())
+        var before = 0
+        main {
+            before = sheet.findViewById<View>(R.id.settings_global_content)!!.scrollY
+            assertTrue("Fixture must scroll down the settings list first", before > 0)
+        }
+        content.perform(androidx.test.espresso.action.GeneralSwipeAction(
+            androidx.test.espresso.action.Swipe.SLOW,
+            androidx.test.espresso.action.GeneralLocation.TOP_CENTER,
+            androidx.test.espresso.action.GeneralLocation.CENTER,
+            androidx.test.espresso.action.Press.FINGER))
+        main {
+            assertTrue(sheet.isShowing)
+            assertEquals(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED, sheet.behavior.state)
+            assertTrue("A fresh downward finger gesture must scroll toward earlier settings", sheet.findViewById<View>(R.id.settings_global_content)!!.scrollY < before)
+            sheet.dismiss()
+        }
+        instrumentation.waitForIdleSync()
+        main { activity.findViewById<View>(R.id.btnPanelLinks).performClick() }
+        instrumentation.waitForIdleSync()
+        main {
+            val reopened = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
+                .get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+            assertTrue(reopened.isShowing)
+            assertNotNull(reopened.findViewById<View>(R.id.rvLinks))
+            assertNull(reopened.findViewById<View>(R.id.settings_global_content))
+            reopened.dismiss()
+        }
     }
 }

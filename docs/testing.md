@@ -448,11 +448,18 @@ TypeToken restoration exception. The user also confirmed the fix works on AYN Th
 ## Site controls host regression
 
 On a single-screen device, open the browser controls and choose the existing Links entry.
-The sheet now has a module selector: choose Site controls to exercise the same module used
-on Thor. Use an HTTP(S) page; controls are unavailable for pages without a site origin.
+The sheet has a module selector: choose Settings, then Current site to exercise the same UI
+used on Thor. The browser Settings entry opens that module directly. Use an HTTP(S) page;
+controls are unavailable for pages without a site origin.
 Check apply/cancel/reset for AdBlock and NoScript, content and host-permission editors,
 switching back to Links, closing/reopening the sheet and background/foreground behavior.
-Private changes must remain ephemeral. This is not the planned global Settings migration.
+Private changes must remain ephemeral. The [Settings module migration](features/reusable_settings_module.md)
+includes a separate device checklist for browser-wide controls and deferred reload behavior.
+For the Pixel follow-up, scroll well down Settings, release your finger, then start a fresh
+downward finger swipe to return toward earlier settings: the content should scroll without
+dragging the sheet. At the top, normal sheet dismissal remains available. Close Settings and
+open Links: Links must be selected, not the previously used Settings module. Repeat with
+Current site and reopen Settings to verify the tool entry points select their own content.
 
 `SiteControlsHostTest` uses a real emulator virtual display to reproduce the Presentation
 window-type mismatch and validate dialog attachment, policy confirmation, cancellation,

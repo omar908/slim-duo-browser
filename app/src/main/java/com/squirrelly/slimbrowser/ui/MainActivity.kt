@@ -35,7 +35,7 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
 import com.squirrelly.slimbrowser.ui.bottomscreen.LinkNavigatorModule
-import com.squirrelly.slimbrowser.ui.bottomscreen.SiteControlsModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.SettingsModule
 import com.squirrelly.slimbrowser.privacy.*
 import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
@@ -80,10 +80,17 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
     private var bottomScreenPresentation: BottomScreenPresentation? = null
     private var moduleSheet: com.google.android.material.bottomsheet.BottomSheetDialog? = null
+    private var moduleSheetHost: com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost? = null
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
     // Register new built-in modules here; display/window code is independent of their UI.
     private val bottomScreenModules: List<BottomScreenModule> by lazy {
-        listOf(LinkNavigatorModule(linkNavigatorViewModel), SiteControlsModule(privacyProfile, privacyPage) { reloadBrowserPage() })
+        listOf(LinkNavigatorModule(linkNavigatorViewModel), SettingsModule(privacyProfile, privacyPage,
+            { closeSettingsTools() }, {
+                webView.post {
+                    if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+                        applyPendingSettings()
+                }
+            }))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -370,12 +377,7 @@ open class MainActivity : AppCompatActivity() {
 
         // Settings
         settingsBtn.setOnClickListener {
-            val activityClass: Class<out SettingsActivity> = if (isIncognito) IncognitoSettingsActivity::class.java else SettingsActivity::class.java
-            val intent = android.content.Intent(this, activityClass)
-            intent.putExtra("is_incognito", isIncognito)
-            intent.putExtra(PrivacyProfile.SITE_EXTRA, SiteKey.fromUrl(webView.url ?: "")?.origin)
-            intent.putExtra(PrivacyProfile.TAB_EXTRA, TabManager.getCurrentTab()?.id)
-            startActivity(intent)
+            openSettingsModule()
             closePanel()
         }
         
@@ -1310,6 +1312,12 @@ open class MainActivity : AppCompatActivity() {
         super.onResume()
         webView.onResume()
         hideSystemUI()
+        // A secondary-screen Settings module can remain open while the Activity resumes.
+        if (bottomScreenViewModel.selectedModuleId != SettingsModule.ID || !isNavigatorVisible())
+            applyPendingSettings()
+    }
+
+    private fun applyPendingSettings() {
         if (appliedPrivacyRevision != privacyProfile.revision)
             activityScope.launch(Dispatchers.IO) {
                 filteringReady.await()
@@ -1686,7 +1694,10 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun expandNavigator() {
+        // Explicit entry points choose their tool instead of restoring the last one.
+        bottomScreenViewModel.selectedModuleId = LinkNavigatorModule.ID
         if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+            bottomScreenPresentation?.selectModule(LinkNavigatorModule.ID)
             linkNavigatorViewModel.loadFromCache()
             return
         }
@@ -1714,7 +1725,10 @@ open class MainActivity : AppCompatActivity() {
 
     /** The same module host as Thor, opened manually on single-screen devices. */
     private fun showModuleSheet() {
-        if (moduleSheet?.isShowing == true) return
+        if (moduleSheet?.isShowing == true) {
+            moduleSheetHost?.selectModule(bottomScreenViewModel.selectedModuleId)
+            return
+        }
         val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         val column = android.widget.LinearLayout(dialog.context).apply {
@@ -1740,11 +1754,30 @@ open class MainActivity : AppCompatActivity() {
         column.layoutParams.height = (resources.displayMetrics.heightPixels * 0.8).toInt()
         dialog.setOnDismissListener {
             host.close()
-            if (moduleSheet === dialog) moduleSheet = null
+            if (moduleSheet === dialog) {
+                moduleSheet = null
+                moduleSheetHost = null
+            }
         }
         moduleSheet = dialog
+        moduleSheetHost = host
         dialog.show()
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    }
+
+    private fun openSettingsModule() {
+        bottomScreenViewModel.selectedModuleId = SettingsModule.ID
+        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+            bottomScreenPresentation?.selectModule(SettingsModule.ID)
+        } else {
+            showModuleSheet()
+        }
+    }
+
+    private fun closeSettingsTools() {
+        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+            bottomScreenPresentation?.selectModule(LinkNavigatorModule.ID)
+        } else moduleSheet?.dismiss()
     }
 
     private fun collapseNavigator() {

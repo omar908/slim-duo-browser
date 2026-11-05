@@ -1,4 +1,8 @@
 <resources>
+    <item name="settings_global_tab" type="id" />
+    <item name="settings_site_tab" type="id" />
+    <item name="settings_global_content" type="id" />
+    <item name="settings_site_content" type="id" />
     <item name="privacy_site_title" type="id" />
     <item name="privacy_effective_status" type="id" />
     <item name="privacy_adblock_mode" type="id" />
