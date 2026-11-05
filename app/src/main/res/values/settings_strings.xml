@@ -1,4 +1,5 @@
 <resources>
+    <string name="settings_reload_notice">Changes saved. Reload this page to use all changes. Reloading may discard unsaved input.</string>
     <string name="settings_browser_title">Browser settings</string>
     <string name="settings_scope_help">Defaults for this browser profile. Use Current site for page-specific choices.</string>
     <string name="settings_section_browsing">Browsing</string>

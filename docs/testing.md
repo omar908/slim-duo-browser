@@ -468,6 +468,14 @@ Current site, nested DNS/source dialogs and disabled private controls. Selected 
 site tabs must remain distinguishable. After expanding several categories, repeat the fresh
 reverse-scroll check and close/reopen Links to protect the Pixel sheet fixes.
 
+For the persistent reload notice, change a setting that affects the current HTTP(S) page.
+The notice must remain visible above either Settings section without closing the module.
+Reload from the notice: verify changed behavior on the page, a cleared notice and an open
+module. Change again and leave without reloading: check Reload/Cancel fallback. Cancel and
+reopen Settings; the notice must still be present. Also check reverting edits, manual reload,
+navigation, image blocking and filter-source updates. Repeat the shared UI/policy flow in
+incognito, ensuring private choices do not persist into regular browsing.
+
 `SiteControlsHostTest` uses a real emulator virtual display to reproduce the Presentation
 window-type mismatch and validate dialog attachment, policy confirmation, cancellation,
 nested content editing and dismissal cleanup. It also checks single-screen module switching

@@ -71,6 +71,14 @@ open class MainActivity : AppCompatActivity() {
     private val privacyPage = MutableLiveData(requestPage)
     private var appliedPrivacyRevision = 0L
     private var appliedPrivacySnapshot = ContentPolicySnapshot()
+    private val reloadNeeded = MutableLiveData(false)
+    // Remember identity without retaining an old, potentially large compiled engine.
+    private var documentRules: java.lang.ref.WeakReference<FilterRules>? = null
+    private var documentBlocksImages = false
+    private var reloadPromptOffered = false
+    private val settingsPreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "block_images") updateReloadNeeded()
+    }
 
     // Link Navigator components
     private val linkNavigatorViewModel: LinkNavigatorViewModel by viewModels()
@@ -88,9 +96,9 @@ open class MainActivity : AppCompatActivity() {
             { closeSettingsTools() }, {
                 webView.post {
                     if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
-                        applyPendingSettings()
+                        applyPendingSettings(leavingSettings = true)
                 }
-            }))
+            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -126,6 +134,8 @@ open class MainActivity : AppCompatActivity() {
 
         isIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
         privacyProfile = BrowserPrivacy.profile(this, isIncognito)
+        privacyProfile.state.observe(this) { updateReloadNeeded() }
+        getSharedPreferences("app_prefs", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(settingsPreferenceListener)
         filteringReady = activityScope.asyncFiltering(this.applicationContext)
         
         if (isIncognito) {
@@ -1231,12 +1241,35 @@ open class MainActivity : AppCompatActivity() {
         requestPage = BrowserPageContext(tab, url, navigationSequence)
         privacyProfile.beginObservation(requestPage)
         privacyPage.value = requestPage
+        if (newNavigation) rememberDocumentSettings() else updateReloadNeeded()
+    }
+
+    private fun rememberDocumentSettings() {
         appliedPrivacyRevision = privacyProfile.revision
         appliedPrivacySnapshot = privacyProfile.store.snapshot
+        documentRules = java.lang.ref.WeakReference(NetworkManager.activeRules())
+        documentBlocksImages = getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("block_images", false)
+        updateReloadNeeded()
     }
 
     private fun applyDocumentScriptPolicy() {
         webView.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(privacyProfile.store.snapshot, requestPage)
+        rememberDocumentSettings()
+        webView.settings.blockNetworkImage = documentBlocksImages
+    }
+
+    private fun updateReloadNeeded() {
+        if (!::privacyProfile.isInitialized || !::webView.isInitialized) return
+        val current = privacyProfile.store.snapshot
+        val validPage = requestPage.url?.let { SiteKey.fromUrl(it) } != null
+        val policyChanged = BrowserAdBlockPolicy.requiresReload(appliedPrivacySnapshot, current, requestPage) ||
+            BrowserNoScriptPolicy.requiresReload(appliedPrivacySnapshot, current, requestPage)
+        val filteringUsed = ContentPolicyResolver.mode(current, requestPage.url?.let { SiteKey.fromUrl(it) }, requestPage.tabId, BlockingEngine.ADBLOCK).enabled
+        val rulesChanged = filteringUsed && documentRules != null && documentRules?.get() !== NetworkManager.activeRules()
+        val imagesChanged = documentBlocksImages != getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("block_images", false)
+        val needed = validPage && (policyChanged || rulesChanged || imagesChanged)
+        if (!needed) reloadPromptOffered = false
+        if (reloadNeeded.value != needed) reloadNeeded.value = needed
     }
 
     private fun loadBrowserUrl(url: String) {
@@ -1317,7 +1350,8 @@ open class MainActivity : AppCompatActivity() {
             applyPendingSettings()
     }
 
-    private fun applyPendingSettings() {
+    private fun applyPendingSettings(leavingSettings: Boolean = false) {
+        updateReloadNeeded()
         if (appliedPrivacyRevision != privacyProfile.revision)
             activityScope.launch(Dispatchers.IO) {
                 filteringReady.await()
@@ -1325,17 +1359,18 @@ open class MainActivity : AppCompatActivity() {
             }
         val approvedReload = privacyProfile.consumeReloadRequest(requestPage)
         if (approvedReload) reloadBrowserPage()
-        else if (appliedPrivacyRevision != privacyProfile.revision) {
-            val needsReload = BrowserAdBlockPolicy.requiresReload(appliedPrivacySnapshot, privacyProfile.store.snapshot, requestPage) ||
-                BrowserNoScriptPolicy.requiresReload(appliedPrivacySnapshot, privacyProfile.store.snapshot, requestPage)
+        else if (reloadNeeded.value == true && (leavingSettings || !reloadPromptOffered)) {
+            reloadPromptOffered = true
             appliedPrivacyRevision = privacyProfile.revision
-            appliedPrivacySnapshot = privacyProfile.store.snapshot
-            if (needsReload) androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_reload_title)
+            val captured = requestPage
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_reload_title)
                 .setMessage(R.string.privacy_reload_warning)
-                .setPositiveButton(R.string.privacy_reload) { _, _ -> reloadBrowserPage() }
+                .setPositiveButton(R.string.privacy_reload) { _, _ -> if (captured == requestPage) reloadBrowserPage() }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }
         
+        // Acknowledge the edit revision separately from the document's loaded snapshot.
+        appliedPrivacyRevision = privacyProfile.revision
         // Re-apply settings (Data Saver)
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         webView.settings.blockNetworkImage = prefs.getBoolean("block_images", false)
@@ -1813,6 +1848,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         tearingDown = true
+        getSharedPreferences("app_prefs", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(settingsPreferenceListener)
         activityScope.cancel()
         if (isIncognito) {
             performIncognitoCleanup()

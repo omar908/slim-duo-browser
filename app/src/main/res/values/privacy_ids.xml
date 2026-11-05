@@ -1,4 +1,6 @@
 <resources>
+    <item name="settings_reload_notice" type="id" />
+    <item name="settings_reload_now" type="id" />
     <item name="settings_global_tab" type="id" />
     <item name="settings_site_tab" type="id" />
     <item name="settings_global_content" type="id" />

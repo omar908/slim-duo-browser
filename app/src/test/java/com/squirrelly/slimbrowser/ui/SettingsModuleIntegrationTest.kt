@@ -93,4 +93,94 @@ class SettingsModuleIntegrationTest {
             shadowOf(Looper.getMainLooper()).idle()
         } finally { controller.pause().stop().destroy() }
     }
+
+    @Test fun persistentNoticeSurvivesCancelAndReloadKeepsSettingsOpen() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        try {
+            val activity = controller.get()
+            MainActivity::class.java.getDeclaredMethod("preparePageContext", String::class.java, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(activity, "https://settings.example/page", true)
+            activity.findViewById<View>(R.id.btnPanelSettings).performClick()
+            var sheet = sheet(activity)
+            assertEquals(View.GONE, sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            val toggle = sheet.findViewById<SwitchMaterial>(R.id.switchEnableNoScript)!!
+            toggle.isChecked = true
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.VISIBLE, sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            sheet.findViewById<View>(R.id.settings_site_tab)!!.performClick()
+            assertEquals("Notice must stay outside either scrolling section", View.VISIBLE,
+                sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            sheet.dismiss()
+            shadowOf(Looper.getMainLooper()).idle()
+            val prompt = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            prompt.getButton(android.content.DialogInterface.BUTTON_NEGATIVE).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            activity.findViewById<View>(R.id.btnPanelSettings).performClick()
+            sheet = sheet(activity)
+            assertEquals("Cancel must not pretend settings were loaded", View.VISIBLE,
+                sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            sheet.findViewById<View>(R.id.settings_reload_now)!!.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue("Explicit reload must keep Settings available", sheet.isShowing)
+            assertEquals(View.GONE, sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            sheet.dismiss()
+            shadowOf(Looper.getMainLooper()).idle()
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun revertingAnEditClearsNoticeAndImageChangesAlsoOfferReload() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        try {
+            val activity = controller.get()
+            MainActivity::class.java.getDeclaredMethod("preparePageContext", String::class.java, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(activity, "https://settings.example/page", true)
+            activity.findViewById<View>(R.id.btnPanelSettings).performClick()
+            val sheet = sheet(activity)
+            val toggle = sheet.findViewById<SwitchMaterial>(R.id.switchEnableNoScript)!!
+            toggle.isChecked = true
+            toggle.isChecked = false
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.GONE, sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            val images = sheet.findViewById<SwitchMaterial>(R.id.switchBlockImages)!!
+            val previous = images.isChecked
+            images.isChecked = !previous
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.VISIBLE, sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            images.isChecked = previous
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.GONE, sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            sheet.dismiss()
+            shadowOf(Looper.getMainLooper()).idle()
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun privateBrowserUsesSharedSectionsAndReloadNoticeWithoutPersistingPolicy() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val regular = BrowserPrivacy.profile(context, false)
+        val original = regular.store.snapshot
+        val persisted = context.getSharedPreferences(BrowserPrivacy.POLICY_PREFS_NAME, 0).all.toMap()
+        val controller = Robolectric.buildActivity(IncognitoActivity::class.java).setup().visible()
+        try {
+            val activity = controller.get()
+            MainActivity::class.java.getDeclaredMethod("preparePageContext", String::class.java, Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }.invoke(activity, "https://private-settings.example/page", true)
+            activity.findViewById<View>(R.id.btnPanelSettings).performClick()
+            val sheet = sheet(activity)
+            assertNotNull(sheet.findViewById<View>(R.id.settings_adblock_header))
+            assertNotNull(sheet.findViewById<View>(R.id.settings_diagnostics_header))
+            assertFalse(sheet.findViewById<View>(R.id.btnClearBlocklist)!!.isEnabled)
+            val toggle = sheet.findViewById<SwitchMaterial>(R.id.switchEnableNoScript)!!
+            toggle.isChecked = !toggle.isChecked
+            shadowOf(Looper.getMainLooper()).idle()
+            assertEquals(View.VISIBLE, sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            assertEquals(original, regular.store.snapshot)
+            assertEquals(persisted, context.getSharedPreferences(BrowserPrivacy.POLICY_PREFS_NAME, 0).all)
+            sheet.findViewById<View>(R.id.settings_reload_now)!!.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertTrue(sheet.isShowing)
+            assertEquals(View.GONE, sheet.findViewById<View>(R.id.settings_reload_notice)!!.visibility)
+            sheet.dismiss()
+            shadowOf(Looper.getMainLooper()).idle()
+        } finally { controller.pause().stop().destroy() }
+    }
 }

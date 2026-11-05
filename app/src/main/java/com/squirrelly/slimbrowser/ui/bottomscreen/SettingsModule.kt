@@ -16,7 +16,10 @@ class SettingsModule(
     private val profile: PrivacyProfile,
     private val page: LiveData<BrowserPageContext>,
     private val closeTools: () -> Unit,
-    private val returnedToBrowser: () -> Unit
+    private val returnedToBrowser: () -> Unit,
+    private val reloadNeeded: LiveData<Boolean>,
+    private val reloadPage: () -> Unit,
+    private val settingsChanged: () -> Unit
 ) : BottomScreenModule {
     override val id = ID
     override val titleRes = R.string.bottom_screen_settings
@@ -38,13 +41,27 @@ class SettingsModule(
         tabs.addView(globalButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         tabs.addView(siteButton, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
         column.addView(tabs)
+        val notice = LinearLayout(themed).apply {
+            id = R.id.settings_reload_notice
+            orientation = LinearLayout.VERTICAL
+            val padding = (12 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding)
+            visibility = View.GONE
+        }
+        notice.addView(android.widget.TextView(themed).apply { setText(R.string.settings_reload_notice) })
+        notice.addView(com.google.android.material.button.MaterialButton(themed).apply {
+            id = R.id.settings_reload_now
+            setText(R.string.privacy_reload)
+            setOnClickListener { reloadPage() }
+        })
+        column.addView(notice)
+        reloadNeeded.observe(lifecycleOwner) { notice.visibility = if (it) View.VISIBLE else View.GONE }
         column.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val siteControls = SiteControlsView(themed, lifecycleOwner, profile) {
-            page.value?.let { profile.requestReload(it) }
-            closeTools()
+            reloadPage()
         }.apply { id = R.id.settings_site_content }
         val settings = SettingsContent(themed, lifecycleOwner, profile, page, closeTools,
-            { siteButton.performClick() })
+            { siteButton.performClick() }, settingsChanged)
         settings.view.id = R.id.settings_global_content
         settings.view.findViewById<View>(R.id.btnCloseSettings).visibility = View.GONE
         body.addView(settings.view)

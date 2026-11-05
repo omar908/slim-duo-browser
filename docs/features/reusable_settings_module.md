@@ -35,12 +35,22 @@ All nested Settings windows use the owning top-level window token and attached-d
 including nested sheets on a Presentation. Using the application window token avoids an
 unsupported subwindow-of-subwindow attachment. Private dialogs set `FLAG_SECURE`.
 
-Global policy changes preserve the existing apply/reload confirmation when returning to
-browsing, rather than reloading during edits. Confirmed Current site edits request a reload
-for the matching page context and close Settings. Leaving Settings reuses the same browser
-preference/reload handling used when returning from compatibility Activities. Data-saver and
-history actions are also applied on return. Returning from background while the Thor Settings
-module remains visible does not prematurely apply a pending document reload.
+Global policy changes do not reload during editing. A persistent notice outside the scrolling
+content shows when the current document needs a reload, across Settings and Current site.
+The explicit Reload page action keeps the module open on both devices and warns about unsaved
+page input. Confirmed Current site Apply/reset actions also reload without closing the module.
+Leaving Settings with pending changes retains the existing reload-or-cancel confirmation.
+Cancel keeps the settings saved and the notice pending; it does not mark the document as
+using them. Repeated foreground callbacks do not repeatedly prompt for the same pending state.
+Returning from background while Thor Settings remains visible does not reload the document.
+
+The notice compares current effective policy, image-loading preference and filter-engine
+identity with the document's navigation/reload baseline. Engine identity is weakly referenced
+so tracking a pending reload does not retain an old large engine. Manual reload/new navigation
+updates the baseline; reverting effective changes can clear the notice. This does not claim
+that all request filtering waits for reload: subsequent requests can already use new rules.
+Data-saver and history actions retain their browser return handling. Compatibility Activities
+continue using the existing reload-request handoff.
 
 Selected module identity survives host recreation through the existing ViewModel. The
 internal Settings/Current site section and unconfirmed editor drafts are not persisted across
@@ -62,7 +72,8 @@ On Thor and Pixel, validate:
 1. Open Settings from browser controls. Confirm bottom-screen placement on Thor and a manual
    sheet on Pixel. Switch between Links, Settings and Current site.
 2. Change global AdBlock/NoScript choices. Editing must not unexpectedly reload the page.
-   Return to browsing and confirm the existing reload prompt and its Cancel behavior.
+   Check the persistent notice, reload while keeping Settings open, then change again and
+   leave to check the fallback prompt. Cancel and reopen: the notice must remain pending.
 3. Apply/reset saved and temporary Current site choices. Confirm reload and persistence,
    follow a different page/tab and verify Current site follows it.
 4. Open Manage Sources, DNS/custom DNS, saved policies and content editors; verify window
@@ -86,6 +97,20 @@ Regression coverage includes real touch swipes after scrolling the settings list
 state during the fresh reverse gesture, Settings-close-to-Links reopening, and switching an
 existing sheet back to Settings. Recheck these fixes on Pixel; swipe-to-dismiss at the top
 of content, Back and Close tools remain available.
+
+## Shared regular/private UI
+
+Persistent-notice validation passed 369 JVM tests, 13 emulator regressions and the release
+build. A controlled WebView fixture verifies script behavior changes after the notice action
+while Settings remains open. Device validation of this reload-flow follow-up is pending.
+Unconfirmed Current site drafts retain their existing Apply confirmation; simply editing a
+dropdown is not treated as a saved global change.
+
+`IncognitoActivity` inherits the same browser Settings entry and module registry. Both normal
+and compatibility Settings paths use `SettingsContent`; there is no separate legacy private
+layout. The private process/profile preserves ephemeral policy choices and restrictions on
+source mutations. The user subsequently confirmed the categorized UI also works in incognito;
+the initially reported difference could no longer be reproduced. No distinct UI bug was found.
 
 ## Settings organization and visual consistency
 

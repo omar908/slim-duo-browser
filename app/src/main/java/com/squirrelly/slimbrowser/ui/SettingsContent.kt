@@ -24,7 +24,8 @@ class SettingsContent(
     private val privacyProfile: PrivacyProfile,
     private val page: androidx.lifecycle.LiveData<BrowserPageContext>,
     private val onClose: () -> Unit,
-    private val onCurrentSite: (() -> Unit)? = null
+    private val onCurrentSite: (() -> Unit)? = null,
+    private val onSettingsChanged: () -> Unit = {}
 ) : ContextWrapper(SettingsUi.context(context)), AutoCloseable {
     val view: View = android.view.LayoutInflater.from(this).inflate(R.layout.activity_settings, null, false)
     private val layoutInflater get() = android.view.LayoutInflater.from(this)
@@ -574,6 +575,7 @@ class SettingsContent(
             btnUpdate.text = "Force Update Blocklist"
             btnUpdate.isEnabled = ::filterUpdater.isInitialized && filterUpdater.connected && !changingSources
         }
+        onSettingsChanged()
     }
 
     private fun showRequestTrace() {

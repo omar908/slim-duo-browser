@@ -111,8 +111,10 @@ confirmed the fix works on Thor. The subsequent
 [reusable Settings module](features/reusable_settings_module.md) is implemented with shared
 Settings/Current site content and deferred reload on return. The user validated it on Thor
 and Pixel, then reported Pixel scrolling and Links reopening issues. Those have emulator-tested
-fixes confirmed by the user on Pixel. Settings organization and visual consistency are now
-implemented as the next device gate; presets remain a separate later priority.
+fixes confirmed by the user on Pixel. Settings organization and visual consistency were
+also user-validated on Thor/Pixel. A subsequent persistent reload notice keeps the reload
+action visible while Settings stays open, with a reload/cancel fallback on exit. This
+reload-flow follow-up is the next device gate; presets remain a separate later priority.
 
 Reliability and performance are continuing acceptance requirements, not a later backlog phase.
 Preserve working filtering, site compatibility, responsiveness, session behavior and incognito

@@ -140,6 +140,31 @@ class NoScriptNavigationInstrumentedTest {
         await(web, blocked, false)
     }
 
+    @Test fun settingsNoticeReloadsRealPageWithoutClosingTheModule() = fixture { activity, web, _ ->
+        main { invoke(activity, "loadBrowserUrl", String::class.java, blocked) }
+        await(web, blocked, false)
+        lateinit var sheet: com.google.android.material.bottomsheet.BottomSheetDialog
+        main {
+            activity.findViewById<android.view.View>(R.id.btnPanelSettings).performClick()
+            sheet = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
+                .get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+            sheet.findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchEnableNoScript)!!.isChecked = false
+        }
+        instrumentation.waitForIdleSync()
+        main {
+            assertEquals(android.view.View.VISIBLE, sheet.findViewById<android.view.View>(R.id.settings_reload_notice)!!.visibility)
+            assertFalse("Changing the control must not reload or enable scripts yet", web.settings.javaScriptEnabled)
+            sheet.findViewById<android.view.View>(R.id.settings_reload_now)!!.performClick()
+        }
+        await(web, blocked, true)
+        main {
+            assertTrue("Top page should reload without leaving Settings", sheet.isShowing)
+            assertEquals(android.view.View.GONE, sheet.findViewById<android.view.View>(R.id.settings_reload_notice)!!.visibility)
+            sheet.dismiss()
+        }
+        instrumentation.waitForIdleSync()
+    }
+
     @Test fun backAndForwardReapplyEachOriginsScriptPolicy() = fixture { activity, web, _ ->
         main { invoke(activity, "loadBrowserUrl", String::class.java, allowed) }
         await(web, allowed, true)
