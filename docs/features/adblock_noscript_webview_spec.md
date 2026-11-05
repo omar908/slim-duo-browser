@@ -12,8 +12,32 @@
 > The [CSP delivery follow-up](noscript_csp_delivery.md) adds a strict-policy research compiler,
 > explicit delivery gates, a DoH CSP-header preservation fix and a device-runnable offline check.
 > It does not enable strict host execution permissions on arbitrary pages.
+> The separate [GeckoView policy lab](../../experiments/geckoview-policy-lab/README.md) now
+> passes seven controlled CSP/native-transport cases on the emulator, including minified release.
+> It remains optional research, with Pixel/Thor lab validation still outstanding.
+> **Production decision:** Keep Android WebView as the shipping foundation. The
+> [engine evaluation](browser_engine_evaluation.md) records this decision; engine migration
+> and extension support are not planned production deliverables.
 > **Purpose:** Revamp built-in ad/tracker filtering and add NoScript-style content
 > permissions, with global defaults and site-level overrides.
+
+## Production direction: WebView first
+
+Preserve the slim, responsive native browser and its Thor dual-screen host, site controls,
+filtering, incognito isolation and session restoration. Retain the GeckoView prototype as a
+separate, opt-in research application. Its dependencies and hardware tests are not prerequisites
+for production WebView improvements.
+
+Prioritize exception-aware cosmetic filtering, page compatibility and measured startup,
+memory and update performance. Keep NoScript's whole-page JavaScript switch and clearly
+labelled classified-request permissions. Full extension-equivalent per-host script execution,
+worker isolation and arbitrary-document CSP delivery remain outside the current production
+commitment. Do not introduce a broad response-rewriting proxy or change engines merely to
+claim that parity. AdBlock and NoScript remain independent.
+
+Reconsider an engine change only through a separate product decision supported by comparable
+per-device package, startup, memory and compatibility measurements. No fair WebView/GeckoView
+runtime benchmark has been completed; the lab's universal APK is not a per-device comparison.
 
 ## Implementation progress
 
@@ -38,8 +62,9 @@ switch while adding explicitly labelled request controls. A CSP research fixture
 selective scripts in controlled responses; it is not a production arbitrary-page solution.
 It uses WebView's whole-page JavaScript setting; it is not extension-equivalent per-frame
 or per-host script isolation. Frame/font/media/host controls apply to classified intercepted
-requests only; unknown requests are allowed by NoScript. AdBlock remains independent. After
-device acceptance, review stronger script-policy delivery separately, then continue cosmetics.
+requests only; unknown requests are allowed by NoScript. AdBlock remains independent.
+Continue production work on cosmetics, compatibility and performance; stronger execution-policy
+delivery stays optional research.
 
 The investigation entries below retain historical evidence and superseded device gates;
 the status and rollout table above describe the current implementation.

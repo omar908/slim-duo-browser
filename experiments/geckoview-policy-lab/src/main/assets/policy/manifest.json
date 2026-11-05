@@ -1,0 +1,8 @@
+{
+  "manifest_version": 2,
+  "name": "VBrowser loopback policy lab",
+  "version": "0.1.1",
+  "browser_specific_settings": { "gecko": { "id": "policy-lab@vbrowser.local" } },
+  "permissions": ["webRequest", "webRequestBlocking", "<all_urls>", "nativeMessaging", "geckoViewAddons"],
+  "background": { "scripts": ["background.js"], "persistent": true }
+}

@@ -102,6 +102,14 @@ HTML reports and JUnit XML results are uploaded as **jvm-test-reports**, includi
 
 The workflow will start running after it is pushed. Making **JVM regression tests** a required merge check is a separate repository ruleset/branch-protection setting; this file does not change those settings. Device instrumentation and Thor hardware checks remain separate from this JVM pipeline.
 
+## Isolated GeckoView policy lab
+
+The [standalone engine lab](../experiments/geckoview-policy-lab/README.md) has its own
+checksum-pinned Gradle wrapper and app ID; the production build does not include it.
+Use `scripts/gecko-lab.ps1 -TcpLoopback` on affected Windows hosts, or the lab's own wrapper.
+Its JVM checks, actual-engine device test, APK installation instructions and hardware gate
+are documented there. Production CI remains scoped to the existing app; the lab is opt-in.
+
 ## Privacy policy and enforcement prototype
 
 The `privacy` JVM suites cover 36 combinations of independent global/site modes plus
