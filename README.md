@@ -1,0 +1,12 @@
+# This app
+
+An Android handheld browser focused on a fast, fluid and comfortable browsing experience.
+
+Start with the [purpose and principles](docs/purpose_and_principles.md), which describe the
+product's enduring beliefs separately from its technical decisions.
+
+## Technical documentation
+
+- [Testing and validation](docs/testing.md)
+- [Built-in filtering and site policies](docs/features/adblock_noscript_webview_spec.md)
+- [Bottom-screen module host](docs/features/bottom_screen_plugin_host.md)
