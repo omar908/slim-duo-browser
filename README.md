@@ -5,7 +5,7 @@ An Android handheld browser focused on a fast, fluid and comfortable browsing ex
 Start with the [purpose and principles](docs/purpose_and_principles.md), which describe the
 product's enduring beliefs separately from its technical decisions.
 
-See the [prioritized product backlog](docs/prioritized_backlog.md) for current focus,
+See the [product roadmap and backlog](docs/prioritized_backlog.md) for current focus,
 deferred capabilities and paused research.
 
 ## Technical documentation

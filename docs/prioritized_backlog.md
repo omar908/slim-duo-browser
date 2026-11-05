@@ -1,20 +1,106 @@
-# Prioritized product backlog
+# Product roadmap and backlog
 
 This backlog follows the [purpose and principles](purpose_and_principles.md). The current
 WebView browser is the working baseline: the AdBlock rework has already substantially
 improved the browsing experience in user testing. This is a direction for discussion and
 incremental work, not a commitment to implement every possible feature.
 
-## Active priorities
+## Workstreams
 
-Work in this order, refining scope through discussion and observed device behavior.
+The four workstreams below were the initial discussion order. They are not a final ranking
+of implementation items. The priority numbers below record the agreed ranking. Lower numbers come first. Item IDs are stable references, not priorities.
 
-| Priority | Focus | Desired outcome and initial scope |
+| Discussion order | Focus | Desired outcome and initial scope |
 | --- | --- | --- |
 | 1 | Everyday browsing UX review | Identify and refine friction in navigation, tabs, address/search entry, back behavior, playback and fullscreen on Pixel and Thor. Use the current app as the baseline; measure specific issues as they arise. |
-| 2 | Unexpected redirects and popups | Diagnose rare unwanted cross-site navigation, then address its causes while preserving intentional links, login and player flows. Start with bounded navigation diagnostics that distinguish popups, redirects and user actions. Do not assume full NoScript is required or add blanket confirmation for every cross-site navigation. |
-| 3 | Second-screen refinement | Improve Links, module switching and background/foreground restoration on Thor while preserving a complete single-screen experience. Include outstanding Thor panel validation. |
+| 2 | Unexpected redirects | Refine the existing handling of rare, tap-associated unwanted replacement of the current page. Preserve intentional navigation and the bottom-banner recovery option; investigate before changing detection. |
+| 3 | Second-screen refinement | Preserve working Links and screen restoration; investigate the Site controls modification crash, introduce reusable Settings, and explore independent browsing and playback controls on the bottom screen. |
 | 4 | Site recovery and control clarity | Make active settings understandable and temporary site recovery straightforward. Preserve independent AdBlock and NoScript controls and clearly distinguish saved from temporary choices. |
+
+## Implementation and discussion backlog
+
+Status describes how settled the scope is, not whether implementation has started. No item
+in this table is marked implemented by this roadmap update.
+
+| ID | Priority | Status | Item | Scope / next decision |
+| --- | --- | --- | --- | --- |
+| NAV-01 | 7 | Agreed scope | Long-press link actions | Offer Open in new tab (switch immediately), Open in background tab (remain on the current page), and Copy link URL. Reuse existing pseudo tabs. |
+| NAV-02 | 4 | Design discussion | One-handed Back and Forward gestures | Make Back reachable from either side while retaining convenient gesture-based Forward. Explore a similar gesture or gesture combination for both actions; no gesture mapping is selected yet. Retain on-screen navigation controls for users who prefer them. Check Android system Back interaction and preserve page scrolling, horizontal interaction and media controls. |
+| NAV-03 | 13 | Optional idea | Tab UI quality of life | Existing pseudo tabs meet current expectations. Capture concrete improvements before defining a redesign; no explicit change requested yet. |
+| REDIR-01 | 8 | Investigation | Tap-associated unwanted page replacement | Investigate occasional unwanted destinations replacing the current page immediately after a tap. Preserve existing detection, intentional links opening in place, and the bottom banner allowing deliberately opening a suppressed destination. Use bounded diagnostics to identify escapes, including whether new-window requests are routed into the current page; do not assume that mechanism is responsible. Refine detection only with evidence and add targeted regression coverage for intentional links, unsolicited navigation and tap-triggered additional navigation. Preserve login/player flows; no tab/popup redesign, blanket cross-site prompts or deeper NoScript dependency. |
+| MEDIA-01 | 5 | Investigation | External media reliability | Retain external playback as a user option. Investigate intermittent handoff failures separately from native media improvements. Cloudflare/bot detection is a user hypothesis, not a confirmed cause; establish evidence before choosing a fix. |
+| DUAL-01 | 9 | Agreed experience; technical investigation needed | Independent bottom-screen browsing | Keep the current video playing on the top screen while navigating independently on the bottom screen. Maintain separate navigation state rather than mirroring the top page. Switching bottom-screen modules must preserve top-screen playback. Investigate the browsing-instance and media lifecycle requirements before choosing an implementation. Separate from external playback reliability; retain that option. |
+| DUAL-02 | 11 | Regression gate; applies throughout | Second-screen and single-screen host regression coverage | Maintain a repeatable regression checklist and appropriate automated coverage for Links, module switching, host open/close, Thor foreground restoration, intentional manual sheet opening on Pixel, current-page/tab state, observer cleanup and regular/incognito separation. Run relevant checks for every change or update; record why unaffected checks do not apply. Extend coverage as Settings, browsing and media modules are added, including policy application and uninterrupted top-screen playback. Rank 11 does not postpone this gate. |
+| SITE-02 | 1 | Reported defect; investigation needed | Site controls modification crash | The Thor panel renders but the user reports a crash when modifying any control. Reproduce and identify whether the failure is in the panel or policy-update path before carrying behavior into a replacement UI. Preserve saved policies and add appropriate regression coverage. No root cause is confirmed yet. |
+| SETTINGS-01 | 2 | Agreed direction; design needed | Reusable Settings module | Replace the separate Settings activity presentation with shared Settings content hosted on the Thor second screen or in a Pixel/single-screen bottom sheet. Incorporate current-site controls, replacing the existing standalone Site controls module presentation. Clearly distinguish browser-wide Settings from Current site controls and preserve existing capabilities, regular/incognito scope and policy semantics. Investigate SITE-02 independently so the defect is not carried into the new module. |
+| MEDIA-02 | 6 | Agreed controls; technical investigation needed | Top-screen video playback controls module | Provide play/pause; seek backward/forward by 5 or 10 seconds; a timeline scrubber with precise/fine seeking for long videos; and normal (1x), 1.5x, 2x, 3x and 4x playback speeds. Control the active top-screen video and preserve it when switching bottom-screen modules. Investigate embedded/cross-frame player capabilities; accurately show unavailable actions rather than promise universal support. Exact fine-scrubbing interaction remains to be designed. |
+| SITE-01 | 3 | Agreed direction; design needed | Settings organization, visual consistency and recovery clarity | After SETTINGS-01, replace the growing flat list with meaningful sections and consistent, readable text in supported themes. Clearly distinguish global/current-site settings, effective policy sources, and saved/temporary choices. Existing settings are functionally useful but not yet ready for general users. Preserve independent AdBlock and NoScript behavior; no additional policy system is required. |
+| SETTINGS-02 | 10 | Later; design discussion | Friendly presets and Advanced options | After SETTINGS-01 and SITE-01, provide approachable presets per major settings section with detailed tweaking under Advanced options. Define suitable choices per section rather than assume every setting fits an intensity scale. Specify exactly what presets change, how manual edits show a Custom state, and how existing choices are preserved. Keep AdBlock and NoScript independent. |
+
+### Dependencies and acceptance requirements
+
+- Investigate SITE-02 first so the Settings migration does not carry forward an unexplained
+  policy-update crash. The replacement UI must validate the affected modification paths.
+- SETTINGS-01 is a prerequisite for substantial Settings UX changes in SITE-01 and for
+  presets in SETTINGS-02. Organize and clarify the shared module before layering presets on it.
+- Preserve the current deferred apply-and-reload experience when returning to browsing.
+  Do not introduce reloads while editing or lose pending changes through host/module switching.
+- DUAL-02 is a regression gate throughout development, not a feature to complete at the end.
+  Assess its coverage for every change or update and run checks appropriate to the affected
+  behavior. New modules must extend that coverage and coexist with working Links/restoration.
+- MEDIA-02 comes before DUAL-01 in the agreed order to establish active-video targeting
+  and supported controls before adding independent browsing. They remain separate features;
+  the feasibility investigation may revise this sequencing.
+
+### Current user feedback to preserve
+
+Navigation is generally satisfactory apart from link actions and one-handed gesture access.
+Tabs behave as intended. Page interaction, in-browser media and continuity are working well
+in current user testing. Preserve those experiences; no general redesign is requested.
+
+On Thor, Links and foreground restoration work well. On Pixel, opening the sheet manually
+is intended. Site controls visually renders on the second screen but modifications reportedly
+crash; this is an outstanding defect, not successful functional validation of that panel.
+
+Existing unwanted-navigation handling works well in the user's experience; the approximate
+"97%" description is not a measured success rate. Remaining reported escapes replace the
+current page after a tap. Treat this as a bounded refinement of the working baseline rather
+than a replacement navigation system. Whether site-requested new windows are rejected or
+routed into that page requires implementation inspection, independent of explicit tab UI.
+
+### Priority rationale
+
+Address the confirmed user-reported crash first, then establish the shared Settings foundation
+and make it approachable. Next address one-handed gestures, external-media reliability and
+playback controls, followed by long-press link actions and evidence-based redirect refinement.
+Presets follow the more concrete work because their semantics need further
+design. All 15 entries are ranked in the overview below, including preservation, candidate,
+deferred and paused work. A rank does not change an item's status or authorize resuming it.
+Use this agreed ranking to guide implementation, subject to dependencies and status.
+
+### Complete agreed ranking
+
+| Priority | ID | Item | Status / scheduling constraint |
+| --- | --- | --- | --- |
+| 1 | SITE-02 | Site controls modification crash | Reported defect; investigate first |
+| 2 | SETTINGS-01 | Reusable Settings module | Foundation for Settings UX work |
+| 3 | SITE-01 | Settings organization, visual consistency and recovery clarity | Depends on shared Settings module |
+| 4 | NAV-02 | One-handed Back and Forward gestures | Gesture design unresolved |
+| 5 | MEDIA-01 | External media reliability | Investigate existing feature |
+| 6 | MEDIA-02 | Top-screen video playback controls module | Player capability investigation needed |
+| 7 | NAV-01 | Long-press link actions | Agreed scope |
+| 8 | REDIR-01 | Tap-associated unwanted page replacement | Evidence-led refinement of current behavior |
+| 9 | DUAL-01 | Independent bottom-screen browsing | Separate navigation with uninterrupted top-screen playback |
+| 10 | SETTINGS-02 | Friendly presets and Advanced options | Later; depends on module and organized Settings |
+| 11 | DUAL-02 | Second-screen and single-screen host regression coverage | Regression gate for every change/update; extend coverage with new modules, never wait until item 11 |
+| 12 | FILTER-01 | Exception-aware cosmetic filtering | Candidate; benefit/effort review before scheduling |
+| 13 | NAV-03 | Tab UI quality of life | Optional idea; concrete need not yet defined |
+| 14 | SCRIPT-01 | Deeper NoScript execution controls | Deferred; demonstrated need and explicit reconsideration required |
+| 15 | ENGINE-01 | GeckoView policy lab and engine evaluation | Paused until active work is addressed and explicitly reconsidered |
+
+Priority expresses relative roadmap preference, not a strict execution dependency or a promise
+to implement every entry. In particular, preservation and regression requirements apply from
+the first change regardless of their position in this overview.
 
 ## Requirements across every step
 
@@ -26,11 +112,11 @@ when observed; do not expand this into an unbounded optimization or measurement 
 
 ## Candidate, deferred and paused work
 
-| Status | Work | Revisit condition |
-| --- | --- | --- |
-| Candidate | Exception-aware cosmetic filtering | Evaluate its browsing benefit and implementation cost before scheduling. Ordinary selectors/exceptions do not imply a commitment to procedural filtering or scriptlets. |
-| Deferred | Deeper NoScript execution controls | Revisit for a demonstrated browsing problem that existing filtering, page-level JavaScript controls or targeted navigation handling cannot adequately address. Existing supported controls remain available and maintained. |
-| Paused | GeckoView policy lab and engine evaluation | Retain the isolated prototype and findings on `codex/geckoview-policy-lab`. Resume only after the active work is addressed and an explicit reconsideration. WebView remains the production foundation; no engine migration is scheduled. |
+| Priority | ID | Status | Work | Revisit condition |
+| --- | --- | --- | --- | --- |
+| 12 | FILTER-01 | Candidate | Exception-aware cosmetic filtering | Evaluate its browsing benefit and implementation cost before scheduling. Ordinary selectors/exceptions do not imply a commitment to procedural filtering or scriptlets. |
+| 14 | SCRIPT-01 | Deferred | Deeper NoScript execution controls | Revisit for a demonstrated browsing problem that existing filtering, page-level JavaScript controls or targeted navigation handling cannot adequately address. Existing supported controls remain available and maintained. |
+| 15 | ENGINE-01 | Paused | GeckoView policy lab and engine evaluation | Retain the isolated prototype and findings on `codex/geckoview-policy-lab`. Resume only after the active work is addressed and an explicit reconsideration. WebView remains the production foundation; no engine migration is scheduled. |
 
 Historical technical plans may describe additional possibilities. Their presence does not
 override the statuses or priorities here. Keep observed problems, proposed ideas and committed
