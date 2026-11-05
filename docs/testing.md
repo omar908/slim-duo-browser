@@ -444,3 +444,25 @@ Local validation passed 333 JVM tests and the release APK build. A minified rele
 smoke check opened `https://example.com/session-restore-check`, fully stopped the process,
 and launched with MAIN/LAUNCHER and no data URL. The browser restored example.com with no
 TypeToken restoration exception. The user also confirmed the fix works on AYN Thor and Pixel.
+
+## Site controls host regression
+
+On a single-screen device, open the browser controls and choose the existing Links entry.
+The sheet now has a module selector: choose Site controls to exercise the same module used
+on Thor. Use an HTTP(S) page; controls are unavailable for pages without a site origin.
+Check apply/cancel/reset for AdBlock and NoScript, content and host-permission editors,
+switching back to Links, closing/reopening the sheet and background/foreground behavior.
+Private changes must remain ephemeral. This is not the planned global Settings migration.
+
+`SiteControlsHostTest` uses a real emulator virtual display to reproduce the Presentation
+window-type mismatch and validate dialog attachment, policy confirmation, cancellation,
+nested content editing and dismissal cleanup. It also checks single-screen module switching
+and reopening. With debug and Android-test APKs installed:
+
+```sh
+adb shell am instrument -w -e class com.squirrelly.slimbrowser.ui.SiteControlsHostTest com.squirrelly.slimbrowser.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Thor release validation is still required: edit from the physical bottom screen, confirm
+that dialogs appear there, verify settings take effect after reload, and check module
+switching and foreground restoration. Emulator coverage does not replace that device check.

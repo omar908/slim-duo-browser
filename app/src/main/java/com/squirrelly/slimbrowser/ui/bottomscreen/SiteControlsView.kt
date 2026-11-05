@@ -116,7 +116,7 @@ class SiteControlsView(
             confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_content_edit)
                 .setItems(ControlledContent.values().map { contentLabel(it) }.toTypedArray()) { _, index ->
                     if (!closed && target == site && tab == page.tabId) editPermission(ControlledContent.values()[index])
-                }.show()
+                }.showInHost()
         }
         column.addView(contentEdit)
         savedHosts.setText(R.string.privacy_host_permissions)
@@ -243,7 +243,7 @@ class SiteControlsView(
                 try { profile.setContentPermission(target, captured.tabId, type, permission, tabOnly.isChecked, host) }
                 catch (_: RuntimeException) { Toast.makeText(context, R.string.privacy_edit_error, Toast.LENGTH_LONG).show(); return@setPositiveButton }
                 onReload()
-            }.show()
+            }.showInHost()
     }
 
     private fun showHostPermissions() {
@@ -259,7 +259,7 @@ class SiteControlsView(
         confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_host_permissions)
             .setItems(keys.map { "${it.host.value} · ${contentLabel(it.content)}\nSaved: ${saved[it] ?: "inherit"} · Tab: ${temporary[it] ?: "inherit"}" }.toTypedArray()) { _, index ->
                 if (!closed && target == site && tab == page.tabId) editPermission(keys[index].content, keys[index].host)
-            }.show()
+            }.showInHost()
     }
 
     private fun renderResources() {
@@ -332,7 +332,20 @@ class SiteControlsView(
                 renderDraft()
                 renderNoScriptDraft()
                 onReload()
-            }.show()
+            }.showInHost()
+    }
+
+    /** Attach to this view's window, including a Presentation on a different display. */
+    private fun AlertDialog.Builder.showInHost(): AlertDialog {
+        check(isAttachedToWindow) { "Site controls must be attached before opening an editor" }
+        return create().also { dialog ->
+            dialog.window?.apply {
+                setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+                attributes = attributes.apply { token = windowToken }
+                if (profile.incognito) addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            dialog.show()
+        }
     }
 
     override fun close() {

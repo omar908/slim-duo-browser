@@ -79,6 +79,7 @@ open class MainActivity : AppCompatActivity() {
     private var navigatorBottomSheet: BottomSheetBehavior<View>? = null
     private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
     private var bottomScreenPresentation: BottomScreenPresentation? = null
+    private var moduleSheet: com.google.android.material.bottomsheet.BottomSheetDialog? = null
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
     // Register new built-in modules here; display/window code is independent of their UI.
     private val bottomScreenModules: List<BottomScreenModule> by lazy {
@@ -1393,6 +1394,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStop() {
         super.onStop()
+        moduleSheet?.dismiss()
         bottomScreenPresentation?.dismiss()
         bottomScreenPresentation = null
         if (::displayModeHelper.isInitialized) {
@@ -1638,6 +1640,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun setupNavigatorForMode(mode: DisplayModeHelper.Mode, panel: View) {
+        if (mode != DisplayModeHelper.Mode.SINGLE_SCREEN) moduleSheet?.dismiss()
         val dragHandle = panel.findViewById<View>(R.id.sheetDragHandle)
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         when (mode) {
@@ -1688,6 +1691,11 @@ open class MainActivity : AppCompatActivity() {
             return
         }
 
+        if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN) {
+            showModuleSheet()
+            return
+        }
+
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
         coordinator?.visibility = View.VISIBLE
@@ -1704,7 +1712,43 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** The same module host as Thor, opened manually on single-screen devices. */
+    private fun showModuleSheet() {
+        if (moduleSheet?.isShowing == true) return
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        val column = android.widget.LinearLayout(dialog.context).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+        }
+        column.addView(android.widget.Button(dialog.context).apply {
+            setText(R.string.bottom_screen_close_tools)
+            setOnClickListener { dialog.dismiss() }
+        })
+        val host = com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost(
+            dialog.context, this, bottomScreenModules, object : BottomScreenServices {
+                override val page = bottomScreenServices.page
+                override fun openUrl(url: String) {
+                    bottomScreenServices.openUrl(url)
+                    dialog.dismiss()
+                }
+            },
+            bottomScreenViewModel.selectedModuleId
+        ) { bottomScreenViewModel.selectedModuleId = it }
+        column.addView(host, android.widget.LinearLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        dialog.setContentView(column)
+        column.layoutParams.height = (resources.displayMetrics.heightPixels * 0.8).toInt()
+        dialog.setOnDismissListener {
+            host.close()
+            if (moduleSheet === dialog) moduleSheet = null
+        }
+        moduleSheet = dialog
+        dialog.show()
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    }
+
     private fun collapseNavigator() {
+        moduleSheet?.dismiss()
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
 
@@ -1723,6 +1767,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun isNavigatorVisible(): Boolean {
+        if (moduleSheet?.isShowing == true) return true
         if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY && bottomScreenPresentation?.isShowing == true) {
             return true
         }

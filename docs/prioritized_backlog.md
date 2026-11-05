@@ -104,6 +104,11 @@ the first change regardless of their position in this overview.
 
 ## Requirements across every step
 
+Current implementation checkpoint: `codex/site-controls-recovery` reproduces SITE-02 on an
+emulator virtual display and attaches Site controls editors to their host window. The same
+module selector is now accessible from the single-screen Links sheet for testing. Physical
+Thor release validation remains outstanding; this does not complete SETTINGS-01.
+
 Reliability and performance are continuing acceptance requirements, not a later backlog phase.
 Preserve working filtering, site compatibility, responsiveness, session behavior and incognito
 isolation as each priority advances. Use regression checks appropriate to the change and

@@ -1,4 +1,5 @@
 <resources>
     <string name="bottom_screen_links">Links</string>
     <string name="bottom_screen_module_selector">Bottom screen tool</string>
+    <string name="bottom_screen_close_tools">Close tools</string>
 </resources>
