@@ -68,7 +68,7 @@ class PrivacySettingsIntegrationTest {
         profile.adBlockDiagnostics.record(AdBlockRequestReason.FIRST_PARTY)
         val controller = Robolectric.buildActivity(SettingsActivity::class.java).setup()
         try {
-            val text = controller.get().findViewById<android.widget.TextView>(R.id.tvStatus).text.toString()
+            val text = controller.get().findViewById<android.widget.TextView>(R.id.tvRequestDiagnostics).text.toString()
             assertTrue(text.contains("Observed: 3 · Blocked: 1"))
             assertTrue(text.contains("Rules evaluated: 2 · No match: 1"))
             assertTrue(text.contains("First-party bypass: 1"))

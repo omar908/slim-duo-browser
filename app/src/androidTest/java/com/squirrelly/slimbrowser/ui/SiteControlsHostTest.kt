@@ -162,7 +162,9 @@ class SiteControlsHostTest {
             instrumentation.waitForIdleSync()
             main {
                 currentSiteDialog.findViewById<View>(R.id.privacy_apply).performClick()
-                val controls = currentSiteDialog.findViewById<View>(R.id.privacy_apply).parent.parent as SiteControlsView
+                var ancestor = currentSiteDialog.findViewById<View>(R.id.privacy_apply)
+                while (ancestor !is SiteControlsView) ancestor = ancestor.parent as View
+                val controls = ancestor
                 val confirmationField = SiteControlsView::class.java.getDeclaredField("confirmation").apply { isAccessible = true }
                 val confirmation = confirmationField.get(controls) as AlertDialog
                 assertTrue("Nested current-site confirmation must open", confirmation.isShowing)
@@ -191,6 +193,12 @@ class SiteControlsHostTest {
             activity.findViewById<View>(R.id.btnPanelSettings).performClick()
             sheet = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
                 .get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+            // Expand categories to exercise a long list with actual touch scrolling.
+            listOf(R.id.settings_browsing_header, R.id.settings_adblock_header, R.id.settings_scripts_header,
+                R.id.settings_sites_header, R.id.settings_appearance_header, R.id.settings_dns_header,
+                R.id.settings_storage_header, R.id.settings_diagnostics_header).forEach {
+                sheet.findViewById<View>(it)!!.performClick()
+            }
         }
         instrumentation.waitForIdleSync()
         val content = androidx.test.espresso.Espresso.onView(

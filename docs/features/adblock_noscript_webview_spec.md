@@ -46,7 +46,8 @@ and Current site controls on the secondary display or a manually opened single-s
 Normal Settings navigation no longer opens a separate Activity; compatibility Activities
 share the same content. The user validated the migration on Thor and Pixel. Follow-up fixes
 for Pixel sheet scrolling and Links reopening pass emulator checks and await Pixel confirmation.
-Segmentation/presets remain later work.
+Settings segmentation and theme consistency are now implemented as the next device gate;
+see the Settings module document. Friendly presets remain later work.
 
 ### Current rollout and remaining work
 

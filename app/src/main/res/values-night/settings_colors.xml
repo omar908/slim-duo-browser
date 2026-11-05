@@ -1,0 +1,10 @@
+<resources>
+    <color name="settings_surface">#141D18</color>
+    <color name="settings_on_surface">#E0EAE2</color>
+    <color name="settings_secondary">#BCCBC0</color>
+    <color name="settings_accent">#78DBAD</color>
+    <color name="settings_on_accent">#003823</color>
+    <color name="settings_outline">#405046</color>
+    <color name="settings_disabled">#8A988E</color>
+    <color name="settings_error">#FFB4AB</color>
+</resources>

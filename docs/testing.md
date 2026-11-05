@@ -461,6 +461,13 @@ dragging the sheet. At the top, normal sheet dismissal remains available. Close 
 open Links: Links must be selected, not the previously used Settings module. Repeat with
 Current site and reopen Settings to verify the tool entry points select their own content.
 
+For Settings organization, check that category headers expand/collapse without changing any
+preferences. Open the relevant category to find its controls; request counters/tracing and
+the CSP support check are under Diagnostics and licenses. Test light and dark themes, including
+Current site, nested DNS/source dialogs and disabled private controls. Selected Settings/Current
+site tabs must remain distinguishable. After expanding several categories, repeat the fresh
+reverse-scroll check and close/reopen Links to protect the Pixel sheet fixes.
+
 `SiteControlsHostTest` uses a real emulator virtual display to reproduce the Presentation
 window-type mismatch and validate dialog attachment, policy confirmation, cancellation,
 nested content editing and dismissal cleanup. It also checks single-screen module switching

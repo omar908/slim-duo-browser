@@ -70,8 +70,8 @@ On Thor and Pixel, validate:
 5. Close/reopen, switch modules, background/foreground and change theme. Check Links and
    screen restoration, no leftover dialogs and private-session isolation.
 
-The global Settings list is intentionally reused. Its segmentation, text/theme consistency
-and friendly presets remain SITE-01/SETTINGS-02 rather than being folded into this migration.
+The initial migration reused the global Settings list. SITE-01 organization is a separate
+follow-up below; friendly presets remain SETTINGS-02.
 
 ## Single-screen follow-up
 
@@ -86,3 +86,34 @@ Regression coverage includes real touch swipes after scrolling the settings list
 state during the fresh reverse gesture, Settings-close-to-Links reopening, and switching an
 existing sheet back to Settings. Recheck these fixes on Pixel; swipe-to-dismiss at the top
 of content, Back and Close tools remain available.
+
+## Settings organization and visual consistency
+
+SITE-01 groups the existing controls into expandable cards: Browsing, Ad blocking, Scripts
+and content, Site policies, Appearance, DNS, Browsing data, and Diagnostics and licenses.
+Sections start collapsed for a compact overview. More than one section can be open.
+Headers expose expanded/collapsed state to accessibility services. Controls remain mounted
+with their existing IDs and behavior; expansion does not change policies or reload pages.
+Section expansion resets when the Settings module is destroyed.
+The single-screen tool selector and close icon share a compact toolbar. The Settings module
+uses that host close action rather than a second close button inside its browser-wide content.
+
+Rule counts/update health stay with Ad blocking. Detailed request counters, tracing and the
+controlled CSP check move into Diagnostics. Current site uses separate AdBlock, NoScript
+and observed-resource groups, retaining effective-source labels and saved/temporary controls.
+Browser-wide and Current site tabs show an explicit selected state. Theme choices stack
+vertically so the controls fit narrow displays and larger text.
+
+`SettingsUi` supplies a local light/dark theme overlay, shared foreground/surface/accent colors,
+readable disabled labels and consistent action styles. It applies to content, Current site
+and nested dialogs without changing WebView or Links styling. Private scope uses a text
+notice instead of forcing a dark surface under a light theme. Source/DNS dialog accents and
+source deletion icons follow the selected theme as well.
+
+This adds organization, not intensity presets or an Advanced mode. Those remain a later
+design task. Recheck category discoverability, light/dark themes, narrow Thor layout and
+Pixel scrolling/return behavior before accepting this UI follow-up.
+
+Validation for this follow-up: 366 JVM tests (including category/policy invariance and
+light/dark text contrast), 12 combined emulator regressions, and debug/instrumentation/release
+builds passed. The compact sheet was visually inspected in both emulator themes. The user confirmed the new organization works on Thor and Pixel.

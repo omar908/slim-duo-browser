@@ -1731,15 +1731,13 @@ open class MainActivity : AppCompatActivity() {
         }
         val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-        val column = android.widget.LinearLayout(dialog.context).apply {
+        val toolsContext = SettingsUi.context(dialog.context)
+        val column = android.widget.LinearLayout(toolsContext).apply {
             orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundColor(androidx.core.content.ContextCompat.getColor(toolsContext, R.color.settings_surface))
         }
-        column.addView(android.widget.Button(dialog.context).apply {
-            setText(R.string.bottom_screen_close_tools)
-            setOnClickListener { dialog.dismiss() }
-        })
         val host = com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost(
-            dialog.context, this, bottomScreenModules, object : BottomScreenServices {
+            toolsContext, this, bottomScreenModules, object : BottomScreenServices {
                 override val page = bottomScreenServices.page
                 override fun openUrl(url: String) {
                     bottomScreenServices.openUrl(url)
@@ -1748,6 +1746,7 @@ open class MainActivity : AppCompatActivity() {
             },
             bottomScreenViewModel.selectedModuleId
         ) { bottomScreenViewModel.selectedModuleId = it }
+        host.setCloseAction { dialog.dismiss() }
         column.addView(host, android.widget.LinearLayout.LayoutParams(
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         dialog.setContentView(column)

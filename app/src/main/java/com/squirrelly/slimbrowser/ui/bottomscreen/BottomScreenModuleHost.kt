@@ -27,6 +27,8 @@ class BottomScreenModuleHost(
     }
 
     private val content = FrameLayout(context)
+    private val toolbar = LinearLayout(context)
+    private var closeButton: android.widget.ImageButton? = null
     private val selector: Spinner
     private var mount: MountOwner? = null
     private var activeId: String? = null
@@ -60,10 +62,30 @@ class BottomScreenModuleHost(
                 override fun onNothingSelected(parent: AdapterView<*>?) = Unit
             }
         }
-        addView(selector, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        toolbar.addView(selector, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        toolbar.visibility = selector.visibility
+        addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         selectModule(modules[initial].id)
         owner.lifecycle.addObserver(observer)
+    }
+
+    /** Optional sheet close affordance; dedicated-display hosts retain just the selector. */
+    fun setCloseAction(action: () -> Unit) {
+        toolbar.visibility = View.VISIBLE
+        val button = closeButton ?: android.widget.ImageButton(context).apply {
+            setImageResource(com.squirrelly.slimbrowser.R.drawable.ic_close)
+            contentDescription = context.getString(com.squirrelly.slimbrowser.R.string.bottom_screen_close_tools)
+            val background = android.util.TypedValue()
+            context.theme.resolveAttribute(androidx.appcompat.R.attr.selectableItemBackgroundBorderless, background, true)
+            setBackgroundResource(background.resourceId)
+            androidx.core.widget.ImageViewCompat.setImageTintList(this,
+                androidx.core.content.ContextCompat.getColorStateList(context, com.squirrelly.slimbrowser.R.color.settings_text))
+            val size = (48 * resources.displayMetrics.density).toInt()
+            toolbar.addView(this, LayoutParams(size, size))
+            closeButton = this
+        }
+        button.setOnClickListener { action() }
     }
 
     /** Unknown IDs are rejected without disturbing the current module. */

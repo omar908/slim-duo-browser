@@ -25,7 +25,7 @@ class SettingsContent(
     private val page: androidx.lifecycle.LiveData<BrowserPageContext>,
     private val onClose: () -> Unit,
     private val onCurrentSite: (() -> Unit)? = null
-) : ContextWrapper(context), AutoCloseable {
+) : ContextWrapper(SettingsUi.context(context)), AutoCloseable {
     val view: View = android.view.LayoutInflater.from(this).inflate(R.layout.activity_settings, null, false)
     private val layoutInflater get() = android.view.LayoutInflater.from(this)
     private val dialogs = mutableSetOf<android.app.Dialog>()
@@ -49,6 +49,7 @@ class SettingsContent(
 
     init {
         val isIncognito = privacyProfile.incognito
+        configureSections()
         owner.lifecycle.addObserver(observer)
         tvStatus = findViewById(R.id.tvStatus)
         tvProgress = findViewById(R.id.tvProgress)
@@ -56,14 +57,13 @@ class SettingsContent(
         btnUpdate = findViewById(R.id.btnUpdateBlocklist)
         btnChangeDns = findViewById(R.id.btnChangeDns)
         btnTestDns = findViewById(R.id.btnTestDns)
-        
+
         findViewById<View>(R.id.btnCloseSettings).setOnClickListener {
             onClose()
         }
 
-        if (isIncognito) {
-            view.setBackgroundColor(android.graphics.Color.parseColor("#1A0B2E"))
-        }
+        // Private scope is described in text; keep the same readable DayNight surface.
+        if (isIncognito) findViewById<TextView>(R.id.settings_scope_notice).setText(R.string.privacy_private_session_help)
 
         btnUpdate.setOnClickListener {
             if (filterUpdater.updating) {
@@ -77,7 +77,7 @@ class SettingsContent(
         // Data Saver Switch
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         val switchBlockImages = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchBlockImages)
-        
+
         if (switchBlockImages != null) {
             switchBlockImages.isChecked = prefs.getBoolean("block_images", false)
             switchBlockImages.setOnCheckedChangeListener { _, isChecked ->
@@ -90,18 +90,18 @@ class SettingsContent(
         // Master AdBlock Switch
         val switchEnableAdBlock = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchEnableAdBlock)
         val switchAutoUpdate = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchAutoUpdate)
-        
+
         if (switchEnableAdBlock != null) {
             val isEnabled = privacyProfile.store.snapshot.global.adBlockEnabledByDefault
             switchEnableAdBlock.isChecked = isEnabled
             switchEnableAdBlock.isEnabled = privacyProfile.canEdit
-            
+
             // Initial Visibility
             val visibility = View.VISIBLE // Site overrides can enable AdBlock even when the default is off.
             switchAutoUpdate?.visibility = visibility
             btnUpdate.visibility = visibility
             tvStatus.visibility = visibility
-            
+
             switchEnableAdBlock.setOnCheckedChangeListener { _, isChecked ->
                 if (privacyProfile.store.snapshot.global.adBlockEnabledByDefault != isChecked) {
                     try { privacyProfile.setAdBlockDefault(isChecked) }
@@ -173,17 +173,17 @@ class SettingsContent(
                 adPrefs.edit().putBoolean("auto_update_blocklist", isChecked).apply()
             }
         }
-        
+
         // Theme Logic
         val currentMode = prefs.getInt("theme_mode", androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         val groupTheme = findViewById<android.widget.RadioGroup>(R.id.radioGroupTheme)
-        
+
         when (currentMode) {
             androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO -> groupTheme.check(R.id.rbThemeLight)
             androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES -> groupTheme.check(R.id.rbThemeDark)
             else -> groupTheme.check(R.id.rbThemeSystem)
         }
-        
+
         groupTheme.setOnCheckedChangeListener { _, checkedId ->
             val mode = when (checkedId) {
                 R.id.rbThemeLight -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
@@ -193,25 +193,25 @@ class SettingsContent(
             prefs.edit().putInt("theme_mode", mode).apply()
             androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(mode)
         }
-        
+
         // Privacy Controls
         findViewById<Button>(R.id.btnClearCache).setOnClickListener {
             clearBrowserCache()
             android.widget.Toast.makeText(this, "Cache Cleared", android.widget.Toast.LENGTH_SHORT).show()
         }
-        
+
         findViewById<Button>(R.id.btnClearCookies).setOnClickListener {
             android.webkit.CookieManager.getInstance().removeAllCookies(null)
             android.webkit.CookieManager.getInstance().flush()
             android.widget.Toast.makeText(this, "Cookies Cleared", android.widget.Toast.LENGTH_SHORT).show()
         }
-        
+
         findViewById<Button>(R.id.btnClearHistory).setOnClickListener {
              // 1. Clear Correct SQLite Database
              val isIncog = privacyProfile.incognito
              val historyDbName = if (isIncog) "history_incognito.db" else "history.db"
              com.squirrelly.slimbrowser.data.HistoryManager(this, historyDbName).clearHistory()
-             
+
              // 2. Clear WebView backstack flag
              prefs.edit().putBoolean("clear_history_flag", true).apply()
              val msg = if (isIncog) "Incognito History Cleared" else "History Cleared"
@@ -232,7 +232,7 @@ class SettingsContent(
                 .setNegativeButton("Cancel", null)
                 .showOwned()
         }
-        
+
         // Manage Custom Sources
         findViewById<Button>(R.id.btnManageSources).setOnClickListener {
             showManageSourcesDialog()
@@ -270,7 +270,7 @@ class SettingsContent(
         }
         refreshUI()
     }
-    
+
     private fun showManageSourcesDialog() {
         val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         val view = layoutInflater.inflate(R.layout.dialog_adblock_sources, null)
@@ -302,7 +302,7 @@ class SettingsContent(
                         (it.message?.let { message -> "\n$message" } ?: "")
                 } ?: "\nDisabled or cleared")
                 holder.switchEnabled.isEnabled = !privacyProfile.incognito && !changingSources && !filterUpdater.updating
-                
+
                 holder.switchEnabled.setOnCheckedChangeListener(null) // PREVENT RECYCLING TRIGGER
                 holder.switchEnabled.isChecked = NetworkManager.isSourceEnabled(this@SettingsContent, source.url)
                 holder.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
@@ -366,7 +366,7 @@ class SettingsContent(
         val input = android.widget.EditText(this)
         input.hint = "https://example.com/hosts.txt"
         input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
-        
+
         androidx.appcompat.app.AlertDialog.Builder(this)
             .setTitle("Add Host Source URL")
             .setView(input)
@@ -383,25 +383,25 @@ class SettingsContent(
             .setNegativeButton("Cancel") { _, _ -> showManageSourcesDialog() }
             .showOwned()
     }
-    
+
     private fun clearBrowserCache() {
         try {
             android.webkit.WebStorage.getInstance().deleteAllData()
             // Clear disk cache
-            cacheDir.deleteRecursively() 
-            // Also try to reach into WebView cache specifically if possible, 
-            // but cacheDir usually covers the app's cache. 
+            cacheDir.deleteRecursively()
+            // Also try to reach into WebView cache specifically if possible,
+            // but cacheDir usually covers the app's cache.
             // The system WebView cache is in app_webview/Cache, which is inside data dir, not necessarily cacheDir.
             // Let's try to delete that too.
             val webViewCache = java.io.File(dataDir, "app_webview/Cache")
             if (webViewCache.exists()) webViewCache.deleteRecursively()
-            
+
             val webViewCodeCache = java.io.File(dataDir, "app_webview/Code Cache")
             if (webViewCodeCache.exists()) webViewCodeCache.deleteRecursively()
         } catch (e: Exception) {
             e.printStackTrace()
         }
-    }      
+    }
     private fun startUpdate() {
         tvProgress.visibility = View.VISIBLE
         tvProgress.text = "Starting download..."
@@ -429,7 +429,7 @@ class SettingsContent(
                 holder.tvDescription.text = p.description
                 holder.tvIps.text = "IPs: ${p.hosts.joinToString(", ")}"
                 holder.rbSelected.isChecked = (p.name == current.name)
-                
+
                 holder.itemView.setOnClickListener {
                     NetworkManager.setSelectedDns(this@SettingsContent, p.name)
                     dialog.dismiss()
@@ -457,7 +457,7 @@ class SettingsContent(
 
     private fun testDnsConnection() {
         android.widget.Toast.makeText(this, "Testing connection with active DNS...", android.widget.Toast.LENGTH_SHORT).show()
-        
+
         // Use NetworkManager's current builder (un-cached for test)
         // We use a separate scope to avoid blocking UI
         settingsScope.launch(Dispatchers.IO) {
@@ -466,11 +466,11 @@ class SettingsContent(
                 val request = okhttp3.Request.Builder()
                     .url("https://www.google.com/generate_204")
                     .build()
-                
+
                 client.newCall(request).execute().use { response ->
                     val success = response.isSuccessful
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        val msg = if (success) "DNS Connection Verified! (Google Ping Successful)" 
+                        val msg = if (success) "DNS Connection Verified! (Google Ping Successful)"
                                 else "DNS Connected, but site unreachable (${response.code})"
                         android.widget.Toast.makeText(this@SettingsContent, msg, android.widget.Toast.LENGTH_LONG).show()
                     }
@@ -488,7 +488,7 @@ class SettingsContent(
         val input = android.widget.EditText(this)
         input.hint = "https://example.com/dns-query"
         input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
-        
+
         val current = NetworkManager.getSelectedDns(this)
         if (current.name == "Custom") {
             input.setText(current.url)
@@ -546,7 +546,7 @@ class SettingsContent(
         val decisions = privacyProfile.adBlockDiagnostics.snapshot()
         val blocked = decisions.getValue(AdBlockRequestReason.FILTER_RULE)
         val matched = blocked + decisions.getValue(AdBlockRequestReason.NO_MATCH)
-        tvStatus.append("\n\nRequest diagnostics (this process session)" +
+        findViewById<TextView>(R.id.tvRequestDiagnostics).text = ("Request diagnostics (this process session)" +
             "\nObserved: ${decisions.values.sum()} · Blocked: $blocked" +
             "\nRules evaluated: $matched · No match: ${decisions.getValue(AdBlockRequestReason.NO_MATCH)}" +
             "\nAdBlock Off: ${decisions.getValue(AdBlockRequestReason.DISABLED)}" +
@@ -675,5 +675,31 @@ class SettingsContent(
         dialogs.removeAll { !it.isShowing }
         dialogs.add(this)
         show()
+    }
+
+    private fun configureSections() {
+        val sections = listOf(
+            Triple(R.id.settings_browsing_header, R.id.settings_browsing_body, R.string.settings_section_browsing),
+            Triple(R.id.settings_adblock_header, R.id.settings_adblock_body, R.string.settings_section_adblock),
+            Triple(R.id.settings_scripts_header, R.id.settings_scripts_body, R.string.settings_section_scripts),
+            Triple(R.id.settings_sites_header, R.id.settings_sites_body, R.string.settings_section_sites),
+            Triple(R.id.settings_appearance_header, R.id.settings_appearance_body, R.string.settings_section_appearance),
+            Triple(R.id.settings_dns_header, R.id.settings_dns_body, R.string.settings_section_dns),
+            Triple(R.id.settings_storage_header, R.id.settings_storage_body, R.string.settings_section_storage),
+            Triple(R.id.settings_diagnostics_header, R.id.settings_diagnostics_body, R.string.settings_section_diagnostics)
+        )
+        sections.forEach { (headerId, bodyId, labelId) ->
+            val header = findViewById<Button>(headerId)
+            val body = findViewById<View>(bodyId)
+            androidx.core.view.ViewCompat.setAccessibilityHeading(header, true)
+            fun expand(expanded: Boolean) {
+                body.visibility = if (expanded) View.VISIBLE else View.GONE
+                header.text = getString(if (expanded) R.string.settings_section_open else R.string.settings_section_closed, getString(labelId))
+                androidx.core.view.ViewCompat.setStateDescription(header,
+                    getString(if (expanded) R.string.settings_expanded else R.string.settings_collapsed))
+            }
+            expand(false)
+            header.setOnClickListener { expand(body.visibility != View.VISIBLE) }
+        }
     }
 }
