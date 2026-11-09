@@ -160,3 +160,7 @@ playing and the controls still reflect it. The timeline previews the requested t
 
 Thor validation on anikototv.to confirmed play/pause, ±10-second seeking, and continued playback when switching modules.
 The Thor also validated timeline scrubbing, ±1-second seeking, and speed changes.
+Thor testing confirmed fullscreen entry and exit and pull-down fine scrubbing.
+If prompted when entering fullscreen, tap the video itself on the top screen.
+During a scrub, the timeline shows the target time and the signed offset from
+the playback position at the start of the drag.

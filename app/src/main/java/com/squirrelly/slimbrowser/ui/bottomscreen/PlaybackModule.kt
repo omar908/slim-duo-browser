@@ -4,6 +4,7 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.text.format.DateUtils
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -17,7 +18,11 @@ import androidx.lifecycle.LifecycleOwner
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPlayback.Action
 
-internal class PlaybackModule(private val playback: BrowserPlayback) : BottomScreenModule {
+internal class PlaybackModule(
+    private val playback: BrowserPlayback,
+    private val isFullscreen: () -> Boolean = { false },
+    private val exitFullscreen: () -> Unit = {}
+) : BottomScreenModule {
     override val id = "playback"
     override val titleRes = R.string.bottom_screen_playback
 
@@ -56,10 +61,16 @@ internal class PlaybackModule(private val playback: BrowserPlayback) : BottomScr
         val fineBack = button(R.string.playback_fine_back, fineRow)
         val speed = button(R.string.playback_speed, fineRow)
         val fineForward = button(R.string.playback_fine_forward, fineRow)
+        val fullscreenRow = LinearLayout(context)
+        panel.addView(fullscreenRow)
+        val fullscreen = button(R.string.playback_fullscreen, fullscreenRow)
         val handler = Handler(Looper.getMainLooper())
         var generation = 0
         var bounds: ClosedFloatingPointRange<Double>? = null
         var dragBounds: ClosedFloatingPointRange<Double>? = null
+        var drag: PlaybackScrubGesture? = null
+        var playbackPosition: Double? = null
+        var dragStartPosition: Double? = null
 
         fun showTime(position: Double, range: ClosedFloatingPointRange<Double>) {
             time.text = context.getString(R.string.playback_time,
@@ -80,14 +91,21 @@ internal class PlaybackModule(private val playback: BrowserPlayback) : BottomScr
             fineBack.isEnabled = back.isEnabled
             fineForward.isEnabled = back.isEnabled
             speed.isEnabled = state?.speed != null
+            val fullscreenActive = isFullscreen()
+            fullscreen.setText(if (fullscreenActive) R.string.playback_exit_fullscreen else R.string.playback_fullscreen)
+            fullscreen.isEnabled = fullscreenActive || state?.paused != null
             speed.text = state?.speed?.let { context.getString(R.string.playback_speed_value, it) }
                 ?: context.getString(R.string.playback_speed)
             val start = state?.start
             val end = state?.end
             val position = state?.position
+            playbackPosition = position
             bounds = if (start != null && end != null && end > start && position != null) start..end else null
             timeline.isEnabled = bounds != null
-            if (bounds == null) dragBounds = null
+            if (bounds == null) {
+                dragBounds = null
+                drag = null
+            }
             if (dragBounds == null) {
                 val range = bounds
                 if (range != null && position != null) {
@@ -121,6 +139,19 @@ internal class PlaybackModule(private val playback: BrowserPlayback) : BottomScr
         forward.setOnClickListener { refresh(Action.FORWARD) }
         fineBack.setOnClickListener { refresh(Action.FINE_BACK) }
         fineForward.setOnClickListener { refresh(Action.FINE_FORWARD) }
+        fullscreen.setOnClickListener {
+            if (isFullscreen()) {
+                exitFullscreen()
+                refresh(Action.STATUS)
+            } else {
+                refresh(Action.FULLSCREEN)
+                handler.postDelayed({
+                    if (!isFullscreen() && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                        android.widget.Toast.makeText(context, R.string.playback_fullscreen_tap, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }, 500)
+            }
+        }
         speed.setOnClickListener {
             android.widget.PopupMenu(context, speed).apply {
                 BrowserPlayback.speeds.forEachIndexed { index, rate ->
@@ -137,22 +168,61 @@ internal class PlaybackModule(private val playback: BrowserPlayback) : BottomScr
             range.start + (range.endInclusive - range.start) * progress / timeline.max
 
         timeline.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onStartTrackingTouch(seekBar: SeekBar) { dragBounds = bounds }
+            override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
 
             override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
                 if (!fromUser) return
-                val range = dragBounds ?: bounds ?: return
+                val range = bounds ?: return
                 val position = positionAt(progress, range)
                 showTime(position, range)
-                if (dragBounds == null) refresh(Action.SEEK, position)
+                refresh(Action.SEEK, position)
             }
 
-            override fun onStopTrackingTouch(seekBar: SeekBar) {
-                val range = dragBounds ?: return
-                dragBounds = null
-                refresh(Action.SEEK, positionAt(seekBar.progress, range))
-            }
+            override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
         })
+        timeline.setOnTouchListener { _, event ->
+            val trackWidth = (timeline.width - timeline.paddingLeft - timeline.paddingRight).coerceAtLeast(1)
+            val trackX = (event.x - timeline.paddingLeft) / trackWidth
+            val fraction = if (timeline.layoutDirection == View.LAYOUT_DIRECTION_RTL) 1f - trackX else trackX
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    dragBounds = bounds ?: return@setOnTouchListener false
+                    dragStartPosition = playbackPosition
+                    drag = PlaybackScrubGesture(fraction, event.y, 32 * context.resources.displayMetrics.density)
+                    timeline.parent.requestDisallowInterceptTouchEvent(true)
+                    timeline.isPressed = true
+                }
+                MotionEvent.ACTION_MOVE -> drag?.move(fraction, event.y)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
+                    val range = dragBounds
+                    val gesture = drag
+                    drag = null
+                    dragBounds = null
+                    dragStartPosition = null
+                    timeline.isPressed = false
+                    timeline.parent.requestDisallowInterceptTouchEvent(false)
+                    if (event.actionMasked == MotionEvent.ACTION_UP && range != null && gesture != null) {
+                        timeline.performClick()
+                        refresh(Action.SEEK, positionAt(timeline.progress, range))
+                    } else refresh(Action.STATUS)
+                }
+            }
+            val gesture = drag
+            val range = dragBounds
+            if (gesture != null && range != null) {
+                timeline.progress = (gesture.position * timeline.max).toInt()
+                val position = positionAt(timeline.progress, range)
+                showTime(position, range)
+                dragStartPosition?.let { start ->
+                    val offset = position - start
+                    val elapsed = DateUtils.formatElapsedTime(kotlin.math.round(kotlin.math.abs(offset)).toLong())
+                    val sign = if (offset < 0) "−" else "+"
+                    time.text = context.getString(R.string.playback_scrub_offset, time.text, sign, elapsed)
+                }
+                if (gesture.fine) time.text = context.getString(R.string.playback_fine_time, time.text)
+            }
+            true
+        }
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) { handler.post(poll) }
             override fun onStop(owner: LifecycleOwner) {

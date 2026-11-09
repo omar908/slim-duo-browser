@@ -103,7 +103,10 @@ open class MainActivity : AppCompatActivity() {
                     if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
                         applyPendingSettings(leavingSettings = true)
                 }
-            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }), PlaybackModule(browserPlayback))
+            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }),
+            PlaybackModule(browserPlayback, { customView != null }, {
+                if (customView != null) webView.webChromeClient?.onHideCustomView()
+            }))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {

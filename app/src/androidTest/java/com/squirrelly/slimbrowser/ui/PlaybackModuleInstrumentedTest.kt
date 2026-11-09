@@ -123,9 +123,10 @@ class PlaybackModuleInstrumentedTest {
                         });
                         v.play = () => { v.paused = false; return Promise.resolve(); };
                         v.pause = () => { v.paused = true; };
+                        v.requestFullscreen = () => { parent.postMessage('fullscreen requested', '*'); return Promise.resolve(); };
                         </script>
                     """.trimIndent() else """
-                        <script>addEventListener('message', e => { if (typeof e.data === 'number') document.title = e.data; });</script>
+                        <script>addEventListener('message', e => { if (typeof e.data === 'number' || e.data === 'fullscreen requested') document.title = e.data; });</script>
                         <iframe src="https://frame.example.test/player"></iframe>
                     """.trimIndent()
                     return android.webkit.WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
@@ -161,6 +162,9 @@ class PlaybackModuleInstrumentedTest {
             assertEquals(45.0, runAction(playback, Action.STATUS)?.position)
             runAction(playback, Action.SPEED, 3.0)
             assertEquals(3.0, runAction(playback, Action.STATUS)?.speed)
+            runAction(playback, Action.FULLSCREEN)
+            runAction(playback, Action.STATUS)
+            assertEquals("\"fullscreen requested\"", eval(view, "document.title"))
         } finally {
             instrumentation.runOnMainSync { view.destroy() }
         }

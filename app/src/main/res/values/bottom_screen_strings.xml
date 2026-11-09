@@ -19,4 +19,9 @@
     <string name="playback_fine_forward">+1 sec</string>
     <string name="playback_speed">Speed</string>
     <string name="playback_speed_value">%1$.1f×</string>
+    <string name="playback_fullscreen">Fullscreen</string>
+    <string name="playback_exit_fullscreen">Exit fullscreen</string>
+    <string name="playback_fullscreen_tap">Tap the video itself on the top screen to allow fullscreen</string>
+    <string name="playback_scrub_offset">%1$s (%2$s%3$s)</string>
+    <string name="playback_fine_time">Fine seek · %1$s</string>
 </resources>

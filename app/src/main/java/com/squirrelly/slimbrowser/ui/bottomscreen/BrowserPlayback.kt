@@ -10,7 +10,7 @@ import java.util.UUID
 import org.json.JSONObject
 
 internal class BrowserPlayback(private val currentView: () -> WebView?) {
-    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED }
+    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN }
 
     data class State(
         val paused: Boolean?, val canSeek: Boolean, val inaccessibleFrame: Boolean = false,
@@ -168,6 +168,18 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                 if (!video) return { paused: null, canSeek: false, inaccessibleFrame };
                 const canSeek = video.seekable.length > 0;
                 switch (action) {
+                    case 'FULLSCREEN':
+                        if (video.requestFullscreen) video.requestFullscreen().catch(() => {
+                            const frameWindow = video.ownerDocument.defaultView;
+                            const retry = event => {
+                                if (!event.isTrusted || !video.isConnected) return;
+                                frameWindow.removeEventListener('click', retry, true);
+                                video.requestFullscreen().catch(() => {});
+                            };
+                            frameWindow.addEventListener('click', retry, true);
+                            frameWindow.setTimeout(() => frameWindow.removeEventListener('click', retry, true), 5000);
+                        });
+                        break;
                     case 'TOGGLE':
                         if (video.paused) video.play().catch(() => {});
                         else video.pause();
