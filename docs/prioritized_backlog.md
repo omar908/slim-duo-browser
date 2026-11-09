@@ -25,10 +25,10 @@ in this table is marked implemented by this roadmap update.
 | ID | Priority | Status | Item | Scope / next decision |
 | --- | --- | --- | --- | --- |
 | NAV-01 | 7 | Agreed scope | Long-press link actions | Offer Open in new tab (switch immediately), Open in background tab (remain on the current page), and Copy link URL. Reuse existing pseudo tabs. |
-| NAV-02 | 4 | Design discussion | One-handed Back and Forward gestures | Make Back reachable from either side while retaining convenient gesture-based Forward. Explore a similar gesture or gesture combination for both actions; no gesture mapping is selected yet. Retain on-screen navigation controls for users who prefer them. Check Android system Back interaction and preserve page scrolling, horizontal interaction and media controls. |
+| NAV-02 | 4 | Implemented; Pixel validated; long-term testing ongoing | One-handed Back and Forward gestures | Swipe from either edge and choose Back or Forward using the curved regions. The overlay highlights the selected action, and returning to the Cancel semicircle lets the user cancel or choose again before releasing. On-screen navigation controls remain available. |
 | NAV-03 | 13 | Optional idea | Tab UI quality of life | Existing pseudo tabs meet current expectations. Capture concrete improvements before defining a redesign; no explicit change requested yet. |
 | REDIR-01 | 8 | Investigation | Tap-associated unwanted page replacement | Investigate occasional unwanted destinations replacing the current page immediately after a tap. Preserve existing detection, intentional links opening in place, and the bottom banner allowing deliberately opening a suppressed destination. Use bounded diagnostics to identify escapes, including whether new-window requests are routed into the current page; do not assume that mechanism is responsible. Refine detection only with evidence and add targeted regression coverage for intentional links, unsolicited navigation and tap-triggered additional navigation. Preserve login/player flows; no tab/popup redesign, blanket cross-site prompts or deeper NoScript dependency. |
-| MEDIA-01 | 5 | Investigation | External media reliability | Retain external playback as a user option. Investigate intermittent handoff failures separately from native media improvements. Cloudflare/bot detection is a user hypothesis, not a confirmed cause; establish evidence before choosing a fix. |
+| MEDIA-01 | Deferred | Revisit after other priorities | External media reliability | Retain external playback as a user option. Investigate intermittent handoff failures separately from native media improvements. MX Player opens but sometimes fails to load the stream. See the [handoff investigation](#external-media-handoff-investigation). |
 | DUAL-01 | 9 | Agreed experience; technical investigation needed | Independent bottom-screen browsing | Keep the current video playing on the top screen while navigating independently on the bottom screen. Maintain separate navigation state rather than mirroring the top page. Switching bottom-screen modules must preserve top-screen playback. Investigate the browsing-instance and media lifecycle requirements before choosing an implementation. Separate from external playback reliability; retain that option. |
 | DUAL-02 | 11 | Regression gate; applies throughout | Second-screen and single-screen host regression coverage | Maintain a repeatable regression checklist and appropriate automated coverage for Links, module switching, host open/close, Thor foreground restoration, intentional manual sheet opening on Pixel, current-page/tab state, observer cleanup and regular/incognito separation. Run relevant checks for every change or update; record why unaffected checks do not apply. Extend coverage as Settings, browsing and media modules are added, including policy application and uninterrupted top-screen playback. Rank 11 does not postpone this gate. |
 | SITE-02 | 1 | Completed; Thor validated | Site controls modification crash | The Thor panel renders but the user reports a crash when modifying any control. Reproduce and identify whether the failure is in the panel or policy-update path before carrying behavior into a replacement UI. Preserve saved policies and add appropriate regression coverage. No root cause is confirmed yet. |
@@ -85,8 +85,8 @@ Use this agreed ranking to guide implementation, subject to dependencies and sta
 | 1 | SITE-02 | Site controls modification crash | Fixed and user-validated on Thor |
 | 2 | SETTINGS-01 | Reusable Settings module | User-validated on Thor/Pixel, including Pixel sheet fixes |
 | 3 | SITE-01 | Settings organization, visual consistency and recovery clarity | Categorized/theme-consistent UI user-validated on Thor/Pixel |
-| 4 | NAV-02 | One-handed Back and Forward gestures | Gesture design unresolved |
-| 5 | MEDIA-01 | External media reliability | Investigate existing feature |
+| 4 | NAV-02 | One-handed Back and Forward gestures | Implemented and Pixel-validated; long-term testing ongoing |
+| Deferred (was 5) | MEDIA-01 | External media reliability | Revisit after the other priorities; MX Player device validation pending |
 | 6 | MEDIA-02 | Top-screen video playback controls module | Player capability investigation needed |
 | 7 | NAV-01 | Long-press link actions | Agreed scope |
 | 8 | REDIR-01 | Tap-associated unwanted page replacement | Evidence-led refinement of current behavior |
@@ -121,6 +121,14 @@ Preserve working filtering, site compatibility, responsiveness, session behavior
 isolation as each priority advances. Use regression checks appropriate to the change and
 validate relevant behavior on Pixel/Thor. Concrete regressions become explicit work items
 when observed; do not expand this into an unbounded optimization or measurement project.
+
+## External media handoff investigation
+
+- MX Player opens, then sometimes fails to load a stream that plays in SlimBrowser.
+- SlimBrowser sends the URL as `video/*` and supplies the WebView user agent and cookies for the media URL through a generic bundle and separate extras. MX Player documents a `headers` string array with alternating names and values. The updated handoff supplies that array alongside the existing extras, using the same header values. [MX Player intent definition](https://sites.google.com/site/mxvpen/api)
+- The detection queue now keeps the observed Referer and Origin, when present, for the exact media URL. Cookies are still looked up for that URL at launch. Detection also accepts individual `.ts` segments alongside manifests and direct video files. A listed URL is therefore not necessarily the stream entry point.
+- On anikototv.to, MX Player failed to load master.m3u8. Opening the playlist directly in SlimBrowser showed a Cloudflare block on shiora.top, while the embedded player kept working. Detected entries and direct manifests now offer External Player and Cancel. Only direct files with a typically WebView-playable extension also offer Open in SlimBrowser. The server response to MX Player remains unknown.
+- Start with one reproducible failure and compare an immediate handoff of the same manifest or direct file. Record the player version, URL type, exact error and HTTP status if available. The JVM regression compares both formats against a loopback server with a manifest and a synthetic segment. The client models the documented format. Validation with the installed MX Player remains open. Keep cookie values and signed URLs out of diagnostics. This separates header handling from URL expiry, segment selection, and server challenges.
 
 ## Candidate, deferred and paused work
 
