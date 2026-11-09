@@ -164,3 +164,5 @@ Thor testing confirmed fullscreen entry and exit and pull-down fine scrubbing.
 If prompted when entering fullscreen, tap the video itself on the top screen.
 During a scrub, the timeline shows the target time and the signed offset from
 the playback position at the start of the drag.
+
+Thor testing confirmed top-screen brightness, media volume, and the larger scrub preview.

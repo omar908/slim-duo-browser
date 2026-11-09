@@ -1,12 +1,18 @@
 package com.squirrelly.slimbrowser.ui.bottomscreen
 
 import android.content.Context
+import android.media.AudioManager
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
+import android.provider.Settings
 import android.text.format.DateUtils
 import android.view.MotionEvent
+import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
+import android.view.Window
+import android.view.WindowManager
 import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -21,7 +27,8 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPlayback.Action
 internal class PlaybackModule(
     private val playback: BrowserPlayback,
     private val isFullscreen: () -> Boolean = { false },
-    private val exitFullscreen: () -> Unit = {}
+    private val exitFullscreen: () -> Unit = {},
+    private val browserWindow: Window? = null
 ) : BottomScreenModule {
     override val id = "playback"
     override val titleRes = R.string.bottom_screen_playback
@@ -38,14 +45,19 @@ internal class PlaybackModule(
             setText(R.string.playback_unavailable)
         }
         panel.addView(status)
-        val time = TextView(context).apply { setTextColor(status.textColors) }
-        panel.addView(time)
+        val time = TextView(context).apply {
+            setTextColor(status.textColors)
+            minLines = 1
+            textSize = 20f
+        }
         val timeline = SeekBar(context).apply {
             max = 10000
             isEnabled = false
             contentDescription = context.getString(R.string.playback_timeline)
         }
         panel.addView(timeline)
+        panel.addView(time, LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val row = LinearLayout(context)
         panel.addView(row)
         val fineRow = LinearLayout(context)
@@ -64,6 +76,47 @@ internal class PlaybackModule(
         val fullscreenRow = LinearLayout(context)
         panel.addView(fullscreenRow)
         val fullscreen = button(R.string.playback_fullscreen, fullscreenRow)
+        browserWindow?.let { window ->
+            val adjustments = button(R.string.playback_adjustments, fullscreenRow)
+            adjustments.isEnabled = true
+            val sliders = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                visibility = View.GONE
+            }
+            panel.addView(sliders)
+            val audio = context.getSystemService(AudioManager::class.java)
+            val stream = AudioManager.STREAM_MUSIC
+            val minimum = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
+            val brightness = addSlider(sliders, R.string.playback_brightness, 100) { percent ->
+                window.attributes = window.attributes.apply { screenBrightness = percent.coerceAtLeast(1) / 100f }
+            }
+            val volume = addSlider(sliders, R.string.playback_media_volume, audio.getStreamMaxVolume(stream) - minimum) {
+                audio.setStreamVolume(stream, minimum + it, 0)
+            }
+            volume.isEnabled = !audio.isVolumeFixed
+            fun syncBrightness() {
+                val override = window.attributes.screenBrightness
+                brightness.progress = if (override >= 0f) (override * 100).toInt()
+                else Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) * 100 / 255
+            }
+            sliders.addView(Button(context).apply {
+                setText(R.string.playback_system_brightness)
+                setOnClickListener {
+                    window.attributes = window.attributes.apply {
+                        screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                    }
+                    syncBrightness()
+                }
+            })
+            adjustments.setOnClickListener {
+                if (sliders.visibility == View.VISIBLE) sliders.visibility = View.GONE
+                else {
+                    syncBrightness()
+                    volume.progress = audio.getStreamVolume(stream) - minimum
+                    sliders.visibility = View.VISIBLE
+                }
+            }
+        }
         val handler = Handler(Looper.getMainLooper())
         var generation = 0
         var bounds: ClosedFloatingPointRange<Double>? = null
@@ -107,6 +160,7 @@ internal class PlaybackModule(
                 drag = null
             }
             if (dragBounds == null) {
+                time.gravity = Gravity.START
                 val range = bounds
                 if (range != null && position != null) {
                     showTime(position, range)
@@ -210,6 +264,7 @@ internal class PlaybackModule(
             val gesture = drag
             val range = dragBounds
             if (gesture != null && range != null) {
+                time.gravity = if (event.x < timeline.width / 2f) Gravity.RIGHT else Gravity.LEFT
                 timeline.progress = (gesture.position * timeline.max).toInt()
                 val position = positionAt(timeline.progress, range)
                 showTime(position, range)
@@ -233,5 +288,25 @@ internal class PlaybackModule(
             }
         })
         return ScrollView(context).apply { addView(panel) }
+    }
+
+    private fun addSlider(panel: LinearLayout, label: Int, maximum: Int, update: (Int) -> Unit): SeekBar {
+        val context = panel.context
+        panel.addView(TextView(context).apply {
+            setText(label)
+            setTextColor(androidx.core.content.ContextCompat.getColorStateList(context, R.color.settings_text))
+        })
+        return SeekBar(context).apply {
+            max = maximum
+            contentDescription = context.getString(label)
+            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
+                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
+                    if (fromUser) update(progress)
+                }
+                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
+                override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
+            })
+            panel.addView(this)
+        }
     }
 }
