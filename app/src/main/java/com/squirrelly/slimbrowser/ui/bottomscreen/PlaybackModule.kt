@@ -16,7 +16,6 @@ import android.view.WindowManager
 import android.widget.Button
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.NumberPicker
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -88,6 +87,7 @@ internal class PlaybackModule(
         val fullscreenRow = LinearLayout(context)
         panel.addView(fullscreenRow)
         val fullscreen = button(R.string.playback_fullscreen, fullscreenRow)
+        val mute = button(R.string.playback_mute, fullscreenRow)
         browserWindow?.let { window ->
             val adjustments = button(R.string.playback_adjustments, fullscreenRow)
             adjustments.isEnabled = true
@@ -99,12 +99,16 @@ internal class PlaybackModule(
             val audio = context.getSystemService(AudioManager::class.java)
             val stream = AudioManager.STREAM_MUSIC
             val minimum = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
-            val wheels = LinearLayout(context)
+            val wheels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
             sliders.addView(wheels)
             val volumeSteps = audio.getStreamMaxVolume(stream) - minimum
             val brightness = addPercentWheel(wheels, R.string.playback_brightness) { percent ->
                 window.attributes = window.attributes.apply { screenBrightness = percent.coerceAtLeast(1) / 100f }
             }
+            wheels.addView(View(context).apply {
+                setBackgroundColor(status.textColors.defaultColor)
+                alpha = 0.3f
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp.toInt().coerceAtLeast(1)))
             val volume = addPercentWheel(wheels, R.string.playback_media_volume) { percent ->
                 val level = kotlin.math.round(volumeSteps * percent / 100.0).toInt()
                 audio.setStreamVolume(stream, minimum + level, 0)
@@ -164,6 +168,8 @@ internal class PlaybackModule(
             fineBack.isEnabled = back.isEnabled
             fineForward.isEnabled = back.isEnabled
             speed.isEnabled = state?.speed != null
+            mute.isEnabled = state?.muted != null
+            mute.setText(if (state?.muted == true) R.string.playback_unmute else R.string.playback_mute)
             val fullscreenActive = isFullscreen()
             fullscreen.setText(if (fullscreenActive) R.string.playback_exit_fullscreen else R.string.playback_fullscreen)
             fullscreen.isEnabled = fullscreenActive || state?.paused != null
@@ -214,6 +220,7 @@ internal class PlaybackModule(
         forward.setOnClickListener { refresh(Action.FORWARD) }
         fineBack.setOnClickListener { refresh(Action.FINE_BACK) }
         fineForward.setOnClickListener { refresh(Action.FINE_FORWARD) }
+        mute.setOnClickListener { refresh(Action.TOGGLE_MUTE) }
         fullscreen.setOnClickListener {
             if (isFullscreen()) {
                 exitFullscreen()
@@ -318,27 +325,6 @@ internal class PlaybackModule(
         }
     }
 
-    private fun addPercentWheel(panel: LinearLayout, label: Int, update: (Int) -> Unit): NumberPicker {
-        val context = panel.context
-        val column = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            gravity = Gravity.CENTER_HORIZONTAL
-        }
-        panel.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-        column.addView(TextView(context).apply {
-            setText(label)
-            gravity = Gravity.CENTER
-            setTextColor(androidx.core.content.ContextCompat.getColorStateList(context, R.color.settings_text))
-        })
-        val percent = java.text.NumberFormat.getPercentInstance()
-        return NumberPicker(context).apply {
-            maxValue = 20
-            displayedValues = Array(21) { percent.format(it / 20.0) }
-            wrapSelectorWheel = false
-            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            contentDescription = context.getString(label)
-            setOnValueChangedListener { _, _, value -> update(value * 5) }
-            column.addView(this)
-        }
-    }
+    private fun addPercentWheel(panel: LinearLayout, label: Int, update: (Int) -> Unit) =
+        PlaybackPercentWheel(panel.context, label, update).also { panel.addView(it) }
 }

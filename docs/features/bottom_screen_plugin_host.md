@@ -168,3 +168,5 @@ the playback position at the start of the drag.
 Thor testing confirmed top-screen brightness, media volume, and the larger scrub preview.
 
 Thor testing confirmed the 5% brightness and media volume wheels and the floating scrub overlay.
+
+Thor testing confirmed the horizontal brightness and media volume wheels, their divider, and mute and unmute for the active video.

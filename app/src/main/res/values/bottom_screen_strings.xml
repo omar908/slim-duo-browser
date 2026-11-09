@@ -28,4 +28,6 @@
     <string name="playback_brightness">Top screen brightness</string>
     <string name="playback_media_volume">Media volume</string>
     <string name="playback_system_brightness">Use system brightness</string>
+    <string name="playback_mute">Mute video</string>
+    <string name="playback_unmute">Unmute video</string>
 </resources>
