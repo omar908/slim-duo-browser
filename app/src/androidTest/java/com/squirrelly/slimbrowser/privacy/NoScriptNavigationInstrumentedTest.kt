@@ -176,6 +176,75 @@ class NoScriptNavigationInstrumentedTest {
         await(web, blocked, false)
     }
 
+    @Test fun bothEdgesNavigateHistoryAndRestorePageTouchHandling() = fixture { activity, web, _ ->
+        main { invoke(activity, "loadBrowserUrl", String::class.java, allowed) }
+        await(web, allowed, true)
+        main { invoke(activity, "loadBrowserUrl", String::class.java, blocked) }
+        await(web, blocked, false)
+
+        fun swipe(right: Boolean, forward: Boolean, cancel: Boolean = false, offCenter: Boolean = false) = main {
+            val density = activity.resources.displayMetrics.density
+            val root = activity.findViewById<android.view.View>(R.id.container)
+            val refresh = activity.findViewById<androidx.swiperefreshlayout.widget.SwipeRefreshLayout>(R.id.swipeRefreshLayout)
+            val bounds = android.graphics.Rect()
+            assertTrue(web.getGlobalVisibleRect(bounds))
+            val y = if (offCenter) bounds.top + bounds.height() * (if (right) 0.8f else 0.2f) else bounds.exactCenterY()
+            val offset = 5 * density
+            val edge = if (right) root.width - offset else offset
+            val direction = if (right) -1 else 1
+            val downTime = android.os.SystemClock.uptimeMillis()
+            var lastInward = 0f
+            var lastVertical = 0f
+            fun touch(action: Int, inward: Float, vertical: Float = 0f) {
+                lastInward = inward
+                lastVertical = vertical
+                val event = android.view.MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(),
+                    action, edge + direction * inward * density, y + vertical * density, 0)
+                try { activity.dispatchTouchEvent(event) } finally { event.recycle() }
+            }
+            val refreshEnabled = refresh.isEnabled
+            touch(android.view.MotionEvent.ACTION_DOWN, 0f)
+            val initialBend = if (right) 10f else -10f
+            touch(android.view.MotionEvent.ACTION_MOVE, 25f, initialBend)
+            val overlay = activity.findViewById<android.view.View>(R.id.gestureTargets)
+            assertEquals(android.view.View.VISIBLE, overlay.visibility)
+            fun expectAction(label: Int) = assertEquals(activity.getString(label), overlay.contentDescription.toString())
+            expectAction(R.string.gesture_back)
+            if (forward) {
+                touch(android.view.MotionEvent.ACTION_MOVE, 35f, if (right) -104f else 104f)
+                expectAction(R.string.gesture_forward)
+            } else {
+                touch(android.view.MotionEvent.ACTION_MOVE, 70f, initialBend * 4)
+                expectAction(R.string.gesture_back)
+            }
+            if (cancel) {
+                touch(android.view.MotionEvent.ACTION_MOVE, 40f, initialBend)
+                expectAction(R.string.gesture_cancel)
+                touch(android.view.MotionEvent.ACTION_MOVE, 70f, initialBend)
+                expectAction(R.string.gesture_back)
+                touch(android.view.MotionEvent.ACTION_MOVE, 40f, initialBend)
+                expectAction(R.string.gesture_cancel)
+            }
+            assertFalse(refresh.isEnabled)
+            touch(android.view.MotionEvent.ACTION_UP, lastInward, lastVertical)
+            assertEquals(android.view.View.GONE, overlay.visibility)
+            assertEquals(refreshEnabled, refresh.isEnabled)
+        }
+
+        swipe(right = false, forward = false, cancel = true)
+        await(web, blocked, false)
+        for (right in listOf(false, true)) {
+            swipe(right, forward = false)
+            await(web, allowed, true)
+            swipe(right, forward = true)
+            await(web, blocked, false)
+        }
+        swipe(right = false, forward = false, offCenter = true)
+        await(web, allowed, true)
+        swipe(right = true, forward = true, offCenter = true)
+        await(web, blocked, false)
+    }
+
     @Test fun externalHostBlockDoesNotClaimToBlockInlineScripts_andAllowRestoresTheRequest() = fixture { activity, web, profile ->
         val site = SiteKey.fromUrl(blocked)!!
         val host = ResourceHost.from("blocked.example.test")!!
