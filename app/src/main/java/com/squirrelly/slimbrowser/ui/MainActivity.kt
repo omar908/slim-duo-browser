@@ -64,7 +64,7 @@ open class MainActivity : AppCompatActivity() {
     private var edgeOriginY = 0f
     private var refreshWasEnabled = true
     private var lastEdgeFeedback: EdgeNavigationGesture.Action? = null
-    private val detectedVideos = java.util.Collections.synchronizedSet(mutableSetOf<String>())
+    private val detectedVideos = java.util.Collections.synchronizedMap(mutableMapOf<String, Map<String, String>>())
     private lateinit var gestureTargets: GestureRegionOverlay
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var privacyProfile: PrivacyProfile
@@ -575,7 +575,7 @@ open class MainActivity : AppCompatActivity() {
                         if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(media).blocked } } else null) {
                             rules.evaluate(media).blocked
                         }
-                    if (!videoAd.blocked) addVideoToQueue(url)
+                    if (!videoAd.blocked) addVideoToQueue(url, request.requestHeaders)
                 }
 
                 // 3. DNS Enforcement (Proxy via OkHttp with DoH)
@@ -1092,9 +1092,8 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun addVideoToQueue(url: String) {
-        if (!detectedVideos.contains(url)) {
-            detectedVideos.add(url)
+    private fun addVideoToQueue(url: String, requestHeaders: Map<String, String>) {
+        if (detectedVideos.put(url, mediaRequestContext(requestHeaders)) == null) {
             refreshVideoQueueUI()
         }
     }
@@ -1121,15 +1120,15 @@ open class MainActivity : AppCompatActivity() {
         val builder = androidx.appcompat.app.AlertDialog.Builder(this)
         builder.setTitle("Detected Videos")
         
-        val videoList = detectedVideos.toTypedArray()
-        val displayList = videoList.map { 
-             val uri = android.net.Uri.parse(it)
-             uri.lastPathSegment ?: it.takeLast(20)
+        val videoList = synchronized(detectedVideos) { detectedVideos.toList() }
+        val displayList = videoList.map { (url, _) ->
+             val uri = android.net.Uri.parse(url)
+             uri.lastPathSegment ?: url.takeLast(20)
         }.toTypedArray()
 
         builder.setItems(displayList) { _, which ->
-            val selectedUrl = videoList[which]
-            showPlayOptionsDialog(selectedUrl)
+            val (selectedUrl, requestContext) = videoList[which]
+            showPlayOptionsDialog(selectedUrl, requestContext)
         }
         
         builder.setNeutralButton("Clear All") { _, _ ->
@@ -1141,15 +1140,17 @@ open class MainActivity : AppCompatActivity() {
         builder.show()
     }
 
-    private fun showPlayOptionsDialog(url: String) {
-        val options = arrayOf("External Player", "In-Browser Player")
+    private fun showPlayOptionsDialog(url: String, requestContext: Map<String, String>? = null) {
+        val canOpenInBrowser = canOpenMediaInBrowser(url, detected = requestContext != null)
+        val options = if (canOpenInBrowser) arrayOf("External Player", "Open in SlimBrowser")
+            else arrayOf("External Player")
         val builder = androidx.appcompat.app.AlertDialog.Builder(this)
         builder.setTitle("Play Video?")
         
         builder.setItems(options) { _, which ->
             when (which) {
-                0 -> launchNativePlayer(url)
-                1 -> loadBrowserUrl(url)
+                0 -> launchNativePlayer(url, requestContext)
+                1 -> if (canOpenInBrowser) loadBrowserUrl(url) else Unit
             }
         }
         
@@ -1157,31 +1158,14 @@ open class MainActivity : AppCompatActivity() {
         builder.show()
     }
 
-    private fun launchNativePlayer(url: String) {
+    private fun launchNativePlayer(url: String, requestContext: Map<String, String>?) {
         // "External Player Integration"
         try {
             val intent = android.content.Intent(android.content.Intent.ACTION_VIEW)
             val uri = android.net.Uri.parse(url)
             
-            // "Universal Video MIME Type"
             intent.setDataAndType(uri, "video/*")
-            
-            // PASS COOKIES AND USER-AGENT TO EXTERNAL PLAYER
-            // Many players (VLC, MX Player) respect these standard extras
-            val headers = getVideoHeaders(url)
-            val bundle = android.os.Bundle()
-            headers.forEach { (key, value) ->
-                bundle.putString(key, value)
-            }
-            intent.putExtra("android.media.intent.extra.HTTP_HEADERS", bundle)
-            
-            // Some players use specific extras for cookies
-            if (headers.containsKey("Cookie")) {
-                intent.putExtra("cookies", headers["Cookie"])
-            }
-            if (headers.containsKey("User-Agent")) {
-                intent.putExtra("user-agent", headers["User-Agent"])
-            }
+            putExternalMediaHeaders(intent, getVideoHeaders(url) + requestContext.orEmpty())
 
             intent.flags = android.content.Intent.FLAG_ACTIVITY_NEW_TASK
             
@@ -1190,7 +1174,7 @@ open class MainActivity : AppCompatActivity() {
             startActivity(chooser)
         } catch (e: Exception) {
             android.widget.Toast.makeText(this, "No external video player found", android.widget.Toast.LENGTH_SHORT).show()
-            loadBrowserUrl(url)
+            if (canOpenMediaInBrowser(url, detected = requestContext != null)) loadBrowserUrl(url)
         }
     }
 
