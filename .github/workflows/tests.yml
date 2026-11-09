@@ -49,7 +49,23 @@ jobs:
           cache-provider: basic
           cache-read-only: ${{ github.event_name == 'pull_request' }}
 
+      - name: Fetch Robolectric Android runtimes
+        # Robolectric 4.12.1 uses these for the API 33 and 34 tests.
+        run: |
+          runtime_dir="$RUNNER_TEMP/robolectric-runtimes"
+          mkdir -p "$runtime_dir"
+          cd "$runtime_dir"
+          for version in 13-robolectric-9030017-i6 14-robolectric-10818077-i6; do
+            jar="android-all-instrumented-$version.jar"
+            url="https://repo.maven.apache.org/maven2/org/robolectric/android-all-instrumented/$version/$jar"
+            curl --fail --silent --show-error --retry 4 --retry-all-errors --output "$jar" "$url"
+            curl --fail --silent --show-error --retry 4 --retry-all-errors --output "$jar.sha512" "$url.sha512"
+            printf '%s  %s\n' "$(cat "$jar.sha512")" "$jar" | sha512sum --check
+          done
+
       - name: Run JVM regression tests
+        env:
+          JAVA_TOOL_OPTIONS: '-Drobolectric.offline=true -Drobolectric.dependency.dir=${{ runner.temp }}/robolectric-runtimes'
         # The wrapper is tracked without an executable bit; invoke it through Bash.
         run: bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
 
