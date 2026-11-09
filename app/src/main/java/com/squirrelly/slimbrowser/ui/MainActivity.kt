@@ -36,6 +36,8 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
 import com.squirrelly.slimbrowser.ui.bottomscreen.LinkNavigatorModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.SettingsModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPlayback
+import com.squirrelly.slimbrowser.ui.bottomscreen.PlaybackModule
 import com.squirrelly.slimbrowser.privacy.*
 import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +94,7 @@ open class MainActivity : AppCompatActivity() {
     private var moduleSheet: com.google.android.material.bottomsheet.BottomSheetDialog? = null
     private var moduleSheetHost: com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost? = null
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
+    private val browserPlayback = BrowserPlayback { if (tearingDown || !::webView.isInitialized) null else webView }
     // Register new built-in modules here; display/window code is independent of their UI.
     private val bottomScreenModules: List<BottomScreenModule> by lazy {
         listOf(LinkNavigatorModule(linkNavigatorViewModel), SettingsModule(privacyProfile, privacyPage,
@@ -100,7 +103,7 @@ open class MainActivity : AppCompatActivity() {
                     if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
                         applyPendingSettings(leavingSettings = true)
                 }
-            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }))
+            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }), PlaybackModule(browserPlayback))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -499,6 +502,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun setupWebView(swipeRefresh: SwipeRefreshLayout? = null) {
+        browserPlayback.install(webView)
         // Use a modern, specific User-Agent (Pixel 8) to look like a real device
         val pixel8UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230805.019; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 Mobile Safari/537.36"
 
@@ -588,6 +592,7 @@ open class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tearingDown) return
                 super.onPageStarted(view, url, favicon)
+                browserPlayback.clearFrameTarget()
                 url?.let {
                     preparePageContext(it)
                     applyDocumentScriptPolicy()

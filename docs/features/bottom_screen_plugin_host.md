@@ -141,3 +141,21 @@ For future regression checks: launch, check top/bottom placement, search and tap
 ## Future extensions
 
 Separately installed plugins still require discovery, permissions/user consent, a versioned external contract, supported browser actions, and a policy for which app owns the secondary window. This built-in module interface does not grant arbitrary external apps access to the host or load their code.
+
+## Playback prototype
+
+Playback checks the top-screen WebView while the module is mounted. It prefers a
+playing HTML video, including video in an open shadow root or an embedded frame.
+When WebView supports document-start scripts and frame messaging, the prototype
+asks each frame to inspect its own document. Only status is reported to the app,
+and commands go back to the selected frame. The controls toggle playback and
+seek ±10 seconds within the available seek ranges. Pages with JavaScript disabled
+remain unavailable. Switching tools stops status checks and clears the selected
+frame without sending a pause command.
+
+On Thor, start an HTML video, select Playback, and check pause, resume and both
+seek directions. While the video is playing, switch to Links, then Settings
+without changing anything, then back to Playback. Check that the top video kept
+playing and the controls still reflect it. Timeline and speed controls are separate.
+
+Thor validation on anikototv.to confirmed play/pause, seeking in both directions, and continued playback when switching modules.

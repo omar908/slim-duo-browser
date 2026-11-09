@@ -4,4 +4,13 @@
     <string name="bottom_screen_close_tools">Close tools</string>
     <string name="bottom_screen_settings">Settings</string>
     <string name="bottom_screen_current_site">Current site</string>
+    <string name="bottom_screen_playback">Playback</string>
+    <string name="playback_unavailable">No controllable video on this page</string>
+    <string name="playback_playing">Video playing</string>
+    <string name="playback_paused">Video paused</string>
+    <string name="playback_play">Play</string>
+    <string name="playback_pause">Pause</string>
+    <string name="playback_back">−10 sec</string>
+    <string name="playback_forward">+10 sec</string>
+    <string name="playback_frame_unavailable">No controllable video found. This page has an embedded frame Playback cannot access.</string>
 </resources>
