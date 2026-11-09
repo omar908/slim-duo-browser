@@ -1,0 +1,54 @@
+<resources>
+    <color name="settings_surface">#FAFCFA</color>
+    <color name="settings_on_surface">#18211D</color>
+    <color name="settings_secondary">#46564D</color>
+    <color name="settings_accent">#006C4C</color>
+    <color name="settings_on_accent">#FFFFFF</color>
+    <color name="settings_outline">#C7D5CC</color>
+    <color name="settings_disabled">#657269</color>
+    <color name="settings_error">#BA1A1A</color>
+
+    <style name="ThemeOverlay.SlimBrowser.Settings" parent="ThemeOverlay.MaterialComponents">
+        <item name="colorPrimary">@color/settings_accent</item>
+        <item name="colorSecondary">@color/settings_accent</item>
+        <item name="colorOnPrimary">@color/settings_on_accent</item>
+        <item name="colorOnSecondary">@color/settings_on_accent</item>
+        <item name="colorSurface">@color/settings_surface</item>
+        <item name="colorOnSurface">@color/settings_on_surface</item>
+        <item name="colorError">@color/settings_error</item>
+        <item name="android:colorBackground">@color/settings_surface</item>
+        <item name="android:colorBackgroundFloating">@color/settings_surface</item>
+        <item name="android:textColorPrimary">@color/settings_text</item>
+        <item name="android:textColorSecondary">@color/settings_secondary</item>
+        <item name="android:buttonStyle">@style/Widget.SlimBrowser.Settings.Action</item>
+        <item name="materialButtonStyle">@style/Widget.SlimBrowser.Settings.Action</item>
+    </style>
+    <style name="Widget.SlimBrowser.Settings.Action" parent="Widget.MaterialComponents.Button.OutlinedButton">
+        <item name="android:textColor">@color/settings_action_text</item>
+        <item name="backgroundTint">@color/settings_action_background</item>
+        <item name="android:textAllCaps">false</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:minHeight">48dp</item>
+        <item name="android:layout_marginBottom">4dp</item>
+        <item name="strokeColor">@color/settings_outline</item>
+    </style>
+    <style name="Widget.SlimBrowser.Settings.SectionHeader" parent="Widget.SlimBrowser.Settings.Action">
+        <item name="android:textStyle">bold</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:gravity">start|center_vertical</item>
+        <item name="strokeWidth">0dp</item>
+    </style>
+    <style name="Widget.SlimBrowser.Settings.Body" parent="Widget.AppCompat.TextView">
+        <item name="android:textColor">@color/settings_secondary</item>
+        <item name="android:textSize">14sp</item>
+        <item name="android:lineSpacingExtra">3dp</item>
+        <item name="android:layout_marginBottom">8dp</item>
+    </style>
+    <style name="Widget.SlimBrowser.Settings.Switch" parent="Widget.MaterialComponents.CompoundButton.Switch">
+        <item name="android:textColor">@color/settings_text</item>
+        <item name="android:textSize">16sp</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:padding">8dp</item>
+    </style>
+</resources>

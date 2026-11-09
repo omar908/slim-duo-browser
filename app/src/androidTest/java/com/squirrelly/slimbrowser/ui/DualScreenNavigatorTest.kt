@@ -25,7 +25,8 @@ class DualScreenNavigatorTest {
     @get:Rule(order = 1)
     val activityRule = ActivityScenarioRule(MainActivity::class.java)
 
-    @get:Rule(order = 2)
+    // Install the tracker override before Activity creation caches WindowInfoTracker.
+    @get:Rule(order = 0)
     val windowInfoRule = WindowLayoutInfoPublisherRule()
 
     private fun simulateHorizontalFold(activity: Activity) {
@@ -49,8 +50,7 @@ class DualScreenNavigatorTest {
         }
 
         // Open status controls then open links
-        onView(withId(R.id.statusBarHeader)).perform(click())
-        onView(withId(R.id.btnPanelLinks)).perform(click())
+        activityRule.scenario.onActivity { it.findViewById<android.view.View>(R.id.btnPanelLinks).performClick() }
 
         onView(withId(R.id.linkNavigatorPanel)).check(matches(isDisplayed()))
     }
@@ -61,8 +61,7 @@ class DualScreenNavigatorTest {
             simulateHorizontalFold(activity)
         }
 
-        onView(withId(R.id.statusBarHeader)).perform(click())
-        onView(withId(R.id.btnPanelLinks)).perform(click())
+        activityRule.scenario.onActivity { it.findViewById<android.view.View>(R.id.btnPanelLinks).performClick() }
 
         onView(withId(R.id.sheetDragHandle)).check(matches(not(isDisplayed())))
     }
@@ -73,8 +72,7 @@ class DualScreenNavigatorTest {
             simulateHorizontalFold(activity)
         }
 
-        onView(withId(R.id.statusBarHeader)).perform(click())
-        onView(withId(R.id.btnPanelLinks)).perform(click())
+        activityRule.scenario.onActivity { it.findViewById<android.view.View>(R.id.btnPanelLinks).performClick() }
 
         // Fold back to single screen
         activityRule.scenario.onActivity { activity ->
@@ -92,8 +90,7 @@ class DualScreenNavigatorTest {
             simulateHorizontalFold(activity)
         }
 
-        onView(withId(R.id.statusBarHeader)).perform(click())
-        onView(withId(R.id.btnPanelLinks)).perform(click())
+        activityRule.scenario.onActivity { it.findViewById<android.view.View>(R.id.btnPanelLinks).performClick() }
 
         activityRule.scenario.onActivity { activity ->
             simulateSingleScreen(activity)

@@ -35,7 +35,7 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
 import com.squirrelly.slimbrowser.ui.bottomscreen.LinkNavigatorModule
-import com.squirrelly.slimbrowser.ui.bottomscreen.SiteControlsModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.SettingsModule
 import com.squirrelly.slimbrowser.privacy.*
 import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
@@ -58,12 +58,14 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var webView: WebView
     protected lateinit var historyManager: com.squirrelly.slimbrowser.data.HistoryManager
     open var isIncognito = false
-    private var touchStartX = 0f
-    private var touchStartY = 0f
-    private var isEdgeSwipe = false
+    private val edgeNavigation = EdgeNavigationGesture()
+    private var ownsEdgeTouch = false
+    private var edgeOriginX = 0
+    private var edgeOriginY = 0f
+    private var refreshWasEnabled = true
+    private var lastEdgeFeedback: EdgeNavigationGesture.Action? = null
     private val detectedVideos = java.util.Collections.synchronizedSet(mutableSetOf<String>())
-    private lateinit var leftIndicator: android.view.View
-    private lateinit var rightIndicator: android.view.View
+    private lateinit var gestureTargets: GestureRegionOverlay
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var privacyProfile: PrivacyProfile
     @Volatile private var requestPage = BrowserPageContext(null, null)
@@ -71,6 +73,14 @@ open class MainActivity : AppCompatActivity() {
     private val privacyPage = MutableLiveData(requestPage)
     private var appliedPrivacyRevision = 0L
     private var appliedPrivacySnapshot = ContentPolicySnapshot()
+    private val reloadNeeded = MutableLiveData(false)
+    // Remember identity without retaining an old, potentially large compiled engine.
+    private var documentRules: java.lang.ref.WeakReference<FilterRules>? = null
+    private var documentBlocksImages = false
+    private var reloadPromptOffered = false
+    private val settingsPreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "block_images") updateReloadNeeded()
+    }
 
     // Link Navigator components
     private val linkNavigatorViewModel: LinkNavigatorViewModel by viewModels()
@@ -79,10 +89,18 @@ open class MainActivity : AppCompatActivity() {
     private var navigatorBottomSheet: BottomSheetBehavior<View>? = null
     private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
     private var bottomScreenPresentation: BottomScreenPresentation? = null
+    private var moduleSheet: com.google.android.material.bottomsheet.BottomSheetDialog? = null
+    private var moduleSheetHost: com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost? = null
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
     // Register new built-in modules here; display/window code is independent of their UI.
     private val bottomScreenModules: List<BottomScreenModule> by lazy {
-        listOf(LinkNavigatorModule(linkNavigatorViewModel), SiteControlsModule(privacyProfile, privacyPage) { reloadBrowserPage() })
+        listOf(LinkNavigatorModule(linkNavigatorViewModel), SettingsModule(privacyProfile, privacyPage,
+            { closeSettingsTools() }, {
+                webView.post {
+                    if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
+                        applyPendingSettings(leavingSettings = true)
+                }
+            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -118,6 +136,8 @@ open class MainActivity : AppCompatActivity() {
 
         isIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
         privacyProfile = BrowserPrivacy.profile(this, isIncognito)
+        privacyProfile.state.observe(this) { updateReloadNeeded() }
+        getSharedPreferences("app_prefs", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(settingsPreferenceListener)
         filteringReady = activityScope.asyncFiltering(this.applicationContext)
         
         if (isIncognito) {
@@ -224,12 +244,11 @@ open class MainActivity : AppCompatActivity() {
             loadBrowserUrl(currentTab.url)
         }
         
-        leftIndicator = findViewById(R.id.leftGestureIndicator)
-        rightIndicator = findViewById(R.id.rightGestureIndicator)
+        gestureTargets = findViewById(R.id.gestureTargets)
 
         // System Gesture Exclusion (API 29+)
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            findViewById<View>(R.id.container).post {
+            findViewById<View>(R.id.container).addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
                 updateGestureExclusionRects()
             }
         }
@@ -369,12 +388,7 @@ open class MainActivity : AppCompatActivity() {
 
         // Settings
         settingsBtn.setOnClickListener {
-            val activityClass: Class<out SettingsActivity> = if (isIncognito) IncognitoSettingsActivity::class.java else SettingsActivity::class.java
-            val intent = android.content.Intent(this, activityClass)
-            intent.putExtra("is_incognito", isIncognito)
-            intent.putExtra(PrivacyProfile.SITE_EXTRA, SiteKey.fromUrl(webView.url ?: "")?.origin)
-            intent.putExtra(PrivacyProfile.TAB_EXTRA, TabManager.getCurrentTab()?.id)
-            startActivity(intent)
+            openSettingsModule()
             closePanel()
         }
         
@@ -1228,12 +1242,35 @@ open class MainActivity : AppCompatActivity() {
         requestPage = BrowserPageContext(tab, url, navigationSequence)
         privacyProfile.beginObservation(requestPage)
         privacyPage.value = requestPage
+        if (newNavigation) rememberDocumentSettings() else updateReloadNeeded()
+    }
+
+    private fun rememberDocumentSettings() {
         appliedPrivacyRevision = privacyProfile.revision
         appliedPrivacySnapshot = privacyProfile.store.snapshot
+        documentRules = java.lang.ref.WeakReference(NetworkManager.activeRules())
+        documentBlocksImages = getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("block_images", false)
+        updateReloadNeeded()
     }
 
     private fun applyDocumentScriptPolicy() {
         webView.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(privacyProfile.store.snapshot, requestPage)
+        rememberDocumentSettings()
+        webView.settings.blockNetworkImage = documentBlocksImages
+    }
+
+    private fun updateReloadNeeded() {
+        if (!::privacyProfile.isInitialized || !::webView.isInitialized) return
+        val current = privacyProfile.store.snapshot
+        val validPage = requestPage.url?.let { SiteKey.fromUrl(it) } != null
+        val policyChanged = BrowserAdBlockPolicy.requiresReload(appliedPrivacySnapshot, current, requestPage) ||
+            BrowserNoScriptPolicy.requiresReload(appliedPrivacySnapshot, current, requestPage)
+        val filteringUsed = ContentPolicyResolver.mode(current, requestPage.url?.let { SiteKey.fromUrl(it) }, requestPage.tabId, BlockingEngine.ADBLOCK).enabled
+        val rulesChanged = filteringUsed && documentRules != null && documentRules?.get() !== NetworkManager.activeRules()
+        val imagesChanged = documentBlocksImages != getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("block_images", false)
+        val needed = validPage && (policyChanged || rulesChanged || imagesChanged)
+        if (!needed) reloadPromptOffered = false
+        if (reloadNeeded.value != needed) reloadNeeded.value = needed
     }
 
     private fun loadBrowserUrl(url: String) {
@@ -1309,6 +1346,13 @@ open class MainActivity : AppCompatActivity() {
         super.onResume()
         webView.onResume()
         hideSystemUI()
+        // A secondary-screen Settings module can remain open while the Activity resumes.
+        if (bottomScreenViewModel.selectedModuleId != SettingsModule.ID || !isNavigatorVisible())
+            applyPendingSettings()
+    }
+
+    private fun applyPendingSettings(leavingSettings: Boolean = false) {
+        updateReloadNeeded()
         if (appliedPrivacyRevision != privacyProfile.revision)
             activityScope.launch(Dispatchers.IO) {
                 filteringReady.await()
@@ -1316,17 +1360,18 @@ open class MainActivity : AppCompatActivity() {
             }
         val approvedReload = privacyProfile.consumeReloadRequest(requestPage)
         if (approvedReload) reloadBrowserPage()
-        else if (appliedPrivacyRevision != privacyProfile.revision) {
-            val needsReload = BrowserAdBlockPolicy.requiresReload(appliedPrivacySnapshot, privacyProfile.store.snapshot, requestPage) ||
-                BrowserNoScriptPolicy.requiresReload(appliedPrivacySnapshot, privacyProfile.store.snapshot, requestPage)
+        else if (reloadNeeded.value == true && (leavingSettings || !reloadPromptOffered)) {
+            reloadPromptOffered = true
             appliedPrivacyRevision = privacyProfile.revision
-            appliedPrivacySnapshot = privacyProfile.store.snapshot
-            if (needsReload) androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_reload_title)
+            val captured = requestPage
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_reload_title)
                 .setMessage(R.string.privacy_reload_warning)
-                .setPositiveButton(R.string.privacy_reload) { _, _ -> reloadBrowserPage() }
+                .setPositiveButton(R.string.privacy_reload) { _, _ -> if (captured == requestPage) reloadBrowserPage() }
                 .setNegativeButton(android.R.string.cancel, null).show()
         }
         
+        // Acknowledge the edit revision separately from the document's loaded snapshot.
+        appliedPrivacyRevision = privacyProfile.revision
         // Re-apply settings (Data Saver)
         val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
         webView.settings.blockNetworkImage = prefs.getBoolean("block_images", false)
@@ -1392,7 +1437,9 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        resetEdgeTouch()
         super.onStop()
+        moduleSheet?.dismiss()
         bottomScreenPresentation?.dismiss()
         bottomScreenPresentation = null
         if (::displayModeHelper.isInitialized) {
@@ -1437,118 +1484,121 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
-        val edgeWidth = 40f * resources.displayMetrics.density
-        val minSwipeX = 60f * resources.displayMetrics.density
-        val maxSwipeY = 60f * resources.displayMetrics.density // Loosen slightly for comfort
-        val activationDistance = 100f * resources.displayMetrics.density
-
-        when (event.action) {
+        if (!::gestureTargets.isInitialized) return super.dispatchTouchEvent(event)
+        val density = resources.displayMetrics.density
+        when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
-                touchStartX = event.x
-                touchStartY = event.y
-                val screenWidth = resources.displayMetrics.widthPixels
-                isEdgeSwipe = touchStartX < edgeWidth || touchStartX > (screenWidth - edgeWidth)
-                
-                leftIndicator.alpha = 0f
-                rightIndicator.alpha = 0f
-                leftIndicator.translationX = 0f
-                rightIndicator.translationX = 0f
+                resetEdgeTouch()
+                val root = findViewById<View>(R.id.container)
+                val viewport = edgeViewport(root)
+                if (viewport != null) {
+                    val origin = IntArray(2)
+                    root.getLocationInWindow(origin)
+                    val localY = event.y - origin[1]
+                    val insets = ViewCompat.getRootWindowInsets(root)
+                    val bottomInset = insets?.getInsets(WindowInsetsCompat.Type.mandatorySystemGestures())?.bottom ?: 0
+                    if (localY >= viewport.first && localY < minOf(viewport.last + 1, root.height - bottomInset)) {
+                        edgeOriginX = origin[0]
+                        edgeOriginY = origin[1].toFloat()
+                        edgeNavigation.begin((event.x - edgeOriginX) / density, localY / density, root.width / density,
+                            viewport.first / density, minOf(viewport.last + 1, root.height - bottomInset) / density)
+                    }
+                }
             }
             android.view.MotionEvent.ACTION_MOVE -> {
-                if (isEdgeSwipe) {
-                    val deltaX = event.x - touchStartX
-                    val deltaY = Math.abs(event.y - touchStartY)
-                    val screenWidth = resources.displayMetrics.widthPixels
-
-                    // Adjust sensitivity: if we've already started a clear horizontal swipe, 
-                    // be much more lenient with vertical movement (diagonal support)
-                    val effectiveMaxY = if (Math.abs(deltaX) > 20f * resources.displayMetrics.density) {
-                        maxSwipeY * 3 // Triple the vertical allowance once "committed"
-                    } else {
-                        maxSwipeY
-                    }
-
-                    if (deltaY < effectiveMaxY) {
-                        if (touchStartX < edgeWidth && deltaX > 0) {
-                            // Left edge -> Back
-                            val progress = Math.min(deltaX / activationDistance, 1.2f)
-                            leftIndicator.alpha = progress
-                            // Center matches edge at translationX = 32dp (since marginStart is -32dp)
-                            leftIndicator.translationX = (deltaX * 0.5f).coerceAtMost(32f * resources.displayMetrics.density)
-                            
-                            if (deltaX > 20f) {
-                                swipeRefreshLayout.isEnabled = false // Disable refresh
-                                return true
-                            }
-                        } else if (touchStartX > (screenWidth - edgeWidth) && deltaX < 0) {
-                            // Right edge -> Forward
-                            val progress = Math.min(Math.abs(deltaX) / activationDistance, 1.2f)
-                            rightIndicator.alpha = progress
-                            rightIndicator.translationX = (deltaX * 0.5f).coerceAtLeast(-32f * resources.displayMetrics.density)
-                            
-                            if (Math.abs(deltaX) > 20f) {
-                                swipeRefreshLayout.isEnabled = false // Disable refresh
-                                return true
-                            }
-                        }
-                    } else {
-                        isEdgeSwipe = false
-                        leftIndicator.animate().alpha(0f).setDuration(200).start()
-                        rightIndicator.animate().alpha(0f).setDuration(200).start()
-                    }
+                // Include batched motion samples so a fast turn is still visible to the recognizer.
+                for (index in 0 until event.historySize) {
+                    edgeNavigation.move((event.getHistoricalX(index) - edgeOriginX) / density, (event.getHistoricalY(index) - edgeOriginY) / density)
                 }
+                val preview = edgeNavigation.move((event.x - edgeOriginX) / density, (event.y - edgeOriginY) / density)
+                if (preview != null) {
+                    if (!ownsEdgeTouch) {
+                        val cancel = android.view.MotionEvent.obtain(event)
+                        cancel.action = android.view.MotionEvent.ACTION_CANCEL
+                        try { super.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
+                        ownsEdgeTouch = true
+                        refreshWasEnabled = swipeRefreshLayout.isEnabled
+                        swipeRefreshLayout.isEnabled = false
+                    }
+                    showEdgePreview(preview)
+                }
+                if (ownsEdgeTouch) return true
+            }
+            android.view.MotionEvent.ACTION_POINTER_DOWN -> {
+                edgeNavigation.cancel()
+                hideIndicators()
+                if (ownsEdgeTouch) return true
             }
             android.view.MotionEvent.ACTION_UP -> {
-                if (isEdgeSwipe) {
-                    val deltaX = event.x - touchStartX
-                    val deltaY = Math.abs(event.y - touchStartY)
-                    val screenWidth = resources.displayMetrics.widthPixels
-                    
-                    if (deltaY < maxSwipeY && Math.abs(deltaX) > minSwipeX) {
-                        if (touchStartX < edgeWidth && deltaX > minSwipeX) {
-                            if (webView.canGoBack()) {
-                                navigateBrowserHistory(-1)
-                                hideIndicators()
-                                return true 
-                            }
-                        } else if (touchStartX > (screenWidth - edgeWidth) && deltaX < -minSwipeX) {
-                            if (webView.canGoForward()) {
-                                navigateBrowserHistory(1)
-                                hideIndicators()
-                                return true
-                            }
-                        }
+                val action = edgeNavigation.finish()
+                val consumed = ownsEdgeTouch
+                resetEdgeTouch()
+                if (consumed) {
+                    if (action != null && canNavigateEdge(action)) {
+                        navigateBrowserHistory(if (action == EdgeNavigationGesture.Action.BACK) -1 else 1)
                     }
+                    return true
                 }
-                hideIndicators()
-                swipeRefreshLayout.isEnabled = true // Re-enable refresh
-                isEdgeSwipe = false
             }
             android.view.MotionEvent.ACTION_CANCEL -> {
-                hideIndicators()
-                swipeRefreshLayout.isEnabled = true // Re-enable refresh
-                isEdgeSwipe = false
+                val consumed = ownsEdgeTouch
+                resetEdgeTouch()
+                if (consumed) return true
             }
         }
-        return super.dispatchTouchEvent(event)
+        return ownsEdgeTouch || super.dispatchTouchEvent(event)
+    }
+
+    private fun canNavigateEdge(action: EdgeNavigationGesture.Action): Boolean = when (action) {
+        EdgeNavigationGesture.Action.BACK -> webView.canGoBack()
+        EdgeNavigationGesture.Action.FORWARD -> webView.canGoForward()
+        EdgeNavigationGesture.Action.CANCEL -> false
+    }
+
+    private fun showEdgePreview(preview: EdgeNavigationGesture.Preview) {
+        gestureTargets.show(preview, webView.canGoBack(), webView.canGoForward())
+        if ((preview.ready || preview.action == EdgeNavigationGesture.Action.CANCEL) && lastEdgeFeedback != preview.action) {
+            if (canNavigateEdge(preview.action) || preview.action == EdgeNavigationGesture.Action.CANCEL) {
+                gestureTargets.performHapticFeedback(android.view.HapticFeedbackConstants.CLOCK_TICK)
+            }
+            lastEdgeFeedback = preview.action
+        }
     }
 
     private fun hideIndicators() {
-        leftIndicator.animate().alpha(0f).translationX(0f).setDuration(200).start()
-        rightIndicator.animate().alpha(0f).translationX(0f).setDuration(200).start()
+        if (::gestureTargets.isInitialized) gestureTargets.visibility = View.GONE
+    }
+
+    private fun resetEdgeTouch() {
+        edgeNavigation.cancel()
+        hideIndicators()
+        if (ownsEdgeTouch) swipeRefreshLayout.isEnabled = refreshWasEnabled
+        ownsEdgeTouch = false
+        lastEdgeFeedback = null
+    }
+
+    private fun edgeViewport(root: View): IntRange? {
+        if (!webView.isShown || customView != null || moduleSheet?.isShowing == true ||
+            findViewById<View>(R.id.expandedControls).isShown ||
+            (currentDisplayMode != DisplayModeHelper.Mode.SECONDARY_DISPLAY && isNavigatorVisible())) return null
+        val bounds = android.graphics.Rect()
+        if (!webView.getGlobalVisibleRect(bounds)) return null
+        val rootLocation = IntArray(2)
+        root.getLocationInWindow(rootLocation)
+        val top = (bounds.top - rootLocation[1]).coerceAtLeast(0)
+        val bottom = (bounds.bottom - rootLocation[1]).coerceAtMost(root.height)
+        return (top until bottom).takeUnless { it.isEmpty() }
     }
 
     private fun updateGestureExclusionRects() {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            val screenWidth = resources.displayMetrics.widthPixels
-            val screenHeight = resources.displayMetrics.heightPixels
-            val edgeWidth = (40f * resources.displayMetrics.density).toInt()
-
-            val leftRect = android.graphics.Rect(0, 0, edgeWidth, screenHeight)
-            val rightRect = android.graphics.Rect(screenWidth - edgeWidth, 0, screenWidth, screenHeight)
-            
-            findViewById<View>(R.id.container).systemGestureExclusionRects = listOf(leftRect, rightRect)
-        }
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.Q) return
+        val root = findViewById<View>(R.id.container)
+        val zone = edgeViewport(root)
+        val width = (EdgeNavigationGesture.EDGE_DP * resources.displayMetrics.density).toInt()
+        root.systemGestureExclusionRects = if (zone == null || root.width <= width * 2) emptyList() else listOf(
+            android.graphics.Rect(0, zone.first, width, zone.last + 1),
+            android.graphics.Rect(root.width - width, zone.first, root.width, zone.last + 1)
+        )
     }
 
     // --- Link Navigator Setup & Management ---
@@ -1638,6 +1688,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun setupNavigatorForMode(mode: DisplayModeHelper.Mode, panel: View) {
+        if (mode != DisplayModeHelper.Mode.SINGLE_SCREEN) moduleSheet?.dismiss()
         val dragHandle = panel.findViewById<View>(R.id.sheetDragHandle)
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         when (mode) {
@@ -1683,8 +1734,16 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun expandNavigator() {
+        // Explicit entry points choose their tool instead of restoring the last one.
+        bottomScreenViewModel.selectedModuleId = LinkNavigatorModule.ID
         if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+            bottomScreenPresentation?.selectModule(LinkNavigatorModule.ID)
             linkNavigatorViewModel.loadFromCache()
+            return
+        }
+
+        if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN) {
+            showModuleSheet()
             return
         }
 
@@ -1704,7 +1763,64 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    /** The same module host as Thor, opened manually on single-screen devices. */
+    private fun showModuleSheet() {
+        if (moduleSheet?.isShowing == true) {
+            moduleSheetHost?.selectModule(bottomScreenViewModel.selectedModuleId)
+            return
+        }
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        val toolsContext = SettingsUi.context(dialog.context)
+        val column = android.widget.LinearLayout(toolsContext).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            setBackgroundColor(androidx.core.content.ContextCompat.getColor(toolsContext, R.color.settings_surface))
+        }
+        val host = com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost(
+            toolsContext, this, bottomScreenModules, object : BottomScreenServices {
+                override val page = bottomScreenServices.page
+                override fun openUrl(url: String) {
+                    bottomScreenServices.openUrl(url)
+                    dialog.dismiss()
+                }
+            },
+            bottomScreenViewModel.selectedModuleId
+        ) { bottomScreenViewModel.selectedModuleId = it }
+        host.setCloseAction { dialog.dismiss() }
+        column.addView(host, android.widget.LinearLayout.LayoutParams(
+            android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        dialog.setContentView(column)
+        column.layoutParams.height = (resources.displayMetrics.heightPixels * 0.8).toInt()
+        dialog.setOnDismissListener {
+            host.close()
+            if (moduleSheet === dialog) {
+                moduleSheet = null
+                moduleSheetHost = null
+            }
+        }
+        moduleSheet = dialog
+        moduleSheetHost = host
+        dialog.show()
+        dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
+    }
+
+    private fun openSettingsModule() {
+        bottomScreenViewModel.selectedModuleId = SettingsModule.ID
+        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+            bottomScreenPresentation?.selectModule(SettingsModule.ID)
+        } else {
+            showModuleSheet()
+        }
+    }
+
+    private fun closeSettingsTools() {
+        if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+            bottomScreenPresentation?.selectModule(LinkNavigatorModule.ID)
+        } else moduleSheet?.dismiss()
+    }
+
     private fun collapseNavigator() {
+        moduleSheet?.dismiss()
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         val panel = findViewById<View>(R.id.linkNavigatorPanel) ?: return
 
@@ -1723,6 +1839,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun isNavigatorVisible(): Boolean {
+        if (moduleSheet?.isShowing == true) return true
         if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY && bottomScreenPresentation?.isShowing == true) {
             return true
         }
@@ -1736,6 +1853,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         tearingDown = true
+        getSharedPreferences("app_prefs", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(settingsPreferenceListener)
         activityScope.cancel()
         if (isIncognito) {
             performIncognitoCleanup()

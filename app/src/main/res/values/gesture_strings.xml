@@ -1,0 +1,7 @@
+<resources>
+    <string name="gesture_cancel">Cancel</string>
+    <string name="gesture_back">Back</string>
+    <string name="gesture_forward">Forward</string>
+    <string name="gesture_back_unavailable">No Back</string>
+    <string name="gesture_forward_unavailable">No Forward</string>
+</resources>

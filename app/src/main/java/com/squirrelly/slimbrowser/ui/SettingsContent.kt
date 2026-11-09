@@ -1,0 +1,707 @@
+package com.squirrelly.slimbrowser.ui
+
+import android.content.Context
+import android.content.ContextWrapper
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.DefaultLifecycleObserver
+import android.text.format.DateUtils
+import android.view.View
+import android.widget.Button
+import android.widget.TextView
+import com.squirrelly.slimbrowser.R
+import com.squirrelly.slimbrowser.network.NetworkManager
+import java.text.NumberFormat
+import kotlinx.coroutines.*
+import android.net.Uri
+import android.widget.Toast
+import com.squirrelly.slimbrowser.privacy.*
+import com.squirrelly.slimbrowser.ui.bottomscreen.SiteControlsView
+
+/** Shared settings behavior, independent of Activity, sheet or secondary-display placement. */
+class SettingsContent(
+    context: Context,
+    private val owner: LifecycleOwner,
+    private val privacyProfile: PrivacyProfile,
+    private val page: androidx.lifecycle.LiveData<BrowserPageContext>,
+    private val onClose: () -> Unit,
+    private val onCurrentSite: (() -> Unit)? = null,
+    private val onSettingsChanged: () -> Unit = {}
+) : ContextWrapper(SettingsUi.context(context)), AutoCloseable {
+    val view: View = android.view.LayoutInflater.from(this).inflate(R.layout.activity_settings, null, false)
+    private val layoutInflater get() = android.view.LayoutInflater.from(this)
+    private val dialogs = mutableSetOf<android.app.Dialog>()
+    private var closed = false
+    private val observer = object : DefaultLifecycleObserver {
+        override fun onDestroy(owner: LifecycleOwner) = close()
+    }
+    private fun <T : View> findViewById(id: Int): T = view.findViewById(id)
+
+    private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private var changingSources = false
+    private lateinit var tvStatus: TextView
+    private lateinit var tvProgress: TextView
+    private lateinit var tvCurrentDns: TextView
+    private lateinit var btnUpdate: Button
+    private lateinit var btnChangeDns: Button
+    private lateinit var btnTestDns: Button
+    private lateinit var filterUpdater: com.squirrelly.slimbrowser.network.FilterUpdateClient
+    private var cspProbe: CspScriptProbe? = null
+    private var cspProbeDialog: androidx.appcompat.app.AlertDialog? = null
+
+    init {
+        val isIncognito = privacyProfile.incognito
+        configureSections()
+        owner.lifecycle.addObserver(observer)
+        tvStatus = findViewById(R.id.tvStatus)
+        tvProgress = findViewById(R.id.tvProgress)
+        tvCurrentDns = findViewById(R.id.tvCurrentDns)
+        btnUpdate = findViewById(R.id.btnUpdateBlocklist)
+        btnChangeDns = findViewById(R.id.btnChangeDns)
+        btnTestDns = findViewById(R.id.btnTestDns)
+
+        findViewById<View>(R.id.btnCloseSettings).setOnClickListener {
+            onClose()
+        }
+
+        // Private scope is described in text; keep the same readable DayNight surface.
+        if (isIncognito) findViewById<TextView>(R.id.settings_scope_notice).setText(R.string.privacy_private_session_help)
+
+        btnUpdate.setOnClickListener {
+            if (filterUpdater.updating) {
+                filterUpdater.cancel()
+                refreshUI()
+            } else {
+                startUpdate()
+            }
+        }
+
+        // Data Saver Switch
+        val prefs = getSharedPreferences("app_prefs", MODE_PRIVATE)
+        val switchBlockImages = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchBlockImages)
+
+        if (switchBlockImages != null) {
+            switchBlockImages.isChecked = prefs.getBoolean("block_images", false)
+            switchBlockImages.setOnCheckedChangeListener { _, isChecked ->
+                prefs.edit().putBoolean("block_images", isChecked).apply()
+            }
+        }
+        // SPLIT PREFS: NetworkManager uses "slimbrowser_prefs"
+        val adPrefs = getSharedPreferences("slimbrowser_prefs", MODE_PRIVATE)
+
+        // Master AdBlock Switch
+        val switchEnableAdBlock = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchEnableAdBlock)
+        val switchAutoUpdate = findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchAutoUpdate)
+
+        if (switchEnableAdBlock != null) {
+            val isEnabled = privacyProfile.store.snapshot.global.adBlockEnabledByDefault
+            switchEnableAdBlock.isChecked = isEnabled
+            switchEnableAdBlock.isEnabled = privacyProfile.canEdit
+
+            // Initial Visibility
+            val visibility = View.VISIBLE // Site overrides can enable AdBlock even when the default is off.
+            switchAutoUpdate?.visibility = visibility
+            btnUpdate.visibility = visibility
+            tvStatus.visibility = visibility
+
+            switchEnableAdBlock.setOnCheckedChangeListener { _, isChecked ->
+                if (privacyProfile.store.snapshot.global.adBlockEnabledByDefault != isChecked) {
+                    try { privacyProfile.setAdBlockDefault(isChecked) }
+                    catch (_: RuntimeException) {
+                        switchEnableAdBlock.isChecked = privacyProfile.store.snapshot.global.adBlockEnabledByDefault
+                        Toast.makeText(this, R.string.privacy_edit_error, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+
+        findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchEnableNoScript).apply {
+            isChecked = privacyProfile.store.snapshot.global.noScriptEnabledByDefault
+            isEnabled = privacyProfile.canEdit
+            setOnCheckedChangeListener { _, checked ->
+                if (privacyProfile.store.snapshot.global.noScriptEnabledByDefault != checked) {
+                    try { privacyProfile.setNoScriptDefault(checked) }
+                    catch (_: RuntimeException) {
+                        isChecked = privacyProfile.store.snapshot.global.noScriptEnabledByDefault
+                        Toast.makeText(this@SettingsContent, R.string.privacy_edit_error, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+        }
+        val contentDefaults = findViewById<View>(R.id.btnNoScriptDefaults)
+        findViewById<View>(R.id.btnCspScriptCheck).setOnClickListener { showCspScriptCheck() }
+        privacyProfile.state.observe(owner) {
+            contentDefaults.isEnabled = privacyProfile.canEdit && it.global.noScriptEnabledByDefault
+        }
+        contentDefaults.setOnClickListener {
+            val types = ControlledContent.values()
+            val labels = listOf(R.string.privacy_content_script, R.string.privacy_content_frame, R.string.privacy_content_font, R.string.privacy_content_media)
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_content_defaults)
+                .setItems(types.mapIndexed { index, type -> "${getString(labels[index])}: ${privacyProfile.store.snapshot.global.permission(type)}" }.toTypedArray()) { _, index ->
+                    val type = types[index]
+                    androidx.appcompat.app.AlertDialog.Builder(this).setTitle(getString(labels[index]))
+                        .setItems(arrayOf(getString(R.string.privacy_permission_allow), getString(R.string.privacy_permission_block))) { _, choice ->
+                            try { privacyProfile.setContentDefault(type, if (choice == 0) ContentPermission.ALLOW else ContentPermission.BLOCK) }
+                            catch (_: RuntimeException) { Toast.makeText(this, R.string.privacy_edit_error, Toast.LENGTH_LONG).show() }
+                        }.showOwned()
+                }.showOwned()
+        }
+        findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchQueueNavigation).apply {
+            isChecked = privacyProfile.queueAutomaticNavigations
+            setOnCheckedChangeListener { _, checked -> privacyProfile.setQueueAutomaticNavigations(checked) }
+        }
+        val site = page.value?.url?.let { SiteKey.fromUrl(it) }
+        findViewById<View>(R.id.btnCurrentSitePolicy).apply {
+            isEnabled = site != null
+            setOnClickListener { if (onCurrentSite != null) onCurrentSite.invoke() else page.value?.let { current -> current.url?.let { SiteKey.fromUrl(it) }?.let { showSiteControls(it, current.tabId) } } }
+            page.observe(owner) { isEnabled = it.url?.let { url -> SiteKey.fromUrl(url) } != null }
+        }
+        findViewById<View>(R.id.btnSavedSitePolicies).setOnClickListener {
+            val sites = privacyProfile.store.snapshot.sites.filterValues { it != SiteContentPolicy() }.keys.sortedBy { it.origin }
+            if (sites.isEmpty()) Toast.makeText(this, R.string.privacy_no_saved_sites, Toast.LENGTH_SHORT).show()
+            else androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_saved_sites)
+                .setItems(sites.map { it.origin }.toTypedArray()) { _, index ->
+                    val target = sites[index]
+                    val current = page.value
+                    showSiteControls(target, if (target == current?.url?.let { SiteKey.fromUrl(it) }) current.tabId else null)
+                }.showOwned()
+        }
+        if (!privacyProfile.canEdit) findViewById<TextView>(R.id.tvPrivacyNotice).setText(R.string.privacy_storage_error)
+
+        // Auto Update Blocklist Switch
+        if (switchAutoUpdate != null) {
+            switchAutoUpdate.isChecked = adPrefs.getBoolean("auto_update_blocklist", true)
+            switchAutoUpdate.setOnCheckedChangeListener { _, isChecked ->
+                adPrefs.edit().putBoolean("auto_update_blocklist", isChecked).apply()
+            }
+        }
+
+        // Theme Logic
+        val currentMode = prefs.getInt("theme_mode", androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
+        val groupTheme = findViewById<android.widget.RadioGroup>(R.id.radioGroupTheme)
+
+        when (currentMode) {
+            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO -> groupTheme.check(R.id.rbThemeLight)
+            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES -> groupTheme.check(R.id.rbThemeDark)
+            else -> groupTheme.check(R.id.rbThemeSystem)
+        }
+
+        groupTheme.setOnCheckedChangeListener { _, checkedId ->
+            val mode = when (checkedId) {
+                R.id.rbThemeLight -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
+                R.id.rbThemeDark -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
+                else -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+            }
+            prefs.edit().putInt("theme_mode", mode).apply()
+            androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(mode)
+        }
+
+        // Privacy Controls
+        findViewById<Button>(R.id.btnClearCache).setOnClickListener {
+            clearBrowserCache()
+            android.widget.Toast.makeText(this, "Cache Cleared", android.widget.Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<Button>(R.id.btnClearCookies).setOnClickListener {
+            android.webkit.CookieManager.getInstance().removeAllCookies(null)
+            android.webkit.CookieManager.getInstance().flush()
+            android.widget.Toast.makeText(this, "Cookies Cleared", android.widget.Toast.LENGTH_SHORT).show()
+        }
+
+        findViewById<Button>(R.id.btnClearHistory).setOnClickListener {
+             // 1. Clear Correct SQLite Database
+             val isIncog = privacyProfile.incognito
+             val historyDbName = if (isIncog) "history_incognito.db" else "history.db"
+             com.squirrelly.slimbrowser.data.HistoryManager(this, historyDbName).clearHistory()
+
+             // 2. Clear WebView backstack flag
+             prefs.edit().putBoolean("clear_history_flag", true).apply()
+             val msg = if (isIncog) "Incognito History Cleared" else "History Cleared"
+             android.widget.Toast.makeText(this, msg, android.widget.Toast.LENGTH_SHORT).show()
+        }
+
+        // Clear Blocklist
+        findViewById<Button>(R.id.btnClearBlocklist).setOnClickListener {
+            androidx.appcompat.app.AlertDialog.Builder(this)
+                .setTitle("Clear AdBlock Rules?")
+                .setMessage("This will remove all downloaded blocklists and clear the browser cache to ensure changes take effect.")
+                .setPositiveButton("Clear") { _, _ ->
+                    NetworkManager.clearBlocklist(this)
+                    clearBrowserCache() // FIX GHOST BLOCKING
+                    refreshUI()
+                    android.widget.Toast.makeText(this, "Rules & Cache Cleared", android.widget.Toast.LENGTH_SHORT).show()
+                }
+                .setNegativeButton("Cancel", null)
+                .showOwned()
+        }
+
+        // Manage Custom Sources
+        findViewById<Button>(R.id.btnManageSources).setOnClickListener {
+            showManageSourcesDialog()
+        }
+
+        btnChangeDns.setOnClickListener {
+            showDnsSelectionDialog()
+        }
+
+        btnTestDns.setOnClickListener {
+            testDnsConnection()
+        }
+
+        findViewById<Button>(R.id.btnRequestTrace).setOnClickListener { showRequestTrace() }
+        findViewById<Button>(R.id.btnFilteringLicenses).setOnClickListener {
+            val text = TextView(this).apply {
+                setTextIsSelectable(true); setPadding(24, 12, 24, 12)
+                text = assets.open("filtering-notices.txt").bufferedReader().use { it.readText() }
+            }
+            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Filtering engine licenses")
+                .setView(android.widget.ScrollView(this).apply { addView(text) })
+                .setPositiveButton(android.R.string.ok, null).showOwned()
+        }
+        filterUpdater = com.squirrelly.slimbrowser.network.FilterUpdateClient(this,
+            changed = { refreshUI() },
+            progress = { tvProgress.visibility = View.VISIBLE; tvProgress.text = it },
+            finished = { success ->
+                Toast.makeText(this, if (success) "Filter sources updated. Reload the page to apply."
+                    else "Update incomplete. See source details.", Toast.LENGTH_LONG).show()
+            }, privateReader = privacyProfile.incognito)
+        settingsScope.launch {
+            withContext(Dispatchers.IO) { NetworkManager.initializeFilters(applicationContext) }
+            filterUpdater.connect()
+            refreshUI()
+        }
+        refreshUI()
+    }
+
+    private fun showManageSourcesDialog() {
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_adblock_sources, null)
+        dialog.setContentView(view)
+
+        val btnAdd = view.findViewById<Button>(R.id.btnAddAdBlockSource)
+        btnAdd.isEnabled = !privacyProfile.incognito
+        btnAdd.setOnClickListener {
+            dialog.dismiss()
+            showAddSourceDialog()
+        }
+
+        val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvAdBlockSources)
+        val sources = NetworkManager.getAllSources(this)
+
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<AdBlockViewHolder>() {
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): AdBlockViewHolder {
+                val itemView = layoutInflater.inflate(R.layout.item_adblock_source, parent, false)
+                return AdBlockViewHolder(itemView)
+            }
+
+            override fun onBindViewHolder(holder: AdBlockViewHolder, position: Int) {
+                val source = sources[position]
+                holder.tvName.text = source.name
+                val report = NetworkManager.getSourceReports(this@SettingsContent)[source.url]
+                holder.tvUrl.text = source.url + (report?.let {
+                    "\n${it.status}: ${it.accepted} supported, ${it.skipped} skipped" +
+                        (it.message?.let { message -> "\n$message" } ?: "")
+                } ?: "\nDisabled or cleared")
+                holder.switchEnabled.isEnabled = !privacyProfile.incognito && !changingSources && !filterUpdater.updating
+
+                holder.switchEnabled.setOnCheckedChangeListener(null) // PREVENT RECYCLING TRIGGER
+                holder.switchEnabled.isChecked = NetworkManager.isSourceEnabled(this@SettingsContent, source.url)
+                holder.switchEnabled.setOnCheckedChangeListener { _, isChecked ->
+                    if (changingSources) return@setOnCheckedChangeListener
+                    changingSources = true
+                    btnAdd.isEnabled = false
+                    holder.switchEnabled.isEnabled = false
+                    notifyDataSetChanged()
+                    refreshUI()
+                    settingsScope.launch {
+                        try {
+                            withContext(Dispatchers.IO) { NetworkManager.setSourceEnabled(applicationContext, source.url, isChecked) }
+                        } catch (cancel: CancellationException) { throw cancel }
+                        catch (_: RuntimeException) {
+                            Toast.makeText(this@SettingsContent, "Could not apply source selection. Reopen Settings and retry.", Toast.LENGTH_LONG).show()
+                        } finally {
+                            changingSources = false
+                            if (!closed) {
+                                btnAdd.isEnabled = !privacyProfile.incognito
+                                notifyDataSetChanged()
+                                refreshUI()
+                            }
+                        }
+                    }
+                }
+
+                if (!source.isDefault && !privacyProfile.incognito) {
+                    holder.btnDelete.visibility = View.VISIBLE
+                    holder.btnDelete.isEnabled = !changingSources
+                    holder.btnDelete.setOnClickListener {
+                        androidx.appcompat.app.AlertDialog.Builder(this@SettingsContent)
+                            .setTitle("Remove Source?")
+                            .setMessage(source.url)
+                            .setPositiveButton("Remove") { _, _ ->
+                                NetworkManager.removeCustomSource(this@SettingsContent, source.url)
+                                dialog.dismiss()
+                                showManageSourcesDialog() // Refresh
+                            }
+                            .setNegativeButton("Cancel", null)
+                            .showOwned()
+                    }
+                } else {
+                    holder.btnDelete.visibility = View.GONE
+                }
+            }
+
+            override fun getItemCount() = sources.size
+        }
+
+        dialog.showOwned()
+    }
+
+    private class AdBlockViewHolder(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
+        val tvName: TextView = view.findViewById(R.id.tvSourceName)
+        val tvUrl: TextView = view.findViewById(R.id.tvSourceUrl)
+        val switchEnabled: com.google.android.material.switchmaterial.SwitchMaterial = view.findViewById(R.id.switchSourceEnabled)
+        val btnDelete: android.widget.ImageButton = view.findViewById(R.id.btnDeleteSource)
+    }
+
+    private fun showAddSourceDialog() {
+        val input = android.widget.EditText(this)
+        input.hint = "https://example.com/hosts.txt"
+        input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Add Host Source URL")
+            .setView(input)
+            .setPositiveButton("Add") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.startsWith("https://") && Uri.parse(url).host != null && NetworkManager.getAllSources(this).size < FilterSourceRepository.MAX_SOURCES) {
+                    NetworkManager.addCustomSource(this, url)
+                    android.widget.Toast.makeText(this, "Added. Force Update to apply.", android.widget.Toast.LENGTH_SHORT).show()
+                    showManageSourcesDialog() // Re-open
+                } else {
+                    android.widget.Toast.makeText(this, "Use a valid HTTPS URL (maximum 40 sources)", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel") { _, _ -> showManageSourcesDialog() }
+            .showOwned()
+    }
+
+    private fun clearBrowserCache() {
+        try {
+            android.webkit.WebStorage.getInstance().deleteAllData()
+            // Clear disk cache
+            cacheDir.deleteRecursively()
+            // Also try to reach into WebView cache specifically if possible,
+            // but cacheDir usually covers the app's cache.
+            // The system WebView cache is in app_webview/Cache, which is inside data dir, not necessarily cacheDir.
+            // Let's try to delete that too.
+            val webViewCache = java.io.File(dataDir, "app_webview/Cache")
+            if (webViewCache.exists()) webViewCache.deleteRecursively()
+
+            val webViewCodeCache = java.io.File(dataDir, "app_webview/Code Cache")
+            if (webViewCodeCache.exists()) webViewCodeCache.deleteRecursively()
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+    }
+    private fun startUpdate() {
+        tvProgress.visibility = View.VISIBLE
+        tvProgress.text = "Starting download..."
+        filterUpdater.update()
+    }
+    private fun showDnsSelectionDialog() {
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val view = layoutInflater.inflate(R.layout.dialog_dns_selection, null)
+        dialog.setContentView(view)
+
+        val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDnsProviders)
+        val providers = NetworkManager.DNS_PROVIDERS
+        val current = NetworkManager.getSelectedDns(this)
+
+        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
+        rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<DnsViewHolder>() {
+            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): DnsViewHolder {
+                val itemView = layoutInflater.inflate(R.layout.item_dns_provider, parent, false)
+                return DnsViewHolder(itemView)
+            }
+
+            override fun onBindViewHolder(holder: DnsViewHolder, position: Int) {
+                val p = providers[position]
+                holder.tvName.text = p.name
+                holder.tvDescription.text = p.description
+                holder.tvIps.text = "IPs: ${p.hosts.joinToString(", ")}"
+                holder.rbSelected.isChecked = (p.name == current.name)
+
+                holder.itemView.setOnClickListener {
+                    NetworkManager.setSelectedDns(this@SettingsContent, p.name)
+                    dialog.dismiss()
+                    showRestartNotice()
+                }
+            }
+
+            override fun getItemCount() = providers.size
+        }
+
+        view.findViewById<Button>(R.id.btnCustomDns).setOnClickListener {
+            dialog.dismiss()
+            showCustomDnsDialog()
+        }
+
+        dialog.showOwned()
+    }
+
+    private class DnsViewHolder(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
+        val tvName: TextView = view.findViewById(R.id.tvName)
+        val tvDescription: TextView = view.findViewById(R.id.tvDescription)
+        val tvIps: TextView = view.findViewById(R.id.tvIps)
+        val rbSelected: android.widget.RadioButton = view.findViewById(R.id.rbSelected)
+    }
+
+    private fun testDnsConnection() {
+        android.widget.Toast.makeText(this, "Testing connection with active DNS...", android.widget.Toast.LENGTH_SHORT).show()
+
+        // Use NetworkManager's current builder (un-cached for test)
+        // We use a separate scope to avoid blocking UI
+        settingsScope.launch(Dispatchers.IO) {
+            try {
+                val client = NetworkManager.provideOkHttpClient(this@SettingsContent)
+                val request = okhttp3.Request.Builder()
+                    .url("https://www.google.com/generate_204")
+                    .build()
+
+                client.newCall(request).execute().use { response ->
+                    val success = response.isSuccessful
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                        val msg = if (success) "DNS Connection Verified! (Google Ping Successful)"
+                                else "DNS Connected, but site unreachable (${response.code})"
+                        android.widget.Toast.makeText(this@SettingsContent, msg, android.widget.Toast.LENGTH_LONG).show()
+                    }
+                }
+            } catch (cancel: CancellationException) { throw cancel
+            } catch (e: Exception) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    android.widget.Toast.makeText(this@SettingsContent, "DNS Error: ${e.message}", android.widget.Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+    }
+
+    private fun showCustomDnsDialog() {
+        val input = android.widget.EditText(this)
+        input.hint = "https://example.com/dns-query"
+        input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+
+        val current = NetworkManager.getSelectedDns(this)
+        if (current.name == "Custom") {
+            input.setText(current.url)
+        }
+
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("Custom DoH URL")
+            .setView(input)
+            .setPositiveButton("Save") { _, _ ->
+                val url = input.text.toString().trim()
+                if (url.isNotEmpty() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                    NetworkManager.setSelectedDns(this, "Custom", url)
+                    showRestartNotice()
+                } else {
+                    android.widget.Toast.makeText(this, "Invalid DoH URL", android.widget.Toast.LENGTH_SHORT).show()
+                }
+            }
+            .setNegativeButton("Cancel", null)
+            .showOwned()
+    }
+
+    private fun showRestartNotice() {
+        refreshUI()
+        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+            .setTitle("Apply Changes?")
+            .setMessage("DNS changes require a restart to ensure all network traffic is routed correctly. Restart now?")
+            .setPositiveButton("Restart Now") { _, _ ->
+                restartBrowser()
+            }
+            .setNegativeButton("Later", null)
+            .showOwned()
+    }
+
+    private fun restartBrowser() {
+        val intent = packageManager.getLaunchIntentForPackage(packageName)
+        val componentName = intent?.component
+        val mainIntent = android.content.Intent.makeRestartActivityTask(componentName)
+        startActivity(mainIntent)
+        Runtime.getRuntime().exit(0)
+    }
+
+    private fun refreshUI() {
+        findViewById<View>(R.id.btnRequestTrace).isEnabled = NetworkManager.isFilteringReady()
+        val lastUpdated = if (NetworkManager.isFilteringReady()) NetworkManager.getLastUpdated(this) else 0
+        val count = NetworkManager.getBlocklistCount()
+        val isUpdating = ::filterUpdater.isInitialized && filterUpdater.updating
+        val selectedDns = NetworkManager.getSelectedDns(this)
+
+        val timeString = if (lastUpdated == 0L) "Never" else DateUtils.getRelativeTimeSpanString(lastUpdated)
+        val countString = NumberFormat.getInstance().format(count.toLong())
+
+        tvStatus.text = "Rules Loaded: $countString\nLast Updated: $timeString"
+        tvStatus.append("\nEngine: ${NetworkManager.filteringEngineName()}")
+        NetworkManager.activeRules().healthError?.let { tvStatus.append("\n$it") }
+        val decisions = privacyProfile.adBlockDiagnostics.snapshot()
+        val blocked = decisions.getValue(AdBlockRequestReason.FILTER_RULE)
+        val matched = blocked + decisions.getValue(AdBlockRequestReason.NO_MATCH)
+        findViewById<TextView>(R.id.tvRequestDiagnostics).text = ("Request diagnostics (this process session)" +
+            "\nObserved: ${decisions.values.sum()} · Blocked: $blocked" +
+            "\nRules evaluated: $matched · No match: ${decisions.getValue(AdBlockRequestReason.NO_MATCH)}" +
+            "\nAdBlock Off: ${decisions.getValue(AdBlockRequestReason.DISABLED)}" +
+            "\nSite exceptions: ${decisions.getValue(AdBlockRequestReason.SITE_EXCEPTION)}" +
+            "\nFirst-party bypass: ${decisions.getValue(AdBlockRequestReason.FIRST_PARTY)}" +
+            "\nUnsupported URLs: ${decisions.getValue(AdBlockRequestReason.UNSUPPORTED_URL)}")
+        tvCurrentDns.text = "Current DNS: ${selectedDns.name}\n${selectedDns.url}"
+
+        val visibility = View.VISIBLE
+        findViewById<View>(R.id.btnManageSources).visibility = visibility
+        findViewById<View>(R.id.btnManageSources).isEnabled = NetworkManager.isFilteringReady() && !changingSources
+        findViewById<View>(R.id.switchAutoUpdate).visibility = visibility
+        btnUpdate.visibility = visibility
+        tvStatus.visibility = visibility
+        findViewById<View>(R.id.btnClearBlocklist).isEnabled = NetworkManager.isFilteringReady() && !privacyProfile.incognito && !changingSources
+        findViewById<View>(R.id.switchAutoUpdate).isEnabled = !privacyProfile.incognito
+        if (privacyProfile.incognito) {
+            tvStatus.append("\nSource selection and clearing are available in regular Settings.")
+        }
+
+        if (isUpdating) {
+            btnUpdate.text = "Cancel / Stop Update"
+            btnUpdate.isEnabled = filterUpdater.connected
+        } else {
+            btnUpdate.text = "Force Update Blocklist"
+            btnUpdate.isEnabled = ::filterUpdater.isInitialized && filterUpdater.connected && !changingSources
+        }
+        onSettingsChanged()
+    }
+
+    private fun showRequestTrace() {
+        val trace = privacyProfile.requestTrace
+        val snapshot = trace.snapshot()
+        val report = buildString {
+            appendLine("Request trace: ${if (snapshot.recording) "recording" else "stopped"}")
+            appendLine("${snapshot.entries.size}/200 entries; ${snapshot.dropped} older entries dropped.")
+            appendLine("Memory only; expires 10 minutes after starting. Hosts only, no paths/queries/headers.")
+            appendLine("Rule matches on FIRST_PARTY/navigation entries are shadow checks, not blocked requests.")
+            appendLine("Profile: ${if (privacyProfile.incognito) "private" else "regular"}; Queue: ${privacyProfile.queueAutomaticNavigations}")
+            appendLine("Rules: ${NetworkManager.getBlocklistCount()}")
+            appendLine("Engine: ${NetworkManager.filteringEngineName()}")
+            NetworkManager.getSourceReports(this@SettingsContent).values.forEach {
+                appendLine("Source ${RequestTrace.sourceLabel(it.id)}: ${it.status}; ${it.accepted} supported; ${it.skipped} skipped")
+            }
+            snapshot.entries.forEach {
+                appendLine("${it.sequence} ${it.action} page=${it.pageHost ?: "-"} host=${it.resourceHost ?: "-"} ${it.type} " +
+                    "adBlock=${it.reason ?: "-"} ruleBlocked=${it.ruleBlocked ?: "-"} source=${it.source ?: "-"} line=${it.line ?: "-"} " +
+                    "noScript=${it.noScript?.permission ?: "-"} policySource=${it.noScript?.source ?: "-"} contentReason=${it.noScript?.reason ?: "-"}")
+            }
+        }
+        val text = TextView(this).apply {
+            this.text = report; setTextIsSelectable(true); setPadding(24, 12, 24, 12)
+        }
+        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Request trace")
+            .setView(android.widget.ScrollView(this).apply { addView(text) })
+            .setPositiveButton(if (snapshot.recording) "Stop capture" else "Start new capture") { _, _ ->
+                if (snapshot.recording) trace.stop() else trace.start()
+            }
+            .setNegativeButton("Clear") { _, _ -> trace.clear() }
+            .setNeutralButton("Copy") { _, _ ->
+                val clipboard = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                clipboard.setPrimaryClip(android.content.ClipData.newPlainText("Request trace", report))
+                Toast.makeText(this, "Trace copied. Hostnames may reveal sites you visited.", Toast.LENGTH_LONG).show()
+            }.showOwned()
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        owner.lifecycle.removeObserver(observer)
+        dialogs.toList().forEach { it.dismiss() }
+        dialogs.clear()
+        cspProbeDialog?.dismiss()
+        cspProbe?.close()
+        cspProbe = null
+        settingsScope.cancel()
+        if (::filterUpdater.isInitialized) filterUpdater.close()
+    }
+
+    private fun showCspScriptCheck() {
+        cspProbeDialog?.dismiss()
+        val column = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(24, 12, 24, 12) }
+        val result = TextView(this).apply {
+            id = R.id.privacy_csp_result
+            text = getString(R.string.privacy_csp_check_running)
+        }
+        column.addView(result)
+        val probe = CspScriptProbe(this) { outcome ->
+            result.text = outcome.message + "\n\n" + getString(R.string.privacy_csp_check_limits)
+        }
+        cspProbe = probe
+        column.addView(probe.view, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, (140 * resources.displayMetrics.density).toInt()))
+        cspProbeDialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_csp_check)
+            .setView(android.widget.ScrollView(this).apply { addView(column) }).setPositiveButton(android.R.string.ok, null).create().also { dialog ->
+                dialog.setOnDismissListener { probe.close(); if (cspProbe === probe) { cspProbe = null; cspProbeDialog = null } }
+                dialog.showOwned()
+            }
+        probe.start()
+    }
+
+    private fun showSiteControls(site: SiteKey, tabId: String?) {
+        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val targetPage = BrowserPageContext(tabId, site.origin)
+        val controls = SiteControlsView(dialog.context, owner, privacyProfile) {
+            if (tabId != null) {
+                privacyProfile.requestReload(targetPage)
+                dialog.dismiss()
+                onClose()
+            } else dialog.dismiss()
+        }
+        controls.bind(targetPage)
+        dialog.setContentView(controls)
+        dialog.setOnDismissListener { controls.close() }
+        dialog.showOwned()
+    }
+
+    private fun androidx.appcompat.app.AlertDialog.Builder.showOwned(): androidx.appcompat.app.AlertDialog =
+        create().also { it.showOwned() }
+
+    private fun android.app.Dialog.showOwned() {
+        if (closed || !view.isAttachedToWindow) return
+        window?.apply {
+            setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+            attributes = attributes.apply { token = view.applicationWindowToken }
+            if (privacyProfile.incognito) addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+        dialogs.removeAll { !it.isShowing }
+        dialogs.add(this)
+        show()
+    }
+
+    private fun configureSections() {
+        val sections = listOf(
+            Triple(R.id.settings_browsing_header, R.id.settings_browsing_body, R.string.settings_section_browsing),
+            Triple(R.id.settings_adblock_header, R.id.settings_adblock_body, R.string.settings_section_adblock),
+            Triple(R.id.settings_scripts_header, R.id.settings_scripts_body, R.string.settings_section_scripts),
+            Triple(R.id.settings_sites_header, R.id.settings_sites_body, R.string.settings_section_sites),
+            Triple(R.id.settings_appearance_header, R.id.settings_appearance_body, R.string.settings_section_appearance),
+            Triple(R.id.settings_dns_header, R.id.settings_dns_body, R.string.settings_section_dns),
+            Triple(R.id.settings_storage_header, R.id.settings_storage_body, R.string.settings_section_storage),
+            Triple(R.id.settings_diagnostics_header, R.id.settings_diagnostics_body, R.string.settings_section_diagnostics)
+        )
+        sections.forEach { (headerId, bodyId, labelId) ->
+            val header = findViewById<Button>(headerId)
+            val body = findViewById<View>(bodyId)
+            androidx.core.view.ViewCompat.setAccessibilityHeading(header, true)
+            fun expand(expanded: Boolean) {
+                body.visibility = if (expanded) View.VISIBLE else View.GONE
+                header.text = getString(if (expanded) R.string.settings_section_open else R.string.settings_section_closed, getString(labelId))
+                androidx.core.view.ViewCompat.setStateDescription(header,
+                    getString(if (expanded) R.string.settings_expanded else R.string.settings_collapsed))
+            }
+            expand(false)
+            header.setOnClickListener { expand(body.visibility != View.VISIBLE) }
+        }
+    }
+}

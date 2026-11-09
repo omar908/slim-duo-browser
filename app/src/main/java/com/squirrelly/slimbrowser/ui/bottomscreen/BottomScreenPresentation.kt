@@ -56,6 +56,8 @@ class BottomScreenPresentation private constructor(
         super.dismiss()
     }
 
+    fun selectModule(id: String): Boolean = host?.selectModule(id) ?: false
+
     companion object {
         private const val TAG = "BottomScreenHost"
 

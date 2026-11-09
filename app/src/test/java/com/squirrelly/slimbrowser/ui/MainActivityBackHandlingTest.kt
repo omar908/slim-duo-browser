@@ -25,8 +25,9 @@ class MainActivityBackHandlingTest {
 
             // Open navigator
             btnLinks.performClick()
-            assertEquals(View.VISIBLE, panel.visibility)
-            assertEquals(View.VISIBLE, coordinator.visibility)
+            val field = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
+            val sheet = field.get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+            assertTrue("Single-screen tools should open in the shared module sheet", sheet.isShowing)
 
             // Press system back
             activity.onBackPressedDispatcher.onBackPressed()
@@ -34,6 +35,8 @@ class MainActivityBackHandlingTest {
             // Verify coordinator & panel collapsed/hidden
             val isStillVisible = panel.visibility == View.VISIBLE && coordinator.visibility == View.VISIBLE
             assertFalse("Navigator should be collapsed after pressing back", isStillVisible)
+            assertFalse("Back must dismiss the module sheet", sheet.isShowing)
         }
+        scenario.close()
     }
 }

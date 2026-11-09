@@ -31,10 +31,10 @@ in this table is marked implemented by this roadmap update.
 | MEDIA-01 | 5 | Investigation | External media reliability | Retain external playback as a user option. Investigate intermittent handoff failures separately from native media improvements. Cloudflare/bot detection is a user hypothesis, not a confirmed cause; establish evidence before choosing a fix. |
 | DUAL-01 | 9 | Agreed experience; technical investigation needed | Independent bottom-screen browsing | Keep the current video playing on the top screen while navigating independently on the bottom screen. Maintain separate navigation state rather than mirroring the top page. Switching bottom-screen modules must preserve top-screen playback. Investigate the browsing-instance and media lifecycle requirements before choosing an implementation. Separate from external playback reliability; retain that option. |
 | DUAL-02 | 11 | Regression gate; applies throughout | Second-screen and single-screen host regression coverage | Maintain a repeatable regression checklist and appropriate automated coverage for Links, module switching, host open/close, Thor foreground restoration, intentional manual sheet opening on Pixel, current-page/tab state, observer cleanup and regular/incognito separation. Run relevant checks for every change or update; record why unaffected checks do not apply. Extend coverage as Settings, browsing and media modules are added, including policy application and uninterrupted top-screen playback. Rank 11 does not postpone this gate. |
-| SITE-02 | 1 | Reported defect; investigation needed | Site controls modification crash | The Thor panel renders but the user reports a crash when modifying any control. Reproduce and identify whether the failure is in the panel or policy-update path before carrying behavior into a replacement UI. Preserve saved policies and add appropriate regression coverage. No root cause is confirmed yet. |
-| SETTINGS-01 | 2 | Agreed direction; design needed | Reusable Settings module | Replace the separate Settings activity presentation with shared Settings content hosted on the Thor second screen or in a Pixel/single-screen bottom sheet. Incorporate current-site controls, replacing the existing standalone Site controls module presentation. Clearly distinguish browser-wide Settings from Current site controls and preserve existing capabilities, regular/incognito scope and policy semantics. Investigate SITE-02 independently so the defect is not carried into the new module. |
+| SITE-02 | 1 | Completed; Thor validated | Site controls modification crash | The Thor panel renders but the user reports a crash when modifying any control. Reproduce and identify whether the failure is in the panel or policy-update path before carrying behavior into a replacement UI. Preserve saved policies and add appropriate regression coverage. No root cause is confirmed yet. |
+| SETTINGS-01 | 2 | Completed; Thor/Pixel validated | Reusable Settings module | Replace the separate Settings activity presentation with shared Settings content hosted on the Thor second screen or in a Pixel/single-screen bottom sheet. Incorporate current-site controls, replacing the existing standalone Site controls module presentation. Clearly distinguish browser-wide Settings from Current site controls and preserve existing capabilities, regular/incognito scope and policy semantics. Investigate SITE-02 independently so the defect is not carried into the new module. |
 | MEDIA-02 | 6 | Agreed controls; technical investigation needed | Top-screen video playback controls module | Provide play/pause; seek backward/forward by 5 or 10 seconds; a timeline scrubber with precise/fine seeking for long videos; and normal (1x), 1.5x, 2x, 3x and 4x playback speeds. Control the active top-screen video and preserve it when switching bottom-screen modules. Investigate embedded/cross-frame player capabilities; accurately show unavailable actions rather than promise universal support. Exact fine-scrubbing interaction remains to be designed. |
-| SITE-01 | 3 | Agreed direction; design needed | Settings organization, visual consistency and recovery clarity | After SETTINGS-01, replace the growing flat list with meaningful sections and consistent, readable text in supported themes. Clearly distinguish global/current-site settings, effective policy sources, and saved/temporary choices. Existing settings are functionally useful but not yet ready for general users. Preserve independent AdBlock and NoScript behavior; no additional policy system is required. |
+| SITE-01 | 3 | Completed; Thor/Pixel validated | Settings organization, visual consistency and recovery clarity | After SETTINGS-01, replace the growing flat list with meaningful sections and consistent, readable text in supported themes. Clearly distinguish global/current-site settings, effective policy sources, and saved/temporary choices. Existing settings are functionally useful but not yet ready for general users. Preserve independent AdBlock and NoScript behavior; no additional policy system is required. |
 | SETTINGS-02 | 10 | Later; design discussion | Friendly presets and Advanced options | After SETTINGS-01 and SITE-01, provide approachable presets per major settings section with detailed tweaking under Advanced options. Define suitable choices per section rather than assume every setting fits an intensity scale. Specify exactly what presets change, how manual edits show a Custom state, and how existing choices are preserved. Keep AdBlock and NoScript independent. |
 
 ### Dependencies and acceptance requirements
@@ -82,9 +82,9 @@ Use this agreed ranking to guide implementation, subject to dependencies and sta
 
 | Priority | ID | Item | Status / scheduling constraint |
 | --- | --- | --- | --- |
-| 1 | SITE-02 | Site controls modification crash | Reported defect; investigate first |
-| 2 | SETTINGS-01 | Reusable Settings module | Foundation for Settings UX work |
-| 3 | SITE-01 | Settings organization, visual consistency and recovery clarity | Depends on shared Settings module |
+| 1 | SITE-02 | Site controls modification crash | Fixed and user-validated on Thor |
+| 2 | SETTINGS-01 | Reusable Settings module | User-validated on Thor/Pixel, including Pixel sheet fixes |
+| 3 | SITE-01 | Settings organization, visual consistency and recovery clarity | Categorized/theme-consistent UI user-validated on Thor/Pixel |
 | 4 | NAV-02 | One-handed Back and Forward gestures | Gesture design unresolved |
 | 5 | MEDIA-01 | External media reliability | Investigate existing feature |
 | 6 | MEDIA-02 | Top-screen video playback controls module | Player capability investigation needed |
@@ -103,6 +103,18 @@ to implement every entry. In particular, preservation and regression requirement
 the first change regardless of their position in this overview.
 
 ## Requirements across every step
+
+Current implementation checkpoint: `codex/site-controls-recovery` reproduces SITE-02 on an
+emulator virtual display and attaches Site controls editors to their host window. The same
+module selector is now accessible from the single-screen Links sheet for testing. The user
+confirmed the fix works on Thor. The subsequent
+[reusable Settings module](features/reusable_settings_module.md) is implemented with shared
+Settings/Current site content and deferred reload on return. The user validated it on Thor
+and Pixel, then reported Pixel scrolling and Links reopening issues. Those have emulator-tested
+fixes confirmed by the user on Pixel. Settings organization and visual consistency were
+also user-validated on Thor/Pixel. A subsequent persistent reload notice keeps the reload
+action visible while Settings stays open, with a reload/cancel fallback on exit. This
+reload-flow follow-up is the next device gate; presets remain a separate later priority.
 
 Reliability and performance are continuing acceptance requirements, not a later backlog phase.
 Preserve working filtering, site compatibility, responsiveness, session behavior and incognito

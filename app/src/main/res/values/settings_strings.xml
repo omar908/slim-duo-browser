@@ -1,0 +1,27 @@
+<resources>
+    <string name="settings_reload_notice">Changes saved. Reload this page to use all changes. Reloading may discard unsaved input.</string>
+    <string name="settings_browser_title">Browser settings</string>
+    <string name="settings_scope_help">Defaults for this browser profile. Use Current site for page-specific choices.</string>
+    <string name="settings_section_browsing">Browsing</string>
+    <string name="settings_summary_browsing">Automatic navigation and image loading</string>
+    <string name="settings_section_adblock">Ad blocking</string>
+    <string name="settings_summary_adblock">Global default, filter lists and updates</string>
+    <string name="settings_section_scripts">Scripts and content</string>
+    <string name="settings_summary_scripts">Optional NoScript defaults and content permissions</string>
+    <string name="settings_section_sites">Site policies</string>
+    <string name="settings_summary_sites">Current site controls and saved exceptions</string>
+    <string name="settings_section_appearance">Appearance</string>
+    <string name="settings_summary_appearance">System, light or dark theme</string>
+    <string name="settings_section_dns">DNS</string>
+    <string name="settings_summary_dns">Provider, custom DNS and connection checks</string>
+    <string name="settings_section_storage">Browsing data</string>
+    <string name="settings_summary_storage">Clear cache, cookies or history</string>
+    <string name="settings_section_diagnostics">Diagnostics and licenses</string>
+    <string name="settings_summary_diagnostics">Request counters, tracing and script support check</string>
+    <string name="settings_section_open">%1$s  ▾</string>
+    <string name="settings_section_closed">%1$s  ▸</string>
+    <string name="settings_expanded">Expanded</string>
+    <string name="settings_collapsed">Collapsed</string>
+    <string name="settings_site_scope_help">Choices for this site. Inherit follows the browser defaults; temporary choices apply only in this tab.</string>
+    <string name="settings_observed_title">Observed resources</string>
+</resources>

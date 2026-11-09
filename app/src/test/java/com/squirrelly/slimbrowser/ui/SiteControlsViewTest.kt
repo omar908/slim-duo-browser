@@ -40,6 +40,8 @@ class SiteControlsViewTest {
         val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
         var reloads = 0
         val view = SiteControlsView(ContextThemeWrapper(activity, R.style.Theme_SlimBrowser), owner, profile) { reloads++ }
+        activity.setContentView(view)
+        controller.visible()
         view.bind(BrowserPageContext("tab", "https://publisher.example/watch"))
         try { test(view, profile) { reloads } }
         finally { view.close(); controller.pause().stop().destroy() }

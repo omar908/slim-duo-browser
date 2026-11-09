@@ -444,3 +444,47 @@ Local validation passed 333 JVM tests and the release APK build. A minified rele
 smoke check opened `https://example.com/session-restore-check`, fully stopped the process,
 and launched with MAIN/LAUNCHER and no data URL. The browser restored example.com with no
 TypeToken restoration exception. The user also confirmed the fix works on AYN Thor and Pixel.
+
+## Site controls host regression
+
+On a single-screen device, open the browser controls and choose the existing Links entry.
+The sheet has a module selector: choose Settings, then Current site to exercise the same UI
+used on Thor. The browser Settings entry opens that module directly. Use an HTTP(S) page;
+controls are unavailable for pages without a site origin.
+Check apply/cancel/reset for AdBlock and NoScript, content and host-permission editors,
+switching back to Links, closing/reopening the sheet and background/foreground behavior.
+Private changes must remain ephemeral. The [Settings module migration](features/reusable_settings_module.md)
+includes a separate device checklist for browser-wide controls and deferred reload behavior.
+For the Pixel follow-up, scroll well down Settings, release your finger, then start a fresh
+downward finger swipe to return toward earlier settings: the content should scroll without
+dragging the sheet. At the top, normal sheet dismissal remains available. Close Settings and
+open Links: Links must be selected, not the previously used Settings module. Repeat with
+Current site and reopen Settings to verify the tool entry points select their own content.
+
+For Settings organization, check that category headers expand/collapse without changing any
+preferences. Open the relevant category to find its controls; request counters/tracing and
+the CSP support check are under Diagnostics and licenses. Test light and dark themes, including
+Current site, nested DNS/source dialogs and disabled private controls. Selected Settings/Current
+site tabs must remain distinguishable. After expanding several categories, repeat the fresh
+reverse-scroll check and close/reopen Links to protect the Pixel sheet fixes.
+
+For the persistent reload notice, change a setting that affects the current HTTP(S) page.
+The notice must remain visible above either Settings section without closing the module.
+Reload from the notice: verify changed behavior on the page, a cleared notice and an open
+module. Change again and leave without reloading: check Reload/Cancel fallback. Cancel and
+reopen Settings; the notice must still be present. Also check reverting edits, manual reload,
+navigation, image blocking and filter-source updates. Repeat the shared UI/policy flow in
+incognito, ensuring private choices do not persist into regular browsing.
+
+`SiteControlsHostTest` uses a real emulator virtual display to reproduce the Presentation
+window-type mismatch and validate dialog attachment, policy confirmation, cancellation,
+nested content editing and dismissal cleanup. It also checks single-screen module switching
+and reopening. With debug and Android-test APKs installed:
+
+```sh
+adb shell am instrument -w -e class com.squirrelly.slimbrowser.ui.SiteControlsHostTest com.squirrelly.slimbrowser.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Thor release validation is still required: edit from the physical bottom screen, confirm
+that dialogs appear there, verify settings take effect after reload, and check module
+switching and foreground restoration. Emulator coverage does not replace that device check.

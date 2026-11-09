@@ -1,332 +1,522 @@
 <?xml version="1.0" encoding="utf-8"?>
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<androidx.core.widget.NestedScrollView
+    xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
-
+    android:background="?attr/colorSurface"
+    android:fillViewport="true">
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="vertical"
-        android:padding="24dp">
-
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:layout_marginBottom="24dp">
-
+        android:padding="16dp">
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:gravity="center_vertical">
+            <TextView
+                android:layout_width="0dp"
+                android:layout_weight="1"
+                android:layout_height="wrap_content"
+                android:text="@string/settings_browser_title"
+                android:textSize="22sp"
+                android:textStyle="bold"
+                android:textColor="?android:attr/textColorPrimary" />
+            <ImageButton
+                android:id="@+id/btnCloseSettings"
+                android:layout_width="48dp"
+                android:layout_height="48dp"
+                android:src="@drawable/ic_close"
+                android:background="?attr/selectableItemBackgroundBorderless"
+                app:tint="?android:attr/textColorPrimary"
+                android:contentDescription="Close Settings" />
+        </LinearLayout>
         <TextView
-            android:layout_width="0dp"
+            android:id="@+id/settings_scope_notice"
+            style="@style/Widget.SlimBrowser.Settings.Body"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
-            android:text="Settings"
-            android:textSize="32sp"
-            android:textStyle="bold"
-            android:textColor="?android:attr/textColorPrimary"/>
-
-        <ImageButton
-            android:id="@+id/btnCloseSettings"
-            android:layout_width="48dp"
-            android:layout_height="48dp"
-            android:src="@drawable/ic_close"
-            android:background="?attr/selectableItemBackgroundBorderless"
-            app:tint="?android:attr/textColorPrimary"
-            android:contentDescription="Close Settings" />
+            android:layout_marginBottom="16dp"
+            android:text="@string/settings_scope_help" />
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardElevation="0dp"
+            app:cardCornerRadius="12dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/settings_outline"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/settings_browsing_header"
+                    style="@style/Widget.SlimBrowser.Settings.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_section_browsing" />
+                <TextView
+                    style="@style/Widget.SlimBrowser.Settings.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="@string/settings_summary_browsing" />
+                <LinearLayout
+                    android:id="@+id/settings_browsing_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchQueueNavigation"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_navigation_queue"
+                        style="@style/Widget.SlimBrowser.Settings.Switch" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_navigation_help"
+                        style="@style/Widget.SlimBrowser.Settings.Body" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchBlockImages"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Block Images (Fast / Data Saver)"
+                        style="@style/Widget.SlimBrowser.Settings.Switch" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardElevation="0dp"
+            app:cardCornerRadius="12dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/settings_outline"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/settings_adblock_header"
+                    style="@style/Widget.SlimBrowser.Settings.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_section_adblock" />
+                <TextView
+                    style="@style/Widget.SlimBrowser.Settings.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="@string/settings_summary_adblock" />
+                <LinearLayout
+                    android:id="@+id/settings_adblock_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchEnableAdBlock"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_adblock_default"
+                        style="@style/Widget.SlimBrowser.Settings.Switch" />
+                    <TextView
+                        android:id="@+id/tvPrivacyNotice"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_defaults_help"
+                        style="@style/Widget.SlimBrowser.Settings.Body" />
+                    <TextView
+                        android:id="@+id/tvStatus"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Status: Loading..."
+                        android:lineSpacingExtra="4dp"
+                        style="@style/Widget.SlimBrowser.Settings.Body" />
+                    <TextView
+                        android:id="@+id/tvProgress"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text=""
+                        android:visibility="gone"
+                        style="@style/Widget.SlimBrowser.Settings.Body"
+                        android:textColor="@color/settings_accent" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchAutoUpdate"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Auto Update Blocklists"
+                        style="@style/Widget.SlimBrowser.Settings.Switch" />
+                    <Button
+                        android:id="@+id/btnManageSources"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Manage Custom Rules" />
+                    <Button
+                        android:id="@+id/btnUpdateBlocklist"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Force Update Blocklist" />
+                    <Button
+                        android:id="@+id/btnClearBlocklist"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Clear / Reset Rules"
+                        android:textColor="@color/settings_error" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardElevation="0dp"
+            app:cardCornerRadius="12dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/settings_outline"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/settings_scripts_header"
+                    style="@style/Widget.SlimBrowser.Settings.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_section_scripts" />
+                <TextView
+                    style="@style/Widget.SlimBrowser.Settings.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="@string/settings_summary_scripts" />
+                <LinearLayout
+                    android:id="@+id/settings_scripts_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchEnableNoScript"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_noscript_default"
+                        style="@style/Widget.SlimBrowser.Settings.Switch" />
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_noscript_help"
+                        style="@style/Widget.SlimBrowser.Settings.Body" />
+                    <Button
+                        android:id="@+id/btnNoScriptDefaults"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_content_defaults"
+                        style="@style/Widget.SlimBrowser.Settings.Action" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardElevation="0dp"
+            app:cardCornerRadius="12dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/settings_outline"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/settings_sites_header"
+                    style="@style/Widget.SlimBrowser.Settings.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_section_sites" />
+                <TextView
+                    style="@style/Widget.SlimBrowser.Settings.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="@string/settings_summary_sites" />
+                <LinearLayout
+                    android:id="@+id/settings_sites_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
+                    <Button
+                        android:id="@+id/btnCurrentSitePolicy"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_site_controls"
+                        style="@style/Widget.SlimBrowser.Settings.Action" />
+                    <Button
+                        android:id="@+id/btnSavedSitePolicies"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_saved_sites"
+                        style="@style/Widget.SlimBrowser.Settings.Action" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardElevation="0dp"
+            app:cardCornerRadius="12dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/settings_outline"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/settings_appearance_header"
+                    style="@style/Widget.SlimBrowser.Settings.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_section_appearance" />
+                <TextView
+                    style="@style/Widget.SlimBrowser.Settings.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="@string/settings_summary_appearance" />
+                <LinearLayout
+                    android:id="@+id/settings_appearance_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
+                    <RadioGroup
+                        android:id="@+id/radioGroupTheme"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:orientation="vertical"
+                        android:gravity="center_horizontal"
+                        android:layout_marginBottom="24dp">
+                        <RadioButton
+                            android:id="@+id/rbThemeSystem"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="System"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:layout_marginEnd="16dp"
+                            android:minHeight="48dp" />
+                        <RadioButton
+                            android:id="@+id/rbThemeLight"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Light"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:layout_marginEnd="16dp"
+                            android:minHeight="48dp" />
+                        <RadioButton
+                            android:id="@+id/rbThemeDark"
+                            android:layout_width="wrap_content"
+                            android:layout_height="wrap_content"
+                            android:text="Dark"
+                            android:textColor="?android:attr/textColorPrimary"
+                            android:minHeight="48dp" />
+                    </RadioGroup>
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardElevation="0dp"
+            app:cardCornerRadius="12dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/settings_outline"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/settings_dns_header"
+                    style="@style/Widget.SlimBrowser.Settings.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_section_dns" />
+                <TextView
+                    style="@style/Widget.SlimBrowser.Settings.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="@string/settings_summary_dns" />
+                <LinearLayout
+                    android:id="@+id/settings_dns_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
+                    <TextView
+                        android:id="@+id/tvCurrentDns"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Current DNS: Cloudflare"
+                        android:lineSpacingExtra="4dp"
+                        style="@style/Widget.SlimBrowser.Settings.Body" />
+                    <Button
+                        android:id="@+id/btnChangeDns"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Change DNS Provider" />
+                    <Button
+                        android:id="@+id/btnTestDns"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Test DNS Connection" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardElevation="0dp"
+            app:cardCornerRadius="12dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/settings_outline"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/settings_storage_header"
+                    style="@style/Widget.SlimBrowser.Settings.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_section_storage" />
+                <TextView
+                    style="@style/Widget.SlimBrowser.Settings.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="@string/settings_summary_storage" />
+                <LinearLayout
+                    android:id="@+id/settings_storage_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
+                    <Button
+                        android:id="@+id/btnClearCache"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Clear Cache" />
+                    <Button
+                        android:id="@+id/btnClearCookies"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Clear Cookies" />
+                    <Button
+                        android:id="@+id/btnClearHistory"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Clear History" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
+        <com.google.android.material.card.MaterialCardView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="12dp"
+            app:cardElevation="0dp"
+            app:cardCornerRadius="12dp"
+            app:strokeWidth="1dp"
+            app:strokeColor="@color/settings_outline"
+            app:cardBackgroundColor="?attr/colorSurface">
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical">
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/settings_diagnostics_header"
+                    style="@style/Widget.SlimBrowser.Settings.SectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="@string/settings_section_diagnostics" />
+                <TextView
+                    style="@style/Widget.SlimBrowser.Settings.Body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:paddingStart="16dp"
+                    android:paddingEnd="16dp"
+                    android:text="@string/settings_summary_diagnostics" />
+                <LinearLayout
+                    android:id="@+id/settings_diagnostics_body"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:orientation="vertical"
+                    android:padding="12dp"
+                    android:visibility="gone">
+                    <TextView
+                        android:id="@+id/tvRequestDiagnostics"
+                        style="@style/Widget.SlimBrowser.Settings.Body"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:textIsSelectable="true" />
+                    <Button
+                        android:id="@+id/btnRequestTrace"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Request trace" />
+                    <Button
+                        android:id="@+id/btnCspScriptCheck"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_csp_check"
+                        style="@style/Widget.SlimBrowser.Settings.Action" />
+                    <Button
+                        android:id="@+id/btnFilteringLicenses"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="Filtering engine licenses" />
+                </LinearLayout>
+            </LinearLayout>
+        </com.google.android.material.card.MaterialCardView>
     </LinearLayout>
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Appearance"
-        android:textSize="20sp"
-        android:textColor="@color/teal_200"
-        android:layout_marginBottom="16dp"/>
-
-    <RadioGroup
-        android:id="@+id/radioGroupTheme"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:gravity="center_horizontal"
-        android:layout_marginBottom="24dp">
-
-        <RadioButton
-            android:id="@+id/rbThemeSystem"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="System"
-            android:textColor="?android:attr/textColorPrimary"
-            android:layout_marginEnd="16dp"/>
-
-        <RadioButton
-            android:id="@+id/rbThemeLight"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Light"
-            android:textColor="?android:attr/textColorPrimary"
-            android:layout_marginEnd="16dp"/>
-
-        <RadioButton
-            android:id="@+id/rbThemeDark"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:text="Dark"
-            android:textColor="?android:attr/textColorPrimary"/>
-    </RadioGroup>
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Privacy"
-        android:textSize="20sp"
-        android:textColor="@color/teal_200"
-        android:layout_marginBottom="16dp"/>
-
-    <Button
-        android:id="@+id/btnClearCache"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="60dp"
-        android:text="Clear Cache"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="16sp"
-        android:layout_marginBottom="8dp"/>
-
-    <Button
-        android:id="@+id/btnClearCookies"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="60dp"
-        android:text="Clear Cookies"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="16sp"
-        android:layout_marginBottom="8dp"/>
-
-    <Button
-        android:id="@+id/btnClearHistory"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="60dp"
-        android:text="Clear History"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="16sp"
-        android:layout_marginBottom="24dp"/>
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="AdBlock Configuration"
-        android:textSize="20sp"
-        android:textColor="@color/teal_200"
-        android:layout_marginBottom="16dp"/>
-
-    <TextView
-        android:id="@+id/tvStatus"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Status: Loading..."
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="14sp"
-        android:lineSpacingExtra="4dp"
-        android:layout_marginBottom="16dp"/>
-
-    <TextView
-        android:id="@+id/tvProgress"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text=""
-        android:textColor="@color/teal_200"
-        android:textSize="14sp"
-        android:textStyle="italic"
-        android:visibility="gone"
-        android:layout_marginBottom="16dp"/>
-
-    <!-- Master AdBlock Toggle -->
-    <com.google.android.material.switchmaterial.SwitchMaterial
-        android:id="@+id/switchEnableAdBlock"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_adblock_default"
-        android:textSize="16sp"
-        android:textStyle="bold"
-        android:textColor="?android:attr/textColorPrimary"
-        android:padding="16dp"
-        android:checked="true"
-        android:background="?attr/selectableItemBackground"
-        android:layout_marginBottom="8dp"/>
-
-    <TextView
-        android:id="@+id/tvPrivacyNotice"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_defaults_help"
-        android:layout_marginBottom="8dp" />
-
-    <Button
-        android:id="@+id/btnCurrentSitePolicy"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_site_controls" />
-
-    <Button
-        android:id="@+id/btnSavedSitePolicies"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_saved_sites" />
-
-    <com.google.android.material.switchmaterial.SwitchMaterial
-        android:id="@+id/switchQueueNavigation"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_navigation_queue" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_navigation_help" />
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_noscript_help"
-        android:layout_marginBottom="16dp" />
-
-    <com.google.android.material.switchmaterial.SwitchMaterial
-        android:id="@+id/switchEnableNoScript"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_noscript_default" />
-
-    <Button
-        android:id="@+id/btnNoScriptDefaults"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_content_defaults" />
-
-    <Button
-        android:id="@+id/btnCspScriptCheck"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="@string/privacy_csp_check" />
-
-    <!-- Auto Update Blocklist -->
-    <Button
-        android:id="@+id/btnFilteringLicenses"
-        style="@style/Widget.MaterialComponents.Button.TextButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Filtering engine licenses" />
-    <Button
-        android:id="@+id/btnRequestTrace"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Request trace" />
-    <com.google.android.material.switchmaterial.SwitchMaterial
-        android:id="@+id/switchAutoUpdate"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Auto Update Blocklists"
-        android:textSize="16sp"
-        android:textColor="?android:attr/textColorPrimary"
-        android:padding="16dp"
-        android:checked="true"
-        android:background="?attr/selectableItemBackground"
-        android:layout_marginBottom="16dp"/>
-        
-    <Button
-        android:id="@+id/btnUpdateBlocklist"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="60dp"
-        android:text="Force Update Blocklist"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="16sp"
-        android:layout_marginBottom="16dp"/>
-
-    <Button
-        android:id="@+id/btnManageSources"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="60dp"
-        android:text="Manage Custom Rules"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="16sp"
-        android:layout_marginBottom="16dp"/>
-
-    <Button
-        android:id="@+id/btnClearBlocklist"
-        style="@style/Widget.MaterialComponents.Button.TextButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Clear / Reset Rules"
-        android:textColor="@color/design_default_color_error"
-        android:textSize="14sp"
-        android:layout_marginBottom="32dp"/>
-    
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="DNS Configuration"
-        android:textSize="20sp"
-        android:textColor="@color/teal_200"
-        android:layout_marginBottom="16dp"/>
-
-    <TextView
-        android:id="@+id/tvCurrentDns"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Current DNS: Cloudflare"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="14sp"
-        android:lineSpacingExtra="4dp"
-        android:layout_marginBottom="16dp"/>
-
-    <Button
-        android:id="@+id/btnTestDns"
-        style="@style/Widget.MaterialComponents.Button.TextButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Test DNS Connection"
-        android:textColor="@color/teal_200"
-        android:layout_marginBottom="16dp"/>
-
-    <Button
-        android:id="@+id/btnChangeDns"
-        style="@style/Widget.MaterialComponents.Button.OutlinedButton"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:minHeight="60dp"
-        android:text="Change DNS Provider"
-        android:textColor="?android:attr/textColorPrimary"
-        android:textSize="16sp"
-        android:layout_marginBottom="24dp"/>
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="Performance"
-        android:textSize="20sp"
-        android:textColor="@color/teal_200"
-        android:layout_marginBottom="16dp"/>
-        
-    <com.google.android.material.switchmaterial.SwitchMaterial
-        android:id="@+id/switchBlockImages"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:text="Block Images (Fast / Data Saver)"
-        android:textColor="?android:attr/textColorPrimary"
-        android:layout_marginBottom="16dp" />
-        
-
-
-    </LinearLayout>
-</ScrollView>
+</androidx.core.widget.NestedScrollView>

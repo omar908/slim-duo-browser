@@ -10,11 +10,11 @@ import com.squirrelly.slimbrowser.privacy.*
 
 /** One UI/controller for the dedicated display and Settings' single-screen bottom sheet. */
 class SiteControlsView(
-    context: Context,
+    baseContext: Context,
     private val parentOwner: LifecycleOwner,
     private val profile: PrivacyProfile,
     private val onReload: () -> Unit
-) : ScrollView(context), AutoCloseable {
+) : androidx.core.widget.NestedScrollView(com.squirrelly.slimbrowser.ui.SettingsUi.context(baseContext)), AutoCloseable {
     private class ViewOwner : LifecycleOwner {
         val registry = LifecycleRegistry(this)
         override val lifecycle: Lifecycle get() = registry
@@ -28,16 +28,16 @@ class SiteControlsView(
     private val status = TextView(context)
     private val modes = Spinner(context)
     private val temporary = CheckBox(context)
-    private val apply = Button(context)
-    private val reset = Button(context)
+    private val apply = com.google.android.material.button.MaterialButton(context)
+    private val reset = com.google.android.material.button.MaterialButton(context)
     private val noScriptStatus = TextView(context)
     private val noScriptModes = Spinner(context)
     private val noScriptTemporary = CheckBox(context)
-    private val noScriptApply = Button(context)
-    private val noScriptReset = Button(context)
+    private val noScriptApply = com.google.android.material.button.MaterialButton(context)
+    private val noScriptReset = com.google.android.material.button.MaterialButton(context)
     private val contentStatus = TextView(context)
-    private val contentEdit = Button(context)
-    private val savedHosts = Button(context)
+    private val contentEdit = com.google.android.material.button.MaterialButton(context)
+    private val savedHosts = com.google.android.material.button.MaterialButton(context)
     private val resourcesStatus = TextView(context)
     private val resourceRows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
     private var resourcePage: ObservationPage? = null
@@ -71,42 +71,47 @@ class SiteControlsView(
             setPadding(padding, padding, padding, padding)
         }
         addView(column)
+        setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_surface))
         title.textSize = 18f
         column.addView(title)
+        column.addView(TextView(context).apply {
+            setText(R.string.settings_site_scope_help)
+            setPadding(0, 8, 0, 16)
+        })
         if (profile.incognito) column.addView(TextView(context).apply { setText(R.string.privacy_private_session_help) })
-        column.addView(TextView(context).apply { setText(R.string.privacy_adblock_label) })
-        column.addView(status)
+        val adBlockSection = section(column, R.string.privacy_adblock_label)
+        adBlockSection.addView(status)
         modes.contentDescription = context.getString(R.string.privacy_site_controls)
         modes.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
             listOf(R.string.privacy_inherit, R.string.privacy_enable_site, R.string.privacy_disable_site).map { context.getString(it) })
-        column.addView(modes)
+        adBlockSection.addView(modes)
         temporary.setText(R.string.privacy_temporary)
         temporary.setOnCheckedChangeListener { _, _ -> renderDraft() }
-        column.addView(temporary)
+        adBlockSection.addView(temporary)
         apply.setText(R.string.privacy_apply)
         apply.setOnClickListener { confirmApply(false) }
-        column.addView(apply)
+        adBlockSection.addView(apply)
         reset.setText(R.string.privacy_reset_site)
         reset.setOnClickListener { confirmApply(true) }
-        column.addView(reset)
-        column.addView(TextView(context).apply { setText(R.string.privacy_site_help) })
-        column.addView(TextView(context).apply { setText(R.string.privacy_noscript_label) })
-        column.addView(noScriptStatus)
+        adBlockSection.addView(reset)
+        adBlockSection.addView(TextView(context).apply { setText(R.string.privacy_site_help) })
+        val scriptSection = section(column, R.string.privacy_noscript_label)
+        scriptSection.addView(noScriptStatus)
         noScriptModes.contentDescription = context.getString(R.string.privacy_noscript_label)
         noScriptModes.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
             listOf(R.string.privacy_inherit, R.string.privacy_enable_site, R.string.privacy_disable_site).map { context.getString(it) })
-        column.addView(noScriptModes)
+        scriptSection.addView(noScriptModes)
         noScriptTemporary.setText(R.string.privacy_temporary)
         noScriptTemporary.setOnCheckedChangeListener { _, _ -> renderNoScriptDraft() }
-        column.addView(noScriptTemporary)
+        scriptSection.addView(noScriptTemporary)
         noScriptApply.setText(R.string.privacy_apply)
         noScriptApply.setOnClickListener { confirmApply(false, BlockingEngine.NOSCRIPT) }
-        column.addView(noScriptApply)
+        scriptSection.addView(noScriptApply)
         noScriptReset.setText(R.string.privacy_reset_noscript)
         noScriptReset.setOnClickListener { confirmApply(true, BlockingEngine.NOSCRIPT) }
-        column.addView(noScriptReset)
-        column.addView(TextView(context).apply { setText(R.string.privacy_noscript_help) })
-        column.addView(contentStatus)
+        scriptSection.addView(noScriptReset)
+        scriptSection.addView(TextView(context).apply { setText(R.string.privacy_noscript_help) })
+        scriptSection.addView(contentStatus)
         contentEdit.setText(R.string.privacy_content_edit)
         contentEdit.setOnClickListener {
             if (closed) return@setOnClickListener
@@ -116,19 +121,44 @@ class SiteControlsView(
             confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_content_edit)
                 .setItems(ControlledContent.values().map { contentLabel(it) }.toTypedArray()) { _, index ->
                     if (!closed && target == site && tab == page.tabId) editPermission(ControlledContent.values()[index])
-                }.show()
+                }.showInHost()
         }
-        column.addView(contentEdit)
+        scriptSection.addView(contentEdit)
         savedHosts.setText(R.string.privacy_host_permissions)
         savedHosts.setOnClickListener { showHostPermissions() }
-        column.addView(savedHosts)
-        column.addView(TextView(context).apply { setText(R.string.privacy_observed_help) })
-        column.addView(resourcesStatus)
-        column.addView(resourceRows)
+        scriptSection.addView(savedHosts)
+        val observedSection = section(column, R.string.settings_observed_title)
+        observedSection.addView(TextView(context).apply { setText(R.string.privacy_observed_help) })
+        observedSection.addView(resourcesStatus)
+        observedSection.addView(resourceRows)
         profile.state.observe(owner) { renderStatus(); renderResources() }
         profile.observations.observe(owner) { renderResources() }
         parentOwner.lifecycle.addObserver(observer)
         bind(page)
+    }
+
+    private fun section(parent: LinearLayout, label: Int): LinearLayout {
+        val density = resources.displayMetrics.density
+        val section = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (12 * density).toInt()
+            setPadding(padding, padding, padding, padding)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_surface))
+                setStroke((density + 0.5f).toInt(), androidx.core.content.ContextCompat.getColor(context, R.color.settings_outline))
+                cornerRadius = 12 * density
+            }
+        }
+        parent.addView(section, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT).apply {
+            bottomMargin = (16 * density).toInt()
+        })
+        section.addView(TextView(context).apply {
+            setText(label); textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            setPadding(0, 0, 0, (8 * density).toInt())
+            androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+        })
+        return section
     }
 
     fun bind(context: BrowserPageContext) {
@@ -243,7 +273,7 @@ class SiteControlsView(
                 try { profile.setContentPermission(target, captured.tabId, type, permission, tabOnly.isChecked, host) }
                 catch (_: RuntimeException) { Toast.makeText(context, R.string.privacy_edit_error, Toast.LENGTH_LONG).show(); return@setPositiveButton }
                 onReload()
-            }.show()
+            }.showInHost()
     }
 
     private fun showHostPermissions() {
@@ -259,7 +289,7 @@ class SiteControlsView(
         confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_host_permissions)
             .setItems(keys.map { "${it.host.value} · ${contentLabel(it.content)}\nSaved: ${saved[it] ?: "inherit"} · Tab: ${temporary[it] ?: "inherit"}" }.toTypedArray()) { _, index ->
                 if (!closed && target == site && tab == page.tabId) editPermission(keys[index].content, keys[index].host)
-            }.show()
+            }.showInHost()
     }
 
     private fun renderResources() {
@@ -273,7 +303,7 @@ class SiteControlsView(
         resourcesStatus.text = context.getString(R.string.privacy_observed_count, visible.size, snapshot.rows.size, snapshot.omitted)
         visible.forEach { row ->
             val type = BrowserNoScriptPolicy.controlled(row.key.type)
-            resourceRows.addView(Button(context).apply {
+            resourceRows.addView(com.google.android.material.button.MaterialButton(context).apply {
                 isAllCaps = false
                 val evidence = when (row.key.evidence) {
                     FilterRequestClassifier.Evidence.MAIN_DOCUMENT -> "main document"
@@ -290,7 +320,7 @@ class SiteControlsView(
                 setOnClickListener { if (type != null) editPermission(type, row.key.host, snapshot.page) }
             })
         }
-        if (visible.size < snapshot.rows.size) resourceRows.addView(Button(context).apply {
+        if (visible.size < snapshot.rows.size) resourceRows.addView(com.google.android.material.button.MaterialButton(context).apply {
             setText(R.string.privacy_observed_show_all)
             setOnClickListener { showAllResources = true; renderResources() }
         })
@@ -332,7 +362,22 @@ class SiteControlsView(
                 renderDraft()
                 renderNoScriptDraft()
                 onReload()
-            }.show()
+            }.showInHost()
+    }
+
+    /** Attach to this view's window, including a Presentation on a different display. */
+    private fun AlertDialog.Builder.showInHost(): AlertDialog {
+        check(isAttachedToWindow) { "Site controls must be attached before opening an editor" }
+        return create().also { dialog ->
+            dialog.window?.apply {
+                setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+                // A Settings editor can itself be an attached sheet: attach to its
+                // top-level host rather than creating an unsupported subwindow of a subwindow.
+                attributes = attributes.apply { token = applicationWindowToken }
+                if (profile.incognito) addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            }
+            dialog.show()
+        }
     }
 
     override fun close() {
