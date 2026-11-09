@@ -10,9 +10,22 @@ import java.util.UUID
 import org.json.JSONObject
 
 internal class BrowserPlayback(private val currentView: () -> WebView?) {
-    enum class Action { STATUS, TOGGLE, BACK, FORWARD }
+    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED }
 
-    data class State(val paused: Boolean?, val canSeek: Boolean, val inaccessibleFrame: Boolean = false)
+    data class State(
+        val paused: Boolean?, val canSeek: Boolean, val inaccessibleFrame: Boolean = false,
+        val position: Double? = null, val start: Double? = null, val end: Double? = null,
+        val speed: Double? = null
+    )
+
+    private fun readState(data: JSONObject) = State(
+        if (data.isNull("paused")) null else data.getBoolean("paused"),
+        data.getBoolean("canSeek"), data.optBoolean("inaccessibleFrame"),
+        data.optDouble("position").takeIf { it.isFinite() && it >= 0 },
+        data.optDouble("start").takeIf { it.isFinite() && it >= 0 },
+        data.optDouble("end").takeIf { it.isFinite() && it >= 0 },
+        data.optDouble("speed").takeIf { it.isFinite() && it > 0 }
+    )
 
     private data class Frame(val reply: JavaScriptReplyProxy, val state: State)
 
@@ -33,13 +46,10 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
             if (main || origin.scheme !in listOf("http", "https") ||
                 source !== currentView() || !source.settings.javaScriptEnabled) return@addWebMessageListener
             val payload = message.data ?: return@addWebMessageListener
-            if (payload.length > 128) return@addWebMessageListener
-            val fields = payload.split(':')
-            if (fields.size != 3 || fields[0] != token ||
-                fields[1] !in listOf("true", "false") || fields[2] !in listOf("true", "false")) {
-                return@addWebMessageListener
-            }
-            val state = State(fields[1].toBoolean(), fields[2].toBoolean())
+            if (payload.length > 512 || !payload.startsWith("$token:")) return@addWebMessageListener
+            val state = runCatching { readState(JSONObject(payload.substringAfter(':'))) }.getOrNull()
+                ?: return@addWebMessageListener
+            if (state.paused == null) return@addWebMessageListener
             val previous = candidate
             if (previous == null || (previous.state.paused == true && state.paused == false) ||
                 (previous.state.paused == state.paused && target?.reply === reply)) {
@@ -56,7 +66,12 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         target = null
     }
 
-    fun update(action: Action, result: (State?) -> Unit) {
+    fun update(action: Action, value: Double? = null, result: (State?) -> Unit) {
+        if ((action == Action.SEEK && (value == null || !value.isFinite() || value < 0)) ||
+            (action == Action.SPEED && value !in speeds)) {
+            result(null)
+            return
+        }
         val view = currentView()
         if (view == null || !view.settings.javaScriptEnabled) {
             clearFrameTarget()
@@ -67,7 +82,7 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         if (action != Action.STATUS) {
             val frame = target
             if (frame != null) {
-                frame.reply.postMessage(action.name)
+                frame.reply.postMessage(if (value == null) action.name else "${action.name}:$value")
                 result(frame.state)
                 return
             }
@@ -80,16 +95,12 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         val broadcast = if (token == null) "" else """
             for (let i = 0; i < frames.length; i++) frames[i].postMessage('slim-playback:$token', '*');
         """
-        view.evaluateJavascript(script(action, broadcast)) { response ->
+        view.evaluateJavascript(script(action, value, broadcast)) { response ->
             if (currentView() !== view || view.url != url || !view.settings.javaScriptEnabled) {
                 result(null)
                 return@evaluateJavascript
             }
-            val local = runCatching {
-                val data = JSONObject(response)
-                State(if (data.isNull("paused")) null else data.getBoolean("paused"),
-                    data.getBoolean("canSeek"), data.optBoolean("inaccessibleFrame"))
-            }.getOrNull()
+            val local = runCatching { readState(JSONObject(response)) }.getOrNull()
             if (token == null) {
                 result(local)
                 return@evaluateJavascript
@@ -112,6 +123,8 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
     }
 
     companion object {
+        val speeds = listOf(1.0, 1.5, 2.0, 3.0, 4.0)
+
         private val frameScript: String
             get() = """
             (() => {
@@ -124,17 +137,18 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                     for (let i = 0; i < frames.length; i++) frames[i].postMessage(event.data, '*');
                     const state = media('STATUS', false);
                     if (state.paused !== null) {
-                        bridge.postMessage(event.data.slice(14) + ':' + state.paused + ':' + state.canSeek);
+                        bridge.postMessage(event.data.slice(14) + ':' + JSON.stringify(state));
                     }
                 });
                 bridge.onmessage = event => {
-                    if (['TOGGLE', 'BACK', 'FORWARD'].includes(event.data)) media(event.data, false);
+                    const [action, argument] = event.data.split(':');
+                    media(action, false, Number(argument));
                 };
             })();
         """.trimIndent()
 
         private val mediaFunction = """
-            ((action, includeFrames) => {
+            ((action, includeFrames, value) => {
                 const videos = [];
                 let inaccessibleFrame = false;
                 function collect(root) {
@@ -158,10 +172,18 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                         if (video.paused) video.play().catch(() => {});
                         else video.pause();
                         break;
+                    case 'SPEED':
+                        if ([1, 1.5, 2, 3, 4].includes(value)) video.playbackRate = value;
+                        break;
+                    case 'SEEK':
+                    case 'FINE_BACK':
+                    case 'FINE_FORWARD':
                     case 'BACK':
                     case 'FORWARD':
                         if (canSeek) {
-                            const target = video.currentTime + (action === 'BACK' ? -10 : 10);
+                            const offsets = {BACK: -10, FORWARD: 10, FINE_BACK: -1, FINE_FORWARD: 1};
+                            const target = action === 'SEEK' ? value : video.currentTime + offsets[action];
+                            if (!Number.isFinite(target)) break;
                             let closest = null;
                             for (let i = 0; i < video.seekable.length; i++) {
                                 const time = Math.max(video.seekable.start(i), Math.min(target, video.seekable.end(i)));
@@ -171,14 +193,19 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                         }
                         break;
                 }
-                return { paused: video.paused, canSeek };
+                return {
+                    paused: video.paused, canSeek, position: video.currentTime,
+                    start: canSeek ? video.seekable.start(0) : null,
+                    end: canSeek ? video.seekable.end(video.seekable.length - 1) : null,
+                    speed: video.playbackRate
+                };
             })
         """.trimIndent()
 
-        internal fun script(action: Action, broadcast: String = "") = """
+        private fun script(action: Action, value: Double?, broadcast: String) = """
             (() => {
                 $broadcast
-                return ($mediaFunction)('${action.name}', true);
+                return ($mediaFunction)('${action.name}', true, ${value?.takeIf { it.isFinite() } ?: "null"});
             })();
         """.trimIndent()
     }

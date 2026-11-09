@@ -13,4 +13,10 @@
     <string name="playback_back">−10 sec</string>
     <string name="playback_forward">+10 sec</string>
     <string name="playback_frame_unavailable">No controllable video found. This page has an embedded frame Playback cannot access.</string>
+    <string name="playback_timeline">Video timeline</string>
+    <string name="playback_time">%1$s / %2$s</string>
+    <string name="playback_fine_back">−1 sec</string>
+    <string name="playback_fine_forward">+1 sec</string>
+    <string name="playback_speed">Speed</string>
+    <string name="playback_speed_value">%1$.1f×</string>
 </resources>

@@ -156,6 +156,7 @@ frame without sending a pause command.
 On Thor, start an HTML video, select Playback, and check pause, resume and both
 seek directions. While the video is playing, switch to Links, then Settings
 without changing anything, then back to Playback. Check that the top video kept
-playing and the controls still reflect it. Timeline and speed controls are separate.
+playing and the controls still reflect it. The timeline previews the requested time during a drag and seeks on release. Use the ±1-second buttons for fine adjustments, and select 1×, 1.5×, 2×, 3×, or 4× from the speed menu. The timeline uses the available seek range.
 
-Thor validation on anikototv.to confirmed play/pause, seeking in both directions, and continued playback when switching modules.
+Thor validation on anikototv.to confirmed play/pause, ±10-second seeking, and continued playback when switching modules.
+The Thor also validated timeline scrubbing, ±1-second seeking, and speed changes.

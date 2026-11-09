@@ -71,9 +71,9 @@ class PlaybackModuleInstrumentedTest {
                 v.play = () => { v.paused = false; return Promise.resolve(); };
                 v.pause = () => { v.paused = true; };
             """.trimIndent())
-            assertEquals(BrowserPlayback.State(false, true), runAction(playback, Action.STATUS))
-            assertEquals(BrowserPlayback.State(true, true), runAction(playback, Action.TOGGLE))
-            assertEquals(BrowserPlayback.State(false, true), runAction(playback, Action.TOGGLE))
+            assertEquals(false, runAction(playback, Action.STATUS)?.paused)
+            assertEquals(true, runAction(playback, Action.TOGGLE)?.paused)
+            assertEquals(false, runAction(playback, Action.TOGGLE)?.paused)
             runAction(playback, Action.BACK)
             assertEquals("15", eval(view, time))
             runAction(playback, Action.FORWARD)
@@ -84,7 +84,7 @@ class PlaybackModuleInstrumentedTest {
                 assertTrue(host.selectModule("links"))
                 assertTrue(host.selectModule("playback"))
             }
-            assertEquals(BrowserPlayback.State(false, true), runAction(playback, Action.STATUS))
+            assertEquals(false, runAction(playback, Action.STATUS)?.paused)
             assertEquals("30", eval(view, time))
             instrumentation.runOnMainSync { view.settings.javaScriptEnabled = false }
             assertNull(runAction(playback, Action.TOGGLE))
@@ -138,17 +138,29 @@ class PlaybackModuleInstrumentedTest {
         try {
             assertTrue(loaded.await(15, TimeUnit.SECONDS))
             assertEquals("true", eval(view, "document.querySelector('iframe').contentDocument === null"))
-            assertEquals(BrowserPlayback.State(false, true), runAction(playback, Action.STATUS))
+            assertEquals(false, runAction(playback, Action.STATUS)?.paused)
             runAction(playback, Action.TOGGLE)
-            assertEquals(BrowserPlayback.State(true, true), runAction(playback, Action.STATUS))
+            assertEquals(true, runAction(playback, Action.STATUS)?.paused)
             runAction(playback, Action.TOGGLE)
-            assertEquals(BrowserPlayback.State(false, true), runAction(playback, Action.STATUS))
+            assertEquals(false, runAction(playback, Action.STATUS)?.paused)
             runAction(playback, Action.BACK)
             runAction(playback, Action.STATUS)
             assertEquals("\"15\"", eval(view, "document.title"))
             runAction(playback, Action.FORWARD)
             runAction(playback, Action.STATUS)
             assertEquals("\"25\"", eval(view, "document.title"))
+            val timeline = runAction(playback, Action.STATUS)
+            assertEquals(25.0, timeline?.position)
+            assertEquals(0.0, timeline?.start)
+            assertEquals(60.0, timeline?.end)
+            runAction(playback, Action.SEEK, 45.0)
+            assertEquals(45.0, runAction(playback, Action.STATUS)?.position)
+            runAction(playback, Action.FINE_BACK)
+            assertEquals(44.0, runAction(playback, Action.STATUS)?.position)
+            runAction(playback, Action.FINE_FORWARD)
+            assertEquals(45.0, runAction(playback, Action.STATUS)?.position)
+            runAction(playback, Action.SPEED, 3.0)
+            assertEquals(3.0, runAction(playback, Action.STATUS)?.speed)
         } finally {
             instrumentation.runOnMainSync { view.destroy() }
         }
@@ -160,8 +172,8 @@ class PlaybackModuleInstrumentedTest {
         view.evaluateJavascript(script) { result(it) }
     }
 
-    private fun runAction(playback: BrowserPlayback, action: Action): BrowserPlayback.State? =
-        await { playback.update(action, it) }
+    private fun runAction(playback: BrowserPlayback, action: Action, value: Double? = null): BrowserPlayback.State? =
+        await { playback.update(action, value, it) }
 
     private fun <T> await(start: ((T?) -> Unit) -> Unit): T? {
         val done = CountDownLatch(1)
