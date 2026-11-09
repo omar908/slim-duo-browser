@@ -14,7 +14,9 @@ import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.NumberPicker
 import android.widget.ScrollView
 import android.widget.SeekBar
 import android.widget.TextView
@@ -40,6 +42,16 @@ internal class PlaybackModule(
         services: BottomScreenServices
     ): View {
         val panel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val dp = context.resources.displayMetrics.density
+        val preview = TextView(context).apply {
+            visibility = View.GONE
+            textSize = 28f
+            gravity = Gravity.CENTER
+            setTextColor(android.graphics.Color.WHITE)
+            setBackgroundColor(0xDD000000.toInt())
+            setPadding((20 * dp).toInt(), (8 * dp).toInt(), (20 * dp).toInt(), (8 * dp).toInt())
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        }
         val status = TextView(context).apply {
             setTextColor(androidx.core.content.ContextCompat.getColorStateList(context, R.color.settings_text))
             setText(R.string.playback_unavailable)
@@ -87,17 +99,22 @@ internal class PlaybackModule(
             val audio = context.getSystemService(AudioManager::class.java)
             val stream = AudioManager.STREAM_MUSIC
             val minimum = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
-            val brightness = addSlider(sliders, R.string.playback_brightness, 100) { percent ->
+            val wheels = LinearLayout(context)
+            sliders.addView(wheels)
+            val volumeSteps = audio.getStreamMaxVolume(stream) - minimum
+            val brightness = addPercentWheel(wheels, R.string.playback_brightness) { percent ->
                 window.attributes = window.attributes.apply { screenBrightness = percent.coerceAtLeast(1) / 100f }
             }
-            val volume = addSlider(sliders, R.string.playback_media_volume, audio.getStreamMaxVolume(stream) - minimum) {
-                audio.setStreamVolume(stream, minimum + it, 0)
+            val volume = addPercentWheel(wheels, R.string.playback_media_volume) { percent ->
+                val level = kotlin.math.round(volumeSteps * percent / 100.0).toInt()
+                audio.setStreamVolume(stream, minimum + level, 0)
             }
-            volume.isEnabled = !audio.isVolumeFixed
+            volume.isEnabled = !audio.isVolumeFixed && volumeSteps > 0
             fun syncBrightness() {
                 val override = window.attributes.screenBrightness
-                brightness.progress = if (override >= 0f) (override * 100).toInt()
-                else Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) * 100 / 255
+                val fraction = if (override >= 0f) override.toDouble()
+                else Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255.0
+                brightness.value = kotlin.math.round(fraction * 20).toInt().coerceIn(0, 20)
             }
             sliders.addView(Button(context).apply {
                 setText(R.string.playback_system_brightness)
@@ -112,7 +129,10 @@ internal class PlaybackModule(
                 if (sliders.visibility == View.VISIBLE) sliders.visibility = View.GONE
                 else {
                     syncBrightness()
-                    volume.progress = audio.getStreamVolume(stream) - minimum
+                    if (volumeSteps > 0) {
+                        volume.value = kotlin.math.round((audio.getStreamVolume(stream) - minimum) * 20.0 / volumeSteps)
+                            .toInt().coerceIn(0, 20)
+                    }
                     sliders.visibility = View.VISIBLE
                 }
             }
@@ -158,6 +178,7 @@ internal class PlaybackModule(
             if (bounds == null) {
                 dragBounds = null
                 drag = null
+                preview.visibility = View.GONE
             }
             if (dragBounds == null) {
                 time.gravity = Gravity.START
@@ -253,6 +274,7 @@ internal class PlaybackModule(
                     drag = null
                     dragBounds = null
                     dragStartPosition = null
+                    preview.visibility = View.GONE
                     timeline.isPressed = false
                     timeline.parent.requestDisallowInterceptTouchEvent(false)
                     if (event.actionMasked == MotionEvent.ACTION_UP && range != null && gesture != null) {
@@ -264,17 +286,18 @@ internal class PlaybackModule(
             val gesture = drag
             val range = dragBounds
             if (gesture != null && range != null) {
-                time.gravity = if (event.x < timeline.width / 2f) Gravity.RIGHT else Gravity.LEFT
                 timeline.progress = (gesture.position * timeline.max).toInt()
                 val position = positionAt(timeline.progress, range)
-                showTime(position, range)
+                val targetTime = DateUtils.formatElapsedTime(position.toLong())
+                preview.text = targetTime
                 dragStartPosition?.let { start ->
                     val offset = position - start
                     val elapsed = DateUtils.formatElapsedTime(kotlin.math.round(kotlin.math.abs(offset)).toLong())
                     val sign = if (offset < 0) "−" else "+"
-                    time.text = context.getString(R.string.playback_scrub_offset, time.text, sign, elapsed)
+                    preview.text = context.getString(R.string.playback_scrub_offset, targetTime, sign, elapsed)
                 }
-                if (gesture.fine) time.text = context.getString(R.string.playback_fine_time, time.text)
+                if (gesture.fine) preview.text = context.getString(R.string.playback_fine_time, preview.text)
+                preview.visibility = View.VISIBLE
             }
             true
         }
@@ -287,26 +310,35 @@ internal class PlaybackModule(
                 render(null)
             }
         })
-        return ScrollView(context).apply { addView(panel) }
+        return FrameLayout(context).apply {
+            addView(ScrollView(context).apply { addView(panel) }, FrameLayout.LayoutParams(-1, -1))
+            addView(preview, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
+                bottomMargin = (12 * dp).toInt()
+            })
+        }
     }
 
-    private fun addSlider(panel: LinearLayout, label: Int, maximum: Int, update: (Int) -> Unit): SeekBar {
+    private fun addPercentWheel(panel: LinearLayout, label: Int, update: (Int) -> Unit): NumberPicker {
         val context = panel.context
-        panel.addView(TextView(context).apply {
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            gravity = Gravity.CENTER_HORIZONTAL
+        }
+        panel.addView(column, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+        column.addView(TextView(context).apply {
             setText(label)
+            gravity = Gravity.CENTER
             setTextColor(androidx.core.content.ContextCompat.getColorStateList(context, R.color.settings_text))
         })
-        return SeekBar(context).apply {
-            max = maximum
+        val percent = java.text.NumberFormat.getPercentInstance()
+        return NumberPicker(context).apply {
+            maxValue = 20
+            displayedValues = Array(21) { percent.format(it / 20.0) }
+            wrapSelectorWheel = false
+            descendantFocusability = ViewGroup.FOCUS_BLOCK_DESCENDANTS
             contentDescription = context.getString(label)
-            setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                    if (fromUser) update(progress)
-                }
-                override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
-                override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
-            })
-            panel.addView(this)
+            setOnValueChangedListener { _, _, value -> update(value * 5) }
+            column.addView(this)
         }
     }
 }
