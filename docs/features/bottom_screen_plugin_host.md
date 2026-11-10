@@ -172,3 +172,5 @@ Thor testing confirmed the 5% brightness and media volume wheels and the floatin
 Thor testing confirmed the horizontal brightness and media volume wheels, their divider, and mute and unmute for the active video.
 
 Thor testing confirmed that site controls remain visible in fullscreen and verified the rounded Playback buttons and mute color.
+
+Thor testing confirmed the Playback diagnostics frame counter reset and the horizontal brightness and media volume wheels. The wheels scroll continuously and snap to 5% steps. Reset frame counters starts a new count for comparison while buffered time remains a live reading.

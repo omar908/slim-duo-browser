@@ -36,4 +36,6 @@
     <string name="playback_buffered_ahead">Buffered ahead · %1$.1f sec</string>
     <string name="playback_frames_unavailable">Dropped frames unavailable</string>
     <string name="playback_buffer_unavailable">Buffered video unavailable</string>
+    <string name="playback_reset_diagnostics">Reset frame counters</string>
+    <string name="playback_diagnostics_reset">Frame counters reset</string>
 </resources>

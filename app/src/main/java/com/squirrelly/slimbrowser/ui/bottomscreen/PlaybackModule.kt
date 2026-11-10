@@ -173,9 +173,17 @@ internal class PlaybackModule(
         }
         panel.addView(diagnosticsToggle)
         panel.addView(diagnostics)
+        var latestCounts: Pair<Long, Long>? = null
+        var baseline: Pair<Long, Long>? = null
+        val resetDiagnostics = Button(context).apply {
+            setText(R.string.playback_reset_diagnostics)
+            visibility = View.GONE
+        }
+        panel.addView(resetDiagnostics)
         diagnosticsToggle.setOnClickListener {
             val show = diagnostics.visibility != View.VISIBLE
             diagnostics.visibility = if (show) View.VISIBLE else View.GONE
+            resetDiagnostics.visibility = diagnostics.visibility
             diagnosticsToggle.setText(if (show) R.string.playback_hide_diagnostics else R.string.playback_show_diagnostics)
         }
         val handler = Handler(Looper.getMainLooper())
@@ -195,8 +203,13 @@ internal class PlaybackModule(
             val dropped = state?.droppedFrames
             val total = state?.totalFrames
             val buffered = state?.bufferedAhead
+            latestCounts = if (dropped != null && total != null) dropped to total else null
+            val countsAtReset = baseline
+            if (countsAtReset != null && dropped != null && total != null &&
+                (dropped < countsAtReset.first || total < countsAtReset.second)) baseline = null
             diagnostics.text = listOf(
-                if (dropped != null && total != null) context.getString(R.string.playback_dropped_frames, dropped, total)
+                if (dropped != null && total != null) context.getString(R.string.playback_dropped_frames,
+                    dropped - (baseline?.first ?: 0L), total - (baseline?.second ?: 0L))
                 else context.getString(R.string.playback_frames_unavailable),
                 if (buffered != null) context.getString(R.string.playback_buffered_ahead, buffered)
                 else context.getString(R.string.playback_buffer_unavailable)
@@ -246,6 +259,10 @@ internal class PlaybackModule(
                     timeline.progress = 0
                 }
             }
+        }
+        resetDiagnostics.setOnClickListener {
+            baseline = latestCounts
+            diagnostics.text = context.getString(R.string.playback_diagnostics_reset)
         }
 
         fun refresh(action: Action, value: Double? = null) {
