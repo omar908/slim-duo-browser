@@ -1,0 +1,199 @@
+package com.squirrelly.slimbrowser.ui
+
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.view.View
+import android.view.ViewGroup
+import android.content.Context
+import android.view.ContextThemeWrapper
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.MutableLiveData
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import com.squirrelly.slimbrowser.R
+import com.squirrelly.slimbrowser.ui.bottomscreen.*
+import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPlayback.Action
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+
+@RunWith(AndroidJUnit4::class)
+class PlaybackModuleInstrumentedTest {
+    private val instrumentation = InstrumentationRegistry.getInstrumentation()
+
+    @Test fun controlsActiveFrameVideoAndModuleSwitchLeavesItPlaying() {
+        lateinit var view: WebView
+        lateinit var playback: BrowserPlayback
+        lateinit var host: BottomScreenModuleHost
+        val loaded = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.settings.javaScriptEnabled = true
+            playback = BrowserPlayback { view }
+            val owner = object : LifecycleOwner {
+                override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
+            }
+            val services = object : BottomScreenServices {
+                override val page = MutableLiveData(BrowserPageState())
+                override fun openUrl(url: String) = error("Module switching must not navigate")
+            }
+            val links = object : BottomScreenModule {
+                override val id = "links"
+                override val titleRes = R.string.bottom_screen_links
+                override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
+                                        services: BottomScreenServices): View = View(context)
+            }
+            host = BottomScreenModuleHost(ContextThemeWrapper(view.context, R.style.Theme_SlimBrowser),
+                owner, listOf(PlaybackModule(playback), links), services, "playback") {}
+            view.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String?) { loaded.countDown() }
+            }
+            view.loadDataWithBaseURL("https://playback.example.test/",
+                "<video></video><iframe></iframe>", "text/html", "UTF-8", null)
+        }
+        try {
+            assertTrue(loaded.await(15, TimeUnit.SECONDS))
+            assertEquals(BrowserPlayback.State(null, false), runAction(playback, Action.STATUS))
+            eval(view, """
+                const frame = document.querySelector('iframe').contentDocument;
+                const root = frame.body.attachShadow({mode: 'open'});
+                root.innerHTML = '<video></video>';
+                const v = root.querySelector('video');
+                Object.defineProperties(v, {
+                    readyState: {value: 4}, paused: {value: false, writable: true},
+                    currentTime: {value: 25, writable: true},
+                    seekable: {value: {length: 1, start: () => 0, end: () => 30}}
+                });
+                v.play = () => { v.paused = false; return Promise.resolve(); };
+                v.pause = () => { v.paused = true; };
+            """.trimIndent())
+            assertEquals(false, runAction(playback, Action.STATUS)?.paused)
+            assertEquals(true, runAction(playback, Action.TOGGLE)?.paused)
+            assertEquals(false, runAction(playback, Action.TOGGLE)?.paused)
+            runAction(playback, Action.BACK)
+            assertEquals("15", eval(view, time))
+            runAction(playback, Action.FORWARD)
+            assertEquals("25", eval(view, time))
+            runAction(playback, Action.FORWARD)
+            assertEquals("30", eval(view, time))
+            instrumentation.runOnMainSync {
+                assertTrue(host.selectModule("links"))
+                assertTrue(host.selectModule("playback"))
+            }
+            assertEquals(false, runAction(playback, Action.STATUS)?.paused)
+            assertEquals("30", eval(view, time))
+            instrumentation.runOnMainSync { view.settings.javaScriptEnabled = false }
+            assertNull(runAction(playback, Action.TOGGLE))
+        } finally {
+            instrumentation.runOnMainSync {
+                host.close()
+                view.destroy()
+            }
+        }
+    }
+
+    @Test fun crossOriginVideoAcceptsPlaybackCommands() {
+        lateinit var view: WebView
+        lateinit var playback: BrowserPlayback
+        val loaded = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.settings.javaScriptEnabled = true
+            playback = BrowserPlayback { view }
+            playback.install(view)
+            view.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(
+                    view: WebView, request: android.webkit.WebResourceRequest
+                ): android.webkit.WebResourceResponse {
+                    val html = if (request.url.host == "frame.example.test") """
+                        <div class="video-js"><video></video><button>Site controls</button></div><script>
+                        const v = document.querySelector('video');
+                        let position = 25;
+                        Object.defineProperties(v, {
+                            readyState: {value: 4}, paused: {value: false, writable: true},
+                            currentTime: {
+                                get: () => position,
+                                set: value => { position = value; parent.postMessage(value, '*'); }
+                            },
+                            seekable: {value: {length: 1, start: () => 0, end: () => 60}}
+                        });
+                        v.play = () => { v.paused = false; return Promise.resolve(); };
+                        v.pause = () => { v.paused = true; };
+                        v.parentElement.requestFullscreen = () => {
+                            parent.postMessage('fullscreen requested', '*');
+                            return Promise.resolve();
+                        };
+                        </script>
+                    """.trimIndent() else """
+                        <script>addEventListener('message', e => { if (typeof e.data === 'number' || e.data === 'fullscreen requested') document.title = e.data; });</script>
+                        <iframe src="https://frame.example.test/player"></iframe>
+                    """.trimIndent()
+                    return android.webkit.WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
+                }
+
+                override fun onPageFinished(view: WebView, url: String?) { loaded.countDown() }
+            }
+            view.loadUrl("https://page.example.test/")
+        }
+        try {
+            assertTrue(loaded.await(15, TimeUnit.SECONDS))
+            assertEquals("true", eval(view, "document.querySelector('iframe').contentDocument === null"))
+            assertEquals(false, runAction(playback, Action.STATUS)?.paused)
+            runAction(playback, Action.TOGGLE)
+            assertEquals(true, runAction(playback, Action.STATUS)?.paused)
+            runAction(playback, Action.TOGGLE)
+            assertEquals(false, runAction(playback, Action.STATUS)?.paused)
+            runAction(playback, Action.BACK)
+            runAction(playback, Action.STATUS)
+            assertEquals("\"15\"", eval(view, "document.title"))
+            runAction(playback, Action.FORWARD)
+            runAction(playback, Action.STATUS)
+            assertEquals("\"25\"", eval(view, "document.title"))
+            val timeline = runAction(playback, Action.STATUS)
+            assertEquals(25.0, timeline?.position)
+            assertEquals(0.0, timeline?.start)
+            assertEquals(60.0, timeline?.end)
+            runAction(playback, Action.SEEK, 45.0)
+            assertEquals(45.0, runAction(playback, Action.STATUS)?.position)
+            runAction(playback, Action.FINE_BACK)
+            assertEquals(44.0, runAction(playback, Action.STATUS)?.position)
+            runAction(playback, Action.FINE_FORWARD)
+            assertEquals(45.0, runAction(playback, Action.STATUS)?.position)
+            runAction(playback, Action.SPEED, 3.0)
+            assertEquals(3.0, runAction(playback, Action.STATUS)?.speed)
+            assertEquals(false, runAction(playback, Action.STATUS)?.muted)
+            runAction(playback, Action.TOGGLE_MUTE)
+            assertEquals(true, runAction(playback, Action.STATUS)?.muted)
+            runAction(playback, Action.TOGGLE_MUTE)
+            assertEquals(false, runAction(playback, Action.STATUS)?.muted)
+            runAction(playback, Action.FULLSCREEN)
+            runAction(playback, Action.STATUS)
+            assertEquals("\"fullscreen requested\"", eval(view, "document.title"))
+        } finally {
+            instrumentation.runOnMainSync { view.destroy() }
+        }
+    }
+
+    private val time = "document.querySelector('iframe').contentDocument.body.shadowRoot.querySelector('video').currentTime"
+
+    private fun eval(view: WebView, script: String): String? = await { result ->
+        view.evaluateJavascript(script) { result(it) }
+    }
+
+    private fun runAction(playback: BrowserPlayback, action: Action, value: Double? = null): BrowserPlayback.State? =
+        await { playback.update(action, value, it) }
+
+    private fun <T> await(start: ((T?) -> Unit) -> Unit): T? {
+        val done = CountDownLatch(1)
+        var value: T? = null
+        instrumentation.runOnMainSync {
+            start { value = it; done.countDown() }
+        }
+        assertTrue(done.await(10, TimeUnit.SECONDS))
+        return value
+    }
+}

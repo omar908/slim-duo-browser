@@ -36,6 +36,8 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
 import com.squirrelly.slimbrowser.ui.bottomscreen.LinkNavigatorModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.SettingsModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPlayback
+import com.squirrelly.slimbrowser.ui.bottomscreen.PlaybackModule
 import com.squirrelly.slimbrowser.privacy.*
 import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
@@ -92,6 +94,7 @@ open class MainActivity : AppCompatActivity() {
     private var moduleSheet: com.google.android.material.bottomsheet.BottomSheetDialog? = null
     private var moduleSheetHost: com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost? = null
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
+    private val browserPlayback = BrowserPlayback { if (tearingDown || !::webView.isInitialized) null else webView }
     // Register new built-in modules here; display/window code is independent of their UI.
     private val bottomScreenModules: List<BottomScreenModule> by lazy {
         listOf(LinkNavigatorModule(linkNavigatorViewModel), SettingsModule(privacyProfile, privacyPage,
@@ -100,7 +103,10 @@ open class MainActivity : AppCompatActivity() {
                     if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
                         applyPendingSettings(leavingSettings = true)
                 }
-            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }))
+            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }),
+            PlaybackModule(browserPlayback, { customView != null }, {
+                if (customView != null) webView.webChromeClient?.onHideCustomView()
+            }, window))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -499,6 +505,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun setupWebView(swipeRefresh: SwipeRefreshLayout? = null) {
+        browserPlayback.install(webView)
         // Use a modern, specific User-Agent (Pixel 8) to look like a real device
         val pixel8UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230805.019; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 Mobile Safari/537.36"
 
@@ -588,6 +595,7 @@ open class MainActivity : AppCompatActivity() {
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tearingDown) return
                 super.onPageStarted(view, url, favicon)
+                browserPlayback.clearFrameTarget()
                 url?.let {
                     preparePageContext(it)
                     applyDocumentScriptPolicy()
@@ -756,10 +764,16 @@ open class MainActivity : AppCompatActivity() {
                 val customViewContainer = findViewById<android.widget.FrameLayout>(R.id.customViewContainer)
                 customViewContainer.addView(view)
                 customViewContainer.visibility = View.VISIBLE
-                findViewById<View>(R.id.swipeRefreshLayout).visibility = View.GONE // Hide browser
+                // The opaque custom view covers the browser. Keep WebView attached and visible
+                // underneath so the secondary Playback module can still query its renderer.
+                findViewById<View>(R.id.swipeRefreshLayout).importantForAccessibility =
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 findViewById<View>(R.id.activeStatusBar).visibility = View.GONE // Hide status bar
                 
                 hideSystemUI()
+                if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+                    setupNavigatorForMode(currentDisplayMode, findViewById(R.id.linkNavigatorPanel))
+                }
             }
 
             override fun onHideCustomView() {
@@ -767,7 +781,8 @@ open class MainActivity : AppCompatActivity() {
                 val customViewContainer = findViewById<android.widget.FrameLayout>(R.id.customViewContainer)
                 customViewContainer.removeView(customView)
                 customViewContainer.visibility = View.GONE
-                findViewById<View>(R.id.swipeRefreshLayout).visibility = View.VISIBLE // Show browser
+                findViewById<View>(R.id.swipeRefreshLayout).importantForAccessibility =
+                    View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 findViewById<View>(R.id.activeStatusBar).visibility = View.VISIBLE // Show status bar
                 
                 customView = null
@@ -1684,7 +1699,8 @@ open class MainActivity : AppCompatActivity() {
                 coordinator?.visibility = View.GONE
 
                 val secondaryDisplay = displayModeHelper.getSecondaryDisplay()
-                if (secondaryDisplay != null && (bottomScreenPresentation == null || bottomScreenPresentation?.display != secondaryDisplay)) {
+                if (secondaryDisplay != null &&
+                    (bottomScreenPresentation?.isShowing != true || bottomScreenPresentation?.display != secondaryDisplay)) {
                     bottomScreenPresentation?.dismiss()
                     bottomScreenPresentation = BottomScreenPresentation.createAndShow(
                         outerContext = this,

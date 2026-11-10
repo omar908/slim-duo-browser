@@ -141,3 +141,34 @@ For future regression checks: launch, check top/bottom placement, search and tap
 ## Future extensions
 
 Separately installed plugins still require discovery, permissions/user consent, a versioned external contract, supported browser actions, and a policy for which app owns the secondary window. This built-in module interface does not grant arbitrary external apps access to the host or load their code.
+
+## Playback prototype
+
+Playback checks the top-screen WebView while the module is mounted. It prefers a
+playing HTML video, including video in an open shadow root or an embedded frame.
+When WebView supports document-start scripts and frame messaging, the prototype
+asks each frame to inspect its own document. Only status is reported to the app,
+and commands go back to the selected frame. The controls toggle playback and
+seek ±10 seconds within the available seek ranges. Pages with JavaScript disabled
+remain unavailable. Switching tools stops status checks and clears the selected
+frame without sending a pause command.
+
+On Thor, start an HTML video, select Playback, and check pause, resume and both
+seek directions. While the video is playing, switch to Links, then Settings
+without changing anything, then back to Playback. Check that the top video kept
+playing and the controls still reflect it. The timeline previews the requested time during a drag and seeks on release. Use the ±1-second buttons for fine adjustments, and select 1×, 1.5×, 2×, 3×, or 4× from the speed menu. The timeline uses the available seek range.
+
+Thor validation on anikototv.to confirmed play/pause, ±10-second seeking, and continued playback when switching modules.
+The Thor also validated timeline scrubbing, ±1-second seeking, and speed changes.
+Thor testing confirmed fullscreen entry and exit and pull-down fine scrubbing.
+If prompted when entering fullscreen, tap the video itself on the top screen.
+During a scrub, the timeline shows the target time and the signed offset from
+the playback position at the start of the drag.
+
+Thor testing confirmed top-screen brightness, media volume, and the larger scrub preview.
+
+Thor testing confirmed the 5% brightness and media volume wheels and the floating scrub overlay.
+
+Thor testing confirmed the horizontal brightness and media volume wheels, their divider, and mute and unmute for the active video.
+
+Thor testing confirmed that site controls remain visible in fullscreen and verified the rounded Playback buttons and mute color.

@@ -1,0 +1,232 @@
+package com.squirrelly.slimbrowser.ui.bottomscreen
+
+import android.os.Handler
+import android.os.Looper
+import android.webkit.WebView
+import androidx.webkit.JavaScriptReplyProxy
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import java.util.UUID
+import org.json.JSONObject
+
+internal class BrowserPlayback(private val currentView: () -> WebView?) {
+    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE }
+
+    data class State(
+        val paused: Boolean?, val canSeek: Boolean, val inaccessibleFrame: Boolean = false,
+        val position: Double? = null, val start: Double? = null, val end: Double? = null,
+        val speed: Double? = null, val muted: Boolean? = null
+    )
+
+    private fun readState(data: JSONObject) = State(
+        if (data.isNull("paused")) null else data.getBoolean("paused"),
+        data.getBoolean("canSeek"), data.optBoolean("inaccessibleFrame"),
+        data.optDouble("position").takeIf { it.isFinite() && it >= 0 },
+        data.optDouble("start").takeIf { it.isFinite() && it >= 0 },
+        data.optDouble("end").takeIf { it.isFinite() && it >= 0 },
+        data.optDouble("speed").takeIf { it.isFinite() && it > 0 },
+        if (data.isNull("muted")) null else data.getBoolean("muted")
+    )
+
+    private data class Frame(val reply: JavaScriptReplyProxy, val state: State)
+
+    private val handler = Handler(Looper.getMainLooper())
+    private var installedView: WebView? = null
+    private var probe: String? = null
+    private var candidate: Frame? = null
+    private var target: Frame? = null
+
+    fun install(view: WebView) {
+        if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
+            !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
+
+        // This bridge exposes only status intake and sends fixed media commands back to the reporting frame.
+        val origins = setOf("*")
+        WebViewCompat.addWebMessageListener(view, "slimPlaybackFrame", origins) { source, message, origin, main, reply ->
+            val token = probe ?: return@addWebMessageListener
+            if (main || origin.scheme !in listOf("http", "https") ||
+                source !== currentView() || !source.settings.javaScriptEnabled) return@addWebMessageListener
+            val payload = message.data ?: return@addWebMessageListener
+            if (payload.length > 512 || !payload.startsWith("$token:")) return@addWebMessageListener
+            val state = runCatching { readState(JSONObject(payload.substringAfter(':'))) }.getOrNull()
+                ?: return@addWebMessageListener
+            if (state.paused == null) return@addWebMessageListener
+            val previous = candidate
+            if (previous == null || (previous.state.paused == true && state.paused == false) ||
+                (previous.state.paused == state.paused && target?.reply === reply)) {
+                candidate = Frame(reply, state)
+            }
+        }
+        WebViewCompat.addDocumentStartJavaScript(view, frameScript, origins)
+        installedView = view
+    }
+
+    fun clearFrameTarget() {
+        probe = null
+        candidate = null
+        target = null
+    }
+
+    fun update(action: Action, value: Double? = null, result: (State?) -> Unit) {
+        if ((action == Action.SEEK && (value == null || !value.isFinite() || value < 0)) ||
+            (action == Action.SPEED && value !in speeds)) {
+            result(null)
+            return
+        }
+        val view = currentView()
+        if (view == null || !view.settings.javaScriptEnabled) {
+            clearFrameTarget()
+            result(null)
+            return
+        }
+        val url = view.url
+        if (action != Action.STATUS) {
+            val frame = target
+            if (frame != null) {
+                frame.reply.postMessage(if (value == null) action.name else "${action.name}:$value")
+                result(frame.state)
+                return
+            }
+        }
+        val token = if (action == Action.STATUS && installedView === view) UUID.randomUUID().toString() else null
+        if (token != null) {
+            probe = token
+            candidate = null
+        }
+        val broadcast = if (token == null) "" else """
+            for (let i = 0; i < frames.length; i++) frames[i].postMessage('slim-playback:$token', '*');
+        """
+        view.evaluateJavascript(script(action, value, broadcast)) { response ->
+            if (currentView() !== view || view.url != url || !view.settings.javaScriptEnabled) {
+                result(null)
+                return@evaluateJavascript
+            }
+            val local = runCatching { readState(JSONObject(response)) }.getOrNull()
+            if (token == null) {
+                result(local)
+                return@evaluateJavascript
+            }
+            // Frame replies travel asynchronously across renderer boundaries.
+            handler.postDelayed({
+                if (probe != token || currentView() !== view || view.url != url || !view.settings.javaScriptEnabled) {
+                    result(null)
+                } else {
+                    val frame = candidate
+                    target = frame?.takeIf {
+                        local?.paused != false && (local?.paused == null || it.state.paused == false || target?.reply === it.reply)
+                    }
+                    probe = null
+                    candidate = null
+                    result(target?.state ?: local)
+                }
+            }, 250)
+        }
+    }
+
+    companion object {
+        val speeds = listOf(1.0, 1.5, 2.0, 3.0, 4.0)
+
+        private val frameScript: String
+            get() = """
+            (() => {
+                if (window === window.top || !window.slimPlaybackFrame) return;
+                const bridge = window.slimPlaybackFrame;
+                const media = $mediaFunction;
+                window.addEventListener('message', event => {
+                    if (event.source !== window.parent || typeof event.data !== 'string' ||
+                        !/^slim-playback:[0-9a-f-]{36}$/.test(event.data)) return;
+                    for (let i = 0; i < frames.length; i++) frames[i].postMessage(event.data, '*');
+                    const state = media('STATUS', false);
+                    if (state.paused !== null) {
+                        bridge.postMessage(event.data.slice(14) + ':' + JSON.stringify(state));
+                    }
+                });
+                bridge.onmessage = event => {
+                    const [action, argument] = event.data.split(':');
+                    media(action, false, Number(argument));
+                };
+            })();
+        """.trimIndent()
+
+        private val mediaFunction = """
+            ((action, includeFrames, value) => {
+                const videos = [];
+                let inaccessibleFrame = false;
+                function collect(root) {
+                    for (const element of root.querySelectorAll('*')) {
+                        if (element.localName === 'video') videos.push(element);
+                        if (element.shadowRoot) collect(element.shadowRoot);
+                        if (includeFrames && (element.localName === 'iframe' || element.localName === 'frame')) {
+                            if (element.contentDocument) collect(element.contentDocument);
+                            else if (element.contentWindow) inaccessibleFrame = true;
+                        }
+                    }
+                }
+                collect(document);
+                const usable = videos.filter(video => video.readyState >= 1 && !video.ended);
+                const video = usable.find(video => !video.paused)
+                    || usable.find(video => video.currentTime > 0) || usable[0];
+                if (!video) return { paused: null, canSeek: false, inaccessibleFrame };
+                const canSeek = video.seekable.length > 0;
+                switch (action) {
+                    case 'TOGGLE_MUTE':
+                        video.muted = !video.muted;
+                        break;
+                    case 'FULLSCREEN':
+                        // Site controls often sit beside the video inside the player wrapper.
+                        const player = video.closest(
+                            '.jwplayer, .video-js, .plyr, .artplayer-app, .dplayer, .fluid_video_wrapper, [data-shaka-player-container]'
+                        ) || video;
+                        if (player.requestFullscreen) player.requestFullscreen().catch(() => {
+                            const frameWindow = video.ownerDocument.defaultView;
+                            const retry = event => {
+                                if (!event.isTrusted || !video.isConnected) return;
+                                frameWindow.removeEventListener('click', retry, true);
+                                player.requestFullscreen().catch(() => {});
+                            };
+                            frameWindow.addEventListener('click', retry, true);
+                            frameWindow.setTimeout(() => frameWindow.removeEventListener('click', retry, true), 5000);
+                        });
+                        break;
+                    case 'TOGGLE':
+                        if (video.paused) video.play().catch(() => {});
+                        else video.pause();
+                        break;
+                    case 'SPEED':
+                        if ([1, 1.5, 2, 3, 4].includes(value)) video.playbackRate = value;
+                        break;
+                    case 'SEEK':
+                    case 'FINE_BACK':
+                    case 'FINE_FORWARD':
+                    case 'BACK':
+                    case 'FORWARD':
+                        if (canSeek) {
+                            const offsets = {BACK: -10, FORWARD: 10, FINE_BACK: -1, FINE_FORWARD: 1};
+                            const target = action === 'SEEK' ? value : video.currentTime + offsets[action];
+                            if (!Number.isFinite(target)) break;
+                            let closest = null;
+                            for (let i = 0; i < video.seekable.length; i++) {
+                                const time = Math.max(video.seekable.start(i), Math.min(target, video.seekable.end(i)));
+                                if (closest === null || Math.abs(time - target) < Math.abs(closest - target)) closest = time;
+                            }
+                            if (closest !== null) video.currentTime = closest;
+                        }
+                        break;
+                }
+                return {
+                    paused: video.paused, canSeek, position: video.currentTime,
+                    start: canSeek ? video.seekable.start(0) : null,
+                    end: canSeek ? video.seekable.end(video.seekable.length - 1) : null,
+                    speed: video.playbackRate, muted: video.muted
+                };
+            })
+        """.trimIndent()
+
+        private fun script(action: Action, value: Double?, broadcast: String) = """
+            (() => {
+                $broadcast
+                return ($mediaFunction)('${action.name}', true, ${value?.takeIf { it.isFinite() } ?: "null"});
+            })();
+        """.trimIndent()
+    }
+}
