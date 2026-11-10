@@ -1,53 +1,85 @@
 package com.squirrelly.slimbrowser.ui.bottomscreen
 
 import android.content.Context
-import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
-import androidx.core.widget.doAfterTextChanged
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
-import androidx.recyclerview.widget.LinearLayoutManager
-import androidx.recyclerview.widget.RecyclerView
-import com.google.android.material.textfield.TextInputEditText
+import androidx.savedstate.SavedStateRegistryOwner
 import com.squirrelly.slimbrowser.R
-import com.squirrelly.slimbrowser.ui.LinkNavigatorAdapter
 import com.squirrelly.slimbrowser.ui.LinkNavigatorViewModel
+import com.squirrelly.slimbrowser.ui.NavigatorItem
 
-/** First host module: page links, grouped search, and navigation on the main display. */
-class LinkNavigatorModule(private val viewModel: LinkNavigatorViewModel) : BottomScreenModule {
+/** Shows extracted page links and routes selections to the browser. */
+class LinkNavigatorModule(
+    private val viewModel: LinkNavigatorViewModel,
+    private val savedStateOwner: SavedStateRegistryOwner
+) : BottomScreenModule {
     override val id = ID
     override val titleRes = R.string.bottom_screen_links
 
-    override fun createView(
-        context: Context,
-        parent: ViewGroup,
-        lifecycleOwner: LifecycleOwner,
-        services: BottomScreenServices
-    ): View {
-        val themedContext = moduleThemeContext(context)
-        val panel = LayoutInflater.from(themedContext).inflate(R.layout.panel_link_navigator, parent, false)
-        panel.findViewById<View>(R.id.sheetDragHandle).visibility = View.GONE
-        panel.findViewById<View>(R.id.btnCloseNavigator).visibility = View.GONE
-        val adapter = LinkNavigatorAdapter { services.openUrl(it.href) }
-        panel.findViewById<RecyclerView>(R.id.rvLinks).apply {
-            layoutManager = LinearLayoutManager(themedContext)
-            this.adapter = adapter
-        }
-        panel.findViewById<TextInputEditText>(R.id.etLinkSearch).apply {
-            setText(viewModel.query)
-            doAfterTextChanged { viewModel.setQuery(it?.toString() ?: "") }
-        }
+    override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
+                            services: BottomScreenServices): View {
+        var status by mutableStateOf(BrowserPageState.Status.IDLE)
+        var links by mutableStateOf<List<NavigatorItem>>(emptyList())
+        viewModel.displayItems.observe(lifecycleOwner) { links = it }
         services.page.observe(lifecycleOwner) { page ->
-            panel.findViewById<View>(R.id.tvScriptsDisabledNotice).visibility =
-                if (page.status == BrowserPageState.Status.SCRIPTS_DISABLED) View.VISIBLE else View.GONE
-            viewModel.setLoading(page.status == BrowserPageState.Status.LOADING)
+            status = page.status
+            viewModel.setLoading(status == BrowserPageState.Status.LOADING)
             viewModel.loadLinks(page.links)
         }
-        viewModel.displayItems.observe(lifecycleOwner) { adapter.submitList(it) }
-        viewModel.isLoading.observe(lifecycleOwner) { loading ->
-            panel.findViewById<View>(R.id.shimmerGroup).visibility = if (loading) View.VISIBLE else View.GONE
+        return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
+            var query by remember { mutableStateOf(viewModel.query) }
+            Column(Modifier.padding(12.dp)) {
+                OutlinedTextField(
+                    value = query,
+                    onValueChange = {
+                        query = it
+                        viewModel.setQuery(it)
+                    },
+                    label = { Text("Search links") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
+                )
+                when (status) {
+                    BrowserPageState.Status.LOADING -> LinearProgressIndicator(Modifier.fillMaxWidth())
+                    BrowserPageState.Status.SCRIPTS_DISABLED -> Text("Page links are unavailable while JavaScript is blocked.")
+                    else -> if (links.isEmpty()) Text("No links found")
+                }
+                LazyColumn {
+                    items(links) { item ->
+                        when (item) {
+                            is NavigatorItem.Header -> Text(item.title,
+                                Modifier.padding(vertical = 8.dp), style = MaterialTheme.typography.titleSmall)
+                            is NavigatorItem.LinkRow -> {
+                                val link = item.link
+                                ModuleListItem(
+                                    headlineContent = { Text(link.text.ifBlank { link.href }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                                    supportingContent = { Text(link.href, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+                                    trailingContent = if (link.isExternal) ({ Text("↗") }) else null,
+                                    onClick = { services.openUrl(link.href) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
-        return panel
     }
 
     companion object { const val ID = "links" }
