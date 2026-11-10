@@ -13,7 +13,8 @@ internal class TabsModule(
     override val titleRes = R.string.bottom_screen_tabs
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
-                            services: BottomScreenServices): View = createTabs(context, parent, lifecycleOwner, services)
+                            services: BottomScreenServices): View =
+        createTabs(moduleThemeContext(context), parent, lifecycleOwner, services)
 
     companion object { const val ID = "tabs" }
 }

@@ -1,0 +1,11 @@
+<resources>
+    <color name="module_surface">#111318</color>
+    <color name="module_container">#202631</color>
+    <color name="module_on_surface">#E2E6EF</color>
+    <color name="module_on_variant">#C1C7D4</color>
+    <color name="module_primary">#ACC7FF</color>
+    <color name="module_on_primary">#072C63</color>
+    <color name="module_primary_container">#234578</color>
+    <color name="module_on_primary_container">#D8E5FF</color>
+    <color name="module_outline">#9099A9</color>
+</resources>

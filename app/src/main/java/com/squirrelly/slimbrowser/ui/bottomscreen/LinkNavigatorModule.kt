@@ -24,12 +24,13 @@ class LinkNavigatorModule(private val viewModel: LinkNavigatorViewModel) : Botto
         lifecycleOwner: LifecycleOwner,
         services: BottomScreenServices
     ): View {
-        val panel = LayoutInflater.from(context).inflate(R.layout.panel_link_navigator, parent, false)
+        val themedContext = moduleThemeContext(context)
+        val panel = LayoutInflater.from(themedContext).inflate(R.layout.panel_link_navigator, parent, false)
         panel.findViewById<View>(R.id.sheetDragHandle).visibility = View.GONE
         panel.findViewById<View>(R.id.btnCloseNavigator).visibility = View.GONE
         val adapter = LinkNavigatorAdapter { services.openUrl(it.href) }
         panel.findViewById<RecyclerView>(R.id.rvLinks).apply {
-            layoutManager = LinearLayoutManager(context)
+            layoutManager = LinearLayoutManager(themedContext)
             this.adapter = adapter
         }
         panel.findViewById<TextInputEditText>(R.id.etLinkSearch).apply {

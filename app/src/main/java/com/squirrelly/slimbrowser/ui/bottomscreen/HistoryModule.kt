@@ -4,8 +4,6 @@ import android.content.Context
 import android.text.format.DateUtils
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,15 +13,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
-import androidx.compose.material3.Divider
-import androidx.compose.material3.ListItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -61,7 +55,7 @@ internal class HistoryModule(
         setViewTreeSavedStateRegistryOwner(savedStateOwner)
         setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(lifecycleOwner))
         setContent {
-            MaterialTheme(colorScheme = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()) {
+            ModuleMaterialTheme {
                 Surface(Modifier.fillMaxSize()) {
                     HistoryContent(history(), services::openUrl)
                 }
@@ -133,13 +127,12 @@ private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
                 if (groups.isEmpty()) Text("No browsing history")
                 LazyColumn {
                     items(groups, key = { it.domain }) { group ->
-                        ListItem(
+                        ModuleListItem(
                             headlineContent = { Text(group.domain) },
                             supportingContent = { Text("${group.lastTitle} · ${group.visitCount}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             trailingContent = { TextButton(onClick = { deleteDomain = group.domain }) { Text("Delete") } },
-                            modifier = Modifier.clickable { domain = group.domain }
+                            onClick = { domain = group.domain }
                         )
-                        Divider()
                     }
                 }
             }
@@ -162,16 +155,15 @@ private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
                             }) { Text(if (section in collapsed) "▸ $section" else "▾ $section") }
                         }
                         if (section == null || section !in collapsed) items(entries) { page ->
-                        ListItem(
+                        ModuleListItem(
                             headlineContent = { Text(page.title.ifBlank { page.url }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = { Text(page.url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             trailingContent = {
                                 Text(DateUtils.getRelativeTimeSpanString(page.timestamp, System.currentTimeMillis(),
                                     DateUtils.MINUTE_IN_MILLIS).toString())
                             },
-                            modifier = Modifier.clickable { openUrl(page.url) }
+                            onClick = { openUrl(page.url) }
                         )
-                        Divider()
                         }
                     }
                 }

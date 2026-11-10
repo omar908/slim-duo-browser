@@ -5,7 +5,7 @@
     android:orientation="vertical"
     android:clickable="true"
     android:focusable="true"
-    android:background="?attr/selectableItemBackground"
+    style="@style/Widget.SlimBrowser.ModuleRow"
     android:paddingStart="16dp"
     android:paddingEnd="16dp"
     android:paddingTop="10dp"
@@ -23,7 +23,7 @@
             android:layout_height="wrap_content"
             android:layout_weight="1"
             android:textSize="15sp"
-            android:textColor="@android:color/white"
+            android:textColor="@color/module_on_surface"
             android:ellipsize="end"
             android:maxLines="2" />
 
@@ -34,7 +34,7 @@
             android:layout_marginStart="8dp"
             android:text="↗"
             android:textSize="14sp"
-            android:textColor="#60FFFFFF"
+            android:textColor="@color/module_on_variant"
             android:visibility="gone" />
 
     </LinearLayout>
@@ -45,7 +45,7 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="2dp"
         android:textSize="12sp"
-        android:textColor="#50FFFFFF"
+        android:textColor="@color/module_on_variant"
         android:ellipsize="middle"
         android:singleLine="true" />
 
