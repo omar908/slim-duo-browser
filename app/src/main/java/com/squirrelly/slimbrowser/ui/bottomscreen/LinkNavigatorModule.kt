@@ -6,7 +6,6 @@ import android.view.ViewGroup
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -61,7 +60,7 @@ class LinkNavigatorModule(
                     BrowserPageState.Status.SCRIPTS_DISABLED -> Text("Page links are unavailable while JavaScript is blocked.")
                     else -> if (links.isEmpty()) Text("No links found")
                 }
-                LazyColumn {
+                ModuleScrollableList {
                     items(links) { item ->
                         when (item) {
                             is NavigatorItem.Header -> Text(item.title,

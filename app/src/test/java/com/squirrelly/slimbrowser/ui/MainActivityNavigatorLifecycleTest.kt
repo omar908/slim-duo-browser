@@ -3,10 +3,11 @@ package com.squirrelly.slimbrowser.ui
 import android.os.Looper
 import android.view.View
 import androidx.lifecycle.ViewModelProvider
-import com.google.android.material.textfield.TextInputEditText
+import androidx.compose.ui.platform.ComposeView
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenPresentation
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
+import com.squirrelly.slimbrowser.ui.bottomscreen.LinkNavigatorModule
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -38,7 +39,9 @@ class MainActivityNavigatorLifecycleTest {
             assertNotNull("Secondary panel should be created at launch", original)
             assertTrue(original!!.isShowing)
 
-            original.findViewById<TextInputEditText>(R.id.etLinkSearch).setText("retained query")
+            assertNotNull(original.window?.decorView?.findViewWithTag<ComposeView>(LinkNavigatorModule.ID))
+            val links = ViewModelProvider(activity)[LinkNavigatorViewModel::class.java]
+            links.setQuery("retained query")
             val page = ViewModelProvider(activity)[BottomScreenViewModel::class.java].page
             var previous = original
             repeat(3) {
@@ -53,7 +56,8 @@ class MainActivityNavigatorLifecycleTest {
                 assertNotSame(previous, restored)
                 assertTrue(restored!!.isShowing)
                 assertTrue(page.hasActiveObservers())
-                assertEquals("retained query", restored.findViewById<TextInputEditText>(R.id.etLinkSearch).text.toString())
+                assertNotNull(restored.window?.decorView?.findViewWithTag<ComposeView>(LinkNavigatorModule.ID))
+                assertEquals("retained query", links.query)
                 assertEquals(View.GONE, activity.findViewById<View>(R.id.navigatorCoordinator).visibility)
                 previous = restored
             }
