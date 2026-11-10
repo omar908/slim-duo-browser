@@ -969,6 +969,7 @@ open class MainActivity : AppCompatActivity() {
                 tvUrl.text = host
 
                 if (index == TabManager.currentTabIndex) {
+                    row.isActivated = true
                     indicator.visibility = View.VISIBLE
                 }
 

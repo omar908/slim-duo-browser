@@ -40,11 +40,15 @@ internal class PlaybackModule(
         lifecycleOwner: LifecycleOwner,
         services: BottomScreenServices
     ): View {
-        val panel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val dp = context.resources.displayMetrics.density
+        val themedContext = moduleThemeContext(context)
+        val panel = LinearLayout(themedContext).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(androidx.core.content.ContextCompat.getColor(themedContext, R.color.module_surface))
+        }
+        val dp = themedContext.resources.displayMetrics.density
         val inset = (12 * dp).toInt()
         panel.setPadding(inset, inset, inset, inset)
-        val preview = TextView(context).apply {
+        val preview = TextView(themedContext).apply {
             visibility = View.GONE
             textSize = 28f
             gravity = Gravity.CENTER
@@ -53,31 +57,31 @@ internal class PlaybackModule(
             setPadding((20 * dp).toInt(), (8 * dp).toInt(), (20 * dp).toInt(), (8 * dp).toInt())
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         }
-        val status = TextView(context).apply {
-            setTextColor(androidx.core.content.ContextCompat.getColorStateList(context, R.color.settings_text))
+        val status = TextView(themedContext).apply {
+            setTextColor(androidx.core.content.ContextCompat.getColorStateList(themedContext, R.color.module_on_surface))
             setText(R.string.playback_unavailable)
             textSize = 14f
         }
         panel.addView(status)
-        val time = TextView(context).apply {
+        val time = TextView(themedContext).apply {
             setTextColor(status.textColors)
             minLines = 1
             textSize = 20f
         }
-        val timeline = SeekBar(context).apply {
+        val timeline = SeekBar(themedContext).apply {
             max = 10000
             isEnabled = false
-            contentDescription = context.getString(R.string.playback_timeline)
+            contentDescription = themedContext.getString(R.string.playback_timeline)
         }
         panel.addView(timeline)
         panel.addView(time, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val row = LinearLayout(context)
+        val row = LinearLayout(themedContext)
         row.gravity = Gravity.CENTER_VERTICAL
         panel.addView(row)
-        val fineRow = LinearLayout(context)
+        val fineRow = LinearLayout(themedContext)
         panel.addView(fineRow)
-        fun button(label: Int, container: LinearLayout = row): Button = com.google.android.material.button.MaterialButton(context).apply {
+        fun button(label: Int, container: LinearLayout = row): Button = com.google.android.material.button.MaterialButton(themedContext).apply {
             setText(label)
             isEnabled = false
             isAllCaps = false
@@ -106,7 +110,7 @@ internal class PlaybackModule(
         val fineBack = button(R.string.playback_fine_back, fineRow)
         val speed = button(R.string.playback_speed, fineRow)
         val fineForward = button(R.string.playback_fine_forward, fineRow)
-        val fullscreenRow = LinearLayout(context)
+        val fullscreenRow = LinearLayout(themedContext)
         panel.addView(fullscreenRow)
         val fullscreen = button(R.string.playback_fullscreen, fullscreenRow)
         val mute = button(R.string.playback_mute, fullscreenRow)
@@ -116,21 +120,21 @@ internal class PlaybackModule(
         browserWindow?.let { window ->
             val adjustments = button(R.string.playback_adjustments, fullscreenRow)
             adjustments.isEnabled = true
-            val sliders = LinearLayout(context).apply {
+            val sliders = LinearLayout(themedContext).apply {
                 orientation = LinearLayout.VERTICAL
                 visibility = View.GONE
             }
             panel.addView(sliders)
-            val audio = context.getSystemService(AudioManager::class.java)
+            val audio = themedContext.getSystemService(AudioManager::class.java)
             val stream = AudioManager.STREAM_MUSIC
             val minimum = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
-            val wheels = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+            val wheels = LinearLayout(themedContext).apply { orientation = LinearLayout.VERTICAL }
             sliders.addView(wheels)
             val volumeSteps = audio.getStreamMaxVolume(stream) - minimum
             val brightness = addPercentWheel(wheels, R.string.playback_brightness) { percent ->
                 window.attributes = window.attributes.apply { screenBrightness = percent.coerceAtLeast(1) / 100f }
             }
-            wheels.addView(View(context).apply {
+            wheels.addView(View(themedContext).apply {
                 setBackgroundColor(status.textColors.defaultColor)
                 alpha = 0.3f
             }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp.toInt().coerceAtLeast(1)))
@@ -142,10 +146,10 @@ internal class PlaybackModule(
             fun syncBrightness() {
                 val override = window.attributes.screenBrightness
                 val fraction = if (override >= 0f) override.toDouble()
-                else Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255.0
+                else Settings.System.getInt(themedContext.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255.0
                 brightness.value = kotlin.math.round(fraction * 20).toInt().coerceIn(0, 20)
             }
-            sliders.addView(Button(context).apply {
+            sliders.addView(Button(themedContext).apply {
                 setText(R.string.playback_system_brightness)
                 setOnClickListener {
                     window.attributes = window.attributes.apply {
@@ -166,8 +170,9 @@ internal class PlaybackModule(
                 }
             }
         }
-        val diagnosticsToggle = Button(context).apply { setText(R.string.playback_show_diagnostics) }
-        val diagnostics = TextView(context).apply {
+        val diagnosticsToggle = com.google.android.material.button.MaterialButton(themedContext, null,
+            com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { setText(R.string.playback_show_diagnostics) }
+        val diagnostics = TextView(themedContext).apply {
             setTextColor(status.textColors)
             visibility = View.GONE
         }
@@ -175,7 +180,7 @@ internal class PlaybackModule(
         panel.addView(diagnostics)
         var latestCounts: Pair<Long, Long>? = null
         var baseline: Pair<Long, Long>? = null
-        val resetDiagnostics = Button(context).apply {
+        val resetDiagnostics = Button(themedContext).apply {
             setText(R.string.playback_reset_diagnostics)
             visibility = View.GONE
         }
@@ -195,7 +200,7 @@ internal class PlaybackModule(
         var dragStartPosition: Double? = null
 
         fun showTime(position: Double, range: ClosedFloatingPointRange<Double>) {
-            time.text = context.getString(R.string.playback_time,
+            time.text = themedContext.getString(R.string.playback_time,
                 DateUtils.formatElapsedTime(position.toLong()), DateUtils.formatElapsedTime(range.endInclusive.toLong()))
         }
 
@@ -208,11 +213,11 @@ internal class PlaybackModule(
             if (countsAtReset != null && dropped != null && total != null &&
                 (dropped < countsAtReset.first || total < countsAtReset.second)) baseline = null
             diagnostics.text = listOf(
-                if (dropped != null && total != null) context.getString(R.string.playback_dropped_frames,
+                if (dropped != null && total != null) themedContext.getString(R.string.playback_dropped_frames,
                     dropped - (baseline?.first ?: 0L), total - (baseline?.second ?: 0L))
-                else context.getString(R.string.playback_frames_unavailable),
-                if (buffered != null) context.getString(R.string.playback_buffered_ahead, buffered)
-                else context.getString(R.string.playback_buffer_unavailable)
+                else themedContext.getString(R.string.playback_frames_unavailable),
+                if (buffered != null) themedContext.getString(R.string.playback_buffered_ahead, buffered)
+                else themedContext.getString(R.string.playback_buffer_unavailable)
             ).joinToString("\n")
             status.setText(when {
                 state?.paused == null && state?.inaccessibleFrame == true -> R.string.playback_frame_unavailable
@@ -234,8 +239,8 @@ internal class PlaybackModule(
             val fullscreenActive = isFullscreen()
             fullscreen.setText(if (fullscreenActive) R.string.playback_exit_fullscreen else R.string.playback_fullscreen)
             fullscreen.isEnabled = fullscreenActive || state?.paused != null
-            speed.text = state?.speed?.let { context.getString(R.string.playback_speed_value, it) }
-                ?: context.getString(R.string.playback_speed)
+            speed.text = state?.speed?.let { themedContext.getString(R.string.playback_speed_value, it) }
+                ?: themedContext.getString(R.string.playback_speed)
             val start = state?.start
             val end = state?.end
             val position = state?.position
@@ -262,7 +267,7 @@ internal class PlaybackModule(
         }
         resetDiagnostics.setOnClickListener {
             baseline = latestCounts
-            diagnostics.text = context.getString(R.string.playback_diagnostics_reset)
+            diagnostics.text = themedContext.getString(R.string.playback_diagnostics_reset)
         }
 
         fun refresh(action: Action, value: Double? = null) {
@@ -294,15 +299,15 @@ internal class PlaybackModule(
                 refresh(Action.FULLSCREEN)
                 handler.postDelayed({
                     if (!isFullscreen() && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                        android.widget.Toast.makeText(context, R.string.playback_fullscreen_tap, android.widget.Toast.LENGTH_SHORT).show()
+                        android.widget.Toast.makeText(themedContext, R.string.playback_fullscreen_tap, android.widget.Toast.LENGTH_SHORT).show()
                     }
                 }, 500)
             }
         }
         speed.setOnClickListener {
-            android.widget.PopupMenu(context, speed).apply {
+            android.widget.PopupMenu(themedContext, speed).apply {
                 BrowserPlayback.speeds.forEachIndexed { index, rate ->
-                    menu.add(0, index, index, context.getString(R.string.playback_speed_value, rate))
+                    menu.add(0, index, index, themedContext.getString(R.string.playback_speed_value, rate))
                 }
                 setOnMenuItemClickListener {
                     refresh(Action.SPEED, BrowserPlayback.speeds[it.itemId])
@@ -335,7 +340,7 @@ internal class PlaybackModule(
                 MotionEvent.ACTION_DOWN -> {
                     dragBounds = bounds ?: return@setOnTouchListener false
                     dragStartPosition = playbackPosition
-                    drag = PlaybackScrubGesture(fraction, event.y, 32 * context.resources.displayMetrics.density)
+                    drag = PlaybackScrubGesture(fraction, event.y, 32 * themedContext.resources.displayMetrics.density)
                     timeline.parent.requestDisallowInterceptTouchEvent(true)
                     timeline.isPressed = true
                 }
@@ -366,9 +371,9 @@ internal class PlaybackModule(
                     val offset = position - start
                     val elapsed = DateUtils.formatElapsedTime(kotlin.math.round(kotlin.math.abs(offset)).toLong())
                     val sign = if (offset < 0) "−" else "+"
-                    preview.text = context.getString(R.string.playback_scrub_offset, targetTime, sign, elapsed)
+                    preview.text = themedContext.getString(R.string.playback_scrub_offset, targetTime, sign, elapsed)
                 }
-                if (gesture.fine) preview.text = context.getString(R.string.playback_fine_time, preview.text)
+                if (gesture.fine) preview.text = themedContext.getString(R.string.playback_fine_time, preview.text)
                 preview.visibility = View.VISIBLE
             }
             true
@@ -382,8 +387,8 @@ internal class PlaybackModule(
                 render(null)
             }
         })
-        return FrameLayout(context).apply {
-            addView(ScrollView(context).apply { addView(panel) }, FrameLayout.LayoutParams(-1, -1))
+        return FrameLayout(themedContext).apply {
+            addView(ScrollView(themedContext).apply { addView(panel) }, FrameLayout.LayoutParams(-1, -1))
             addView(preview, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
                 bottomMargin = (12 * dp).toInt()
             })

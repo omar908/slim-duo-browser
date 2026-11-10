@@ -12,7 +12,7 @@
     <View
         android:layout_width="match_parent"
         android:layout_height="1dp"
-        android:background="#20FFFFFF"
+        android:background="@color/module_container"
         android:layout_marginBottom="4dp" />
 
     <TextView
@@ -21,7 +21,7 @@
         android:layout_height="wrap_content"
         android:textSize="13sp"
         android:textStyle="bold"
-        android:textColor="#80FFFFFF"
+        android:textColor="@color/module_on_variant"
         android:letterSpacing="0.08"
         android:textAllCaps="true" />
 

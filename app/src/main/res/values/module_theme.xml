@@ -1,0 +1,34 @@
+<resources>
+    <color name="module_surface">#F8FAFF</color>
+    <color name="module_container">#EAF0FA</color>
+    <color name="module_on_surface">#191C22</color>
+    <color name="module_on_variant">#414753</color>
+    <color name="module_primary">#345B9D</color>
+    <color name="module_on_primary">#FFFFFF</color>
+    <color name="module_primary_container">#D8E5FF</color>
+    <color name="module_on_primary_container">#102D60</color>
+    <color name="module_outline">#747C8B</color>
+
+    <style name="Theme.SlimBrowser.Module" parent="Theme.Material3.DayNight.NoActionBar">
+        <item name="android:colorBackground">@color/module_surface</item>
+        <item name="android:textColorPrimary">@color/module_on_surface</item>
+        <item name="android:textColorSecondary">@color/module_on_variant</item>
+        <item name="colorSurface">@color/module_surface</item>
+        <item name="colorOnSurface">@color/module_on_surface</item>
+        <item name="colorSurfaceVariant">@color/module_container</item>
+        <item name="colorOnSurfaceVariant">@color/module_on_variant</item>
+        <item name="colorPrimary">@color/module_primary</item>
+        <item name="colorOnPrimary">@color/module_on_primary</item>
+        <item name="colorPrimaryContainer">@color/module_primary_container</item>
+        <item name="colorOnPrimaryContainer">@color/module_on_primary_container</item>
+        <item name="colorOutline">@color/module_outline</item>
+    </style>
+
+    <style name="Widget.SlimBrowser.ModuleRow" parent="">
+        <item name="android:background">@drawable/module_row_background</item>
+        <item name="android:minHeight">56dp</item>
+        <item name="android:layout_marginStart">12dp</item>
+        <item name="android:layout_marginEnd">12dp</item>
+        <item name="android:layout_marginBottom">4dp</item>
+    </style>
+</resources>
