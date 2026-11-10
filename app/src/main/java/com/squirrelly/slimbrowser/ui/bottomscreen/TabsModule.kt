@@ -23,6 +23,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
@@ -56,7 +58,10 @@ internal class TabsModule(
             var undoJob by remember { mutableStateOf<Job?>(null) }
             Column(Modifier.padding(12.dp)) {
                 Text("Tabs (${tabs.size})", style = MaterialTheme.typography.titleMedium)
-                LazyColumn(Modifier.weight(1f).padding(vertical = 8.dp)) {
+                LazyColumn(
+                    Modifier.weight(1f).padding(vertical = 8.dp)
+                        .nestedScroll(rememberNestedScrollInteropConnection())
+                ) {
                     items(tabs, key = { it.id }) { tab ->
                         ModuleListItem(
                             headlineContent = {

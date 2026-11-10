@@ -197,6 +197,7 @@ class SiteControlsHostTest {
         instrumentation.waitForIdleSync()
         main {
             assertTrue(historySheet.isShowing)
+            assertTrue(historySheet.behavior.isDraggable)
             val history = historySheet.window!!.decorView.findViewWithTag<androidx.compose.ui.platform.ComposeView>("history")
             assertTrue(history.hasComposition)
             historySheet.dismiss()
@@ -206,6 +207,7 @@ class SiteControlsHostTest {
             activity.findViewById<View>(R.id.btnTabs).performClick()
             val tabsSheet = sheetField.get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
             assertTrue(tabsSheet.isShowing)
+            assertTrue(tabsSheet.behavior.isDraggable)
             assertNotNull(tabsSheet.window!!.decorView.findViewWithTag<androidx.compose.ui.platform.ComposeView>("tabs"))
             tabsSheet.dismiss()
         }
