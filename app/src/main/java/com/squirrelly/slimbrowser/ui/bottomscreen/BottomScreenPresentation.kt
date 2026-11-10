@@ -9,6 +9,7 @@ import android.util.Log
 import android.view.Display
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.setViewTreeLifecycleOwner
 import com.squirrelly.slimbrowser.R
 
 /** Owns the secondary window; modules only own content within it. */
@@ -18,7 +19,8 @@ class BottomScreenPresentation private constructor(
     private val lifecycleOwner: LifecycleOwner,
     private val modules: List<BottomScreenModule>,
     private val services: BottomScreenServices,
-    private val selectedId: String,
+    private var selectedId: String,
+    private val secure: Boolean,
     private val onSelected: (String) -> Unit
 ) : Presentation(outerContext, display, R.style.Theme_SlimBrowser) {
     private var host: BottomScreenModuleHost? = null
@@ -37,6 +39,8 @@ class BottomScreenPresentation private constructor(
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (secure) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        window?.decorView?.setViewTreeLifecycleOwner(lifecycleOwner)
         // Use Presentation.context so resources and Material theme belong to this display.
         host = BottomScreenModuleHost(context, lifecycleOwner, modules, services, selectedId, onSelected)
         setContentView(host!!)
@@ -56,7 +60,12 @@ class BottomScreenPresentation private constructor(
         super.dismiss()
     }
 
-    fun selectModule(id: String): Boolean = host?.selectModule(id) ?: false
+    fun selectModule(id: String): Boolean {
+        host?.let { return it.selectModule(id) }
+        if (cancelled || modules.none { it.id == id }) return false
+        selectedId = id
+        return true
+    }
 
     companion object {
         private const val TAG = "BottomScreenHost"
@@ -69,10 +78,11 @@ class BottomScreenPresentation private constructor(
             modules: List<BottomScreenModule>,
             services: BottomScreenServices,
             selectedId: String,
+            secure: Boolean = false,
             onSelected: (String) -> Unit
         ): BottomScreenPresentation {
             val presentation = BottomScreenPresentation(
-                outerContext, display, lifecycleOwner, modules, services, selectedId, onSelected
+                outerContext, display, lifecycleOwner, modules, services, selectedId, secure, onSelected
             )
             presentation.handler.post(presentation.showWhenReady)
             return presentation

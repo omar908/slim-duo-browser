@@ -38,4 +38,6 @@
     <string name="playback_buffer_unavailable">Buffered video unavailable</string>
     <string name="playback_reset_diagnostics">Reset frame counters</string>
     <string name="playback_diagnostics_reset">Frame counters reset</string>
+    <string name="bottom_screen_tabs">Tabs</string>
+    <string name="bottom_screen_history">History</string>
 </resources>

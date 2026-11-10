@@ -38,6 +38,9 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.LinkNavigatorModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.SettingsModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPlayback
 import com.squirrelly.slimbrowser.ui.bottomscreen.PlaybackModule
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import com.squirrelly.slimbrowser.ui.bottomscreen.TabsModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.HistoryModule
 import com.squirrelly.slimbrowser.privacy.*
 import com.squirrelly.slimbrowser.network.NetworkManager
 import kotlinx.coroutines.CoroutineScope
@@ -106,7 +109,7 @@ open class MainActivity : AppCompatActivity() {
             }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }),
             PlaybackModule(browserPlayback, { customView != null }, {
                 if (customView != null) webView.webChromeClient?.onHideCustomView()
-            }, window))
+            }, window), TabsModule(::createTabsView), HistoryModule({ historyManager }, this))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -400,18 +403,14 @@ open class MainActivity : AppCompatActivity() {
         
         // Tabs
     findViewById<View>(R.id.btnTabs)?.setOnClickListener {
-        showTabListDialog()
+        openToolsModule(TabsModule.ID)
         closePanel()
     }
 
     // History
     val historyBtn = findViewById<View>(R.id.btnPanelHistory)
         historyBtn.setOnClickListener {
-            val activityClass: Class<out HistoryActivity> = if (isIncognito) IncognitoHistoryActivity::class.java else HistoryActivity::class.java
-            val intent = android.content.Intent(this, activityClass)
-            intent.putExtra("is_incognito", isIncognito) // HistoryActivity specifically looks for this
-            intent.putExtra(EXTRA_IS_INCOGNITO, isIncognito) // For general consistency
-            startActivity(intent)
+            openToolsModule(HistoryModule.ID)
             closePanel()
         }
         
@@ -943,10 +942,10 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun showTabListDialog() {
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_tabs, null)
-        dialog.setContentView(view)
+    private fun createTabsView(context: android.content.Context, parent: android.view.ViewGroup,
+                               owner: androidx.lifecycle.LifecycleOwner, services: BottomScreenServices): View {
+        val inflater = android.view.LayoutInflater.from(context)
+        val view = inflater.inflate(R.layout.dialog_tabs, parent, false)
 
         val container = view.findViewById<android.widget.LinearLayout>(R.id.tabsContainer)
         val tvHeader = view.findViewById<android.widget.TextView>(R.id.tvHeaderTitle)
@@ -955,10 +954,10 @@ open class MainActivity : AppCompatActivity() {
         fun populateList() {
             container.removeAllViews()
             val tabs = TabManager.getTabs()
-            tvHeader.text = "Pseudo Tabs (${tabs.size})"
+            tvHeader.text = "Tabs (${tabs.size})"
 
             tabs.forEachIndexed { index, tab: com.squirrelly.slimbrowser.data.Tab ->
-                val row = layoutInflater.inflate(R.layout.item_tab_row, container, false)
+                val row = inflater.inflate(R.layout.item_tab_row, container, false)
                 
                 val tvTitle = row.findViewById<android.widget.TextView>(R.id.tvTitle)
                 val tvUrl = row.findViewById<android.widget.TextView>(R.id.tvUrl)
@@ -977,16 +976,14 @@ open class MainActivity : AppCompatActivity() {
                 row.setOnClickListener {
                     TabManager.switchTo(index)
                     val current = TabManager.getCurrentTab()
-                    if (current != null) loadBrowserUrl(current.url)
+                    if (current != null) services.openUrl(current.url)
                     if (!isIncognito) TabManager.saveState(this@MainActivity)
                     refreshTabsUI()
-                    dialog.dismiss()
+                    populateList()
                 }
 
                 // Close Tab with Undo
                 btnClose.setOnClickListener {
-                    val closedIndex = index
-                    val closedTab = tab
                     TabManager.closeTab(index)
                     privacyProfile.closeTab(tab.id)
                     if (!isIncognito) TabManager.saveState(this@MainActivity)
@@ -1017,19 +1014,19 @@ open class MainActivity : AppCompatActivity() {
         }
 
         // Initial Load
-        populateList()
+        services.page.observe(owner) { populateList() }
 
         // Footer Action
         view.findViewById<View>(R.id.btnNewTab).setOnClickListener {
              TabManager.addTab("https://www.google.com", "New Tab")
              if (!isIncognito) TabManager.saveState(this)
              val newTab = TabManager.getCurrentTab()
-             if (newTab != null) loadBrowserUrl(newTab.url)
+             if (newTab != null) services.openUrl(newTab.url)
              refreshTabsUI()
-             dialog.dismiss()
+             populateList()
         }
 
-        dialog.show()
+        return view
     }
 
     private fun getVideoHeaders(url: String): Map<String, String> {
@@ -1709,6 +1706,7 @@ open class MainActivity : AppCompatActivity() {
                         modules = bottomScreenModules,
                         services = bottomScreenServices,
                         selectedId = bottomScreenViewModel.selectedModuleId,
+                        secure = isIncognito,
                         onSelected = { bottomScreenViewModel.selectedModuleId = it }
                     )
                 }
@@ -1771,6 +1769,7 @@ open class MainActivity : AppCompatActivity() {
         }
         val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
         if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        dialog.window?.decorView?.setViewTreeLifecycleOwner(this)
         val toolsContext = SettingsUi.context(dialog.context)
         val column = android.widget.LinearLayout(toolsContext).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -1804,10 +1803,12 @@ open class MainActivity : AppCompatActivity() {
         dialog.behavior.state = BottomSheetBehavior.STATE_EXPANDED
     }
 
-    private fun openSettingsModule() {
-        bottomScreenViewModel.selectedModuleId = SettingsModule.ID
+    private fun openSettingsModule() = openToolsModule(SettingsModule.ID)
+
+    private fun openToolsModule(id: String) {
+        bottomScreenViewModel.selectedModuleId = id
         if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
-            bottomScreenPresentation?.selectModule(SettingsModule.ID)
+            bottomScreenPresentation?.selectModule(id)
         } else {
             showModuleSheet()
         }

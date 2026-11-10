@@ -186,6 +186,31 @@ class SiteControlsHostTest {
         return null
     }
 
+    @Test fun historyAndTabsOpenInTheSharedSheet() {
+        val activity = rule.activity
+        val sheetField = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
+        lateinit var historySheet: com.google.android.material.bottomsheet.BottomSheetDialog
+        main {
+            activity.findViewById<View>(R.id.btnPanelHistory).performClick()
+            historySheet = sheetField.get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+        }
+        instrumentation.waitForIdleSync()
+        main {
+            assertTrue(historySheet.isShowing)
+            val history = historySheet.window!!.decorView.findViewWithTag<androidx.compose.ui.platform.ComposeView>("history")
+            assertTrue(history.hasComposition)
+            historySheet.dismiss()
+        }
+        instrumentation.waitForIdleSync()
+        main {
+            activity.findViewById<View>(R.id.btnTabs).performClick()
+            val tabsSheet = sheetField.get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+            assertTrue(tabsSheet.isShowing)
+            assertNotNull(tabsSheet.findViewById<View>(R.id.tabsContainer))
+            tabsSheet.dismiss()
+        }
+    }
+
     @Test fun settingsContentScrollsBackWithoutDraggingSheetAndLinksReopens() {
         val activity = rule.activity
         lateinit var sheet: com.google.android.material.bottomsheet.BottomSheetDialog

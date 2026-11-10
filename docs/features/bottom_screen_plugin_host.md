@@ -174,3 +174,7 @@ Thor testing confirmed the horizontal brightness and media volume wheels, their 
 Thor testing confirmed that site controls remain visible in fullscreen and verified the rounded Playback buttons and mute color.
 
 Thor testing confirmed the Playback diagnostics frame counter reset and the horizontal brightness and media volume wheels. The wheels scroll continuously and snap to 5% steps. Reset frame counters starts a new count for comparison while buffered time remains a live reading.
+
+## Tabs and History
+
+Tabs and History use the shared host on the Thor bottom screen and in the single-screen bottom sheet. History pilots Compose with Material 3 and confirms site deletion inside the module window. Thor testing confirmed both modules and successful History deletion. The emulator smoke test confirmed both modules open in the bottom sheet.
