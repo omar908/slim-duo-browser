@@ -15,7 +15,9 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
     data class State(
         val paused: Boolean?, val canSeek: Boolean, val inaccessibleFrame: Boolean = false,
         val position: Double? = null, val start: Double? = null, val end: Double? = null,
-        val speed: Double? = null, val muted: Boolean? = null
+        val speed: Double? = null, val muted: Boolean? = null,
+        val droppedFrames: Long? = null, val totalFrames: Long? = null,
+        val bufferedAhead: Double? = null
     )
 
     private fun readState(data: JSONObject) = State(
@@ -25,7 +27,10 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         data.optDouble("start").takeIf { it.isFinite() && it >= 0 },
         data.optDouble("end").takeIf { it.isFinite() && it >= 0 },
         data.optDouble("speed").takeIf { it.isFinite() && it > 0 },
-        if (data.isNull("muted")) null else data.getBoolean("muted")
+        if (data.isNull("muted")) null else data.getBoolean("muted"),
+        data.optLong("droppedFrames", -1).takeIf { it >= 0 },
+        data.optLong("totalFrames", -1).takeIf { it >= 0 },
+        data.optDouble("bufferedAhead").takeIf { it.isFinite() && it >= 0 }
     )
 
     private data class Frame(val reply: JavaScriptReplyProxy, val state: State)
@@ -213,11 +218,22 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                         }
                         break;
                 }
+                const quality = video.getVideoPlaybackQuality?.();
+                const position = video.currentTime;
+                const buffered = video.buffered;
+                let bufferedAhead = 0;
+                for (let i = 0; i < buffered.length; i++) {
+                    if (buffered.start(i) <= position && position < buffered.end(i)) {
+                        bufferedAhead = buffered.end(i) - position;
+                        break;
+                    }
+                }
                 return {
                     paused: video.paused, canSeek, position: video.currentTime,
                     start: canSeek ? video.seekable.start(0) : null,
                     end: canSeek ? video.seekable.end(video.seekable.length - 1) : null,
-                    speed: video.playbackRate, muted: video.muted
+                    speed: video.playbackRate, muted: video.muted, bufferedAhead,
+                    droppedFrames: quality?.droppedVideoFrames, totalFrames: quality?.totalVideoFrames
                 };
             })
         """.trimIndent()

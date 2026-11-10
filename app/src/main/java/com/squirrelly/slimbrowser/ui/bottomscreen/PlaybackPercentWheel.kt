@@ -3,29 +3,59 @@ package com.squirrelly.slimbrowser.ui.bottomscreen
 import android.content.Context
 import android.view.Gravity
 import android.view.MotionEvent
-import android.widget.Button
+import android.view.View
+import android.widget.HorizontalScrollView
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.core.content.ContextCompat
 import com.squirrelly.slimbrowser.R
 import java.text.NumberFormat
+import kotlin.math.roundToInt
 
 internal class PlaybackPercentWheel(
     context: Context,
     label: Int,
     private val update: (Int) -> Unit
 ) : LinearLayout(context) {
-    private val percent = NumberFormat.getPercentInstance()
-    private val decrease = Button(context)
-    private val increase = Button(context)
-    private val current = TextView(context)
-    private val stepWidth = 32 * resources.displayMetrics.density
-    private var anchorX = 0f
+    private val itemWidth = (72 * resources.displayMetrics.density).roundToInt().coerceAtLeast(1)
+    private val strip = LinearLayout(context)
+    private val startSpacer = View(context)
+    private val endSpacer = View(context)
+    private val items = mutableListOf<TextView>()
+    private var dragging = false
+    private var selected = 0
 
-    var value: Int = 0
+    private val reel = object : HorizontalScrollView(context) {
+        override fun fling(velocityX: Int) = Unit
+
+        override fun onTouchEvent(event: MotionEvent): Boolean {
+            if (!this@PlaybackPercentWheel.isEnabled) return false
+            if (event.actionMasked == MotionEvent.ACTION_DOWN || event.actionMasked == MotionEvent.ACTION_MOVE) {
+                dragging = true
+            }
+            val handled = super.onTouchEvent(event)
+            if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
+                dragging = false
+                snapTo(nearestStep())
+            }
+            return handled
+        }
+
+        override fun onScrollChanged(x: Int, y: Int, oldX: Int, oldY: Int) {
+            super.onScrollChanged(x, y, oldX, oldY)
+            if (dragging) select(nearestStep())
+        }
+
+        private fun nearestStep() = (scrollX.toFloat() / itemWidth).roundToInt()
+    }
+
+    var value: Int
+        get() = selected
         set(value) {
-            field = value.coerceIn(0, 20)
+            dragging = false
+            selected = value.coerceIn(0, 20)
             render()
+            reel.scrollTo(selected * itemWidth, 0)
         }
 
     init {
@@ -36,52 +66,71 @@ internal class PlaybackPercentWheel(
             setTextColor(colors)
             gravity = Gravity.CENTER
         })
-        val row = LinearLayout(context).apply { gravity = Gravity.CENTER_VERTICAL }
-        addView(row)
-        row.addView(decrease)
-        row.addView(current, LayoutParams(0, LayoutParams.MATCH_PARENT, 1f))
-        row.addView(increase)
-        current.gravity = Gravity.CENTER
-        current.textSize = 24f
-        current.setTextColor(colors)
-        decrease.setOnClickListener { select(value - 1) }
-        increase.setOnClickListener { select(value + 1) }
-        current.setOnTouchListener { view, event ->
-            if (!isEnabled) return@setOnTouchListener false
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> anchorX = event.x
-                MotionEvent.ACTION_MOVE -> {
-                    val steps = ((anchorX - event.x) / stepWidth).toInt()
-                    if (steps != 0) {
-                        view.parent.requestDisallowInterceptTouchEvent(true)
-                        anchorX -= steps * stepWidth
-                        select(value + steps)
-                    }
-                }
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL ->
-                    view.parent.requestDisallowInterceptTouchEvent(false)
+        // Keep ascending percentages physically left to right.
+        reel.layoutDirection = LAYOUT_DIRECTION_LTR
+        reel.isHorizontalScrollBarEnabled = false
+        reel.overScrollMode = OVER_SCROLL_NEVER
+        reel.addView(strip)
+        val height = (52 * resources.displayMetrics.density).roundToInt()
+        val track = android.widget.FrameLayout(context)
+        track.addView(reel, android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, height))
+        track.addView(View(context).apply {
+            setBackgroundColor(colors?.defaultColor ?: android.graphics.Color.WHITE)
+            alpha = 0.5f
+        }, android.widget.FrameLayout.LayoutParams(itemWidth, resources.displayMetrics.density.roundToInt().coerceAtLeast(1),
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
+        addView(track)
+        strip.addView(startSpacer, LayoutParams(0, height))
+        val percent = NumberFormat.getPercentInstance()
+        for (step in 0..20) {
+            val item = TextView(context).apply {
+                text = percent.format(step / 20.0)
+                gravity = Gravity.CENTER
+                textSize = 22f
+                setTextColor(colors)
+                setOnClickListener { snapTo(step) }
             }
-            true
+            items.add(item)
+            strip.addView(item, LayoutParams(itemWidth, height))
+        }
+        strip.addView(endSpacer, LayoutParams(0, height))
+        reel.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
+            val width = right - left
+            if (width != oldRight - oldLeft) {
+                val spacer = ((width - itemWidth) / 2).coerceAtLeast(0)
+                for (edge in listOf(startSpacer, endSpacer)) {
+                    edge.layoutParams = LayoutParams(spacer, height)
+                }
+                reel.post { reel.scrollTo(selected * itemWidth, 0) }
+            }
         }
         render()
     }
 
     override fun setEnabled(enabled: Boolean) {
         super.setEnabled(enabled)
+        reel.isEnabled = enabled
         render()
     }
 
-    private fun render() {
-        current.text = percent.format(value / 20.0)
-        decrease.text = percent.format((value - 1).coerceAtLeast(0) / 20.0)
-        increase.text = percent.format((value + 1).coerceAtMost(20) / 20.0)
-        decrease.isEnabled = isEnabled && value > 0
-        increase.isEnabled = isEnabled && value < 20
+    private fun snapTo(step: Int) {
+        select(step)
+        reel.smoothScrollTo(selected * itemWidth, 0)
     }
 
     private fun select(step: Int) {
-        val previous = value
-        value = step
-        if (value != previous) update(value * 5)
+        val next = step.coerceIn(0, 20)
+        if (!isEnabled || next == selected) return
+        selected = next
+        render()
+        update(next * 5)
+    }
+
+    private fun render() {
+        items.forEachIndexed { index, item ->
+            item.isEnabled = isEnabled
+            item.isSelected = index == selected
+            item.alpha = if (!isEnabled) 0.35f else if (item.isSelected) 1f else 0.55f
+        }
     }
 }
