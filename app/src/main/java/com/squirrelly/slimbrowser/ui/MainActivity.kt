@@ -763,6 +763,7 @@ open class MainActivity : AppCompatActivity() {
                 val customViewContainer = findViewById<android.widget.FrameLayout>(R.id.customViewContainer)
                 customViewContainer.addView(view)
                 customViewContainer.visibility = View.VISIBLE
+                view?.requestFocus()
                 // The opaque custom view covers the browser. Keep WebView attached and visible
                 // underneath so the secondary Playback module can still query its renderer.
                 findViewById<View>(R.id.swipeRefreshLayout).importantForAccessibility =
@@ -785,8 +786,12 @@ open class MainActivity : AppCompatActivity() {
                 findViewById<View>(R.id.activeStatusBar).visibility = View.VISIBLE // Show status bar
                 
                 customView = null
-                customViewCallback?.onCustomViewHidden()
+                val callback = customViewCallback
                 customViewCallback = null
+                callback?.onCustomViewHidden()
+                webView.post {
+                    if (!tearingDown && customView == null) webView.requestFocus()
+                }
             }
             
             override fun onReceivedTitle(view: WebView?, title: String?) {
