@@ -127,6 +127,10 @@ class PlaybackModuleInstrumentedTest {
                             parent.postMessage('fullscreen requested', '*');
                             return Promise.resolve();
                         };
+                        v.getVideoPlaybackQuality = () => ({droppedVideoFrames: 7, totalVideoFrames: 120});
+                        Object.defineProperty(v, 'buffered', {
+                            value: {length: 2, start: i => [0, 40][i], end: i => [30, 60][i]}
+                        });
                         </script>
                     """.trimIndent() else """
                         <script>addEventListener('message', e => { if (typeof e.data === 'number' || e.data === 'fullscreen requested') document.title = e.data; });</script>
@@ -155,6 +159,9 @@ class PlaybackModuleInstrumentedTest {
             assertEquals("\"25\"", eval(view, "document.title"))
             val timeline = runAction(playback, Action.STATUS)
             assertEquals(25.0, timeline?.position)
+            assertEquals(7L, timeline?.droppedFrames)
+            assertEquals(120L, timeline?.totalFrames)
+            assertEquals(5.0, timeline?.bufferedAhead)
             assertEquals(0.0, timeline?.start)
             assertEquals(60.0, timeline?.end)
             runAction(playback, Action.SEEK, 45.0)

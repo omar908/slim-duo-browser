@@ -166,6 +166,18 @@ internal class PlaybackModule(
                 }
             }
         }
+        val diagnosticsToggle = Button(context).apply { setText(R.string.playback_show_diagnostics) }
+        val diagnostics = TextView(context).apply {
+            setTextColor(status.textColors)
+            visibility = View.GONE
+        }
+        panel.addView(diagnosticsToggle)
+        panel.addView(diagnostics)
+        diagnosticsToggle.setOnClickListener {
+            val show = diagnostics.visibility != View.VISIBLE
+            diagnostics.visibility = if (show) View.VISIBLE else View.GONE
+            diagnosticsToggle.setText(if (show) R.string.playback_hide_diagnostics else R.string.playback_show_diagnostics)
+        }
         val handler = Handler(Looper.getMainLooper())
         var generation = 0
         var bounds: ClosedFloatingPointRange<Double>? = null
@@ -180,6 +192,15 @@ internal class PlaybackModule(
         }
 
         fun render(state: BrowserPlayback.State?) {
+            val dropped = state?.droppedFrames
+            val total = state?.totalFrames
+            val buffered = state?.bufferedAhead
+            diagnostics.text = listOf(
+                if (dropped != null && total != null) context.getString(R.string.playback_dropped_frames, dropped, total)
+                else context.getString(R.string.playback_frames_unavailable),
+                if (buffered != null) context.getString(R.string.playback_buffered_ahead, buffered)
+                else context.getString(R.string.playback_buffer_unavailable)
+            ).joinToString("\n")
             status.setText(when {
                 state?.paused == null && state?.inaccessibleFrame == true -> R.string.playback_frame_unavailable
                 state?.paused == null -> R.string.playback_unavailable
