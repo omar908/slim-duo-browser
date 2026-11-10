@@ -764,10 +764,16 @@ open class MainActivity : AppCompatActivity() {
                 val customViewContainer = findViewById<android.widget.FrameLayout>(R.id.customViewContainer)
                 customViewContainer.addView(view)
                 customViewContainer.visibility = View.VISIBLE
-                findViewById<View>(R.id.swipeRefreshLayout).visibility = View.GONE // Hide browser
+                // The opaque custom view covers the browser. Keep WebView attached and visible
+                // underneath so the secondary Playback module can still query its renderer.
+                findViewById<View>(R.id.swipeRefreshLayout).importantForAccessibility =
+                    View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
                 findViewById<View>(R.id.activeStatusBar).visibility = View.GONE // Hide status bar
                 
                 hideSystemUI()
+                if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
+                    setupNavigatorForMode(currentDisplayMode, findViewById(R.id.linkNavigatorPanel))
+                }
             }
 
             override fun onHideCustomView() {
@@ -775,7 +781,8 @@ open class MainActivity : AppCompatActivity() {
                 val customViewContainer = findViewById<android.widget.FrameLayout>(R.id.customViewContainer)
                 customViewContainer.removeView(customView)
                 customViewContainer.visibility = View.GONE
-                findViewById<View>(R.id.swipeRefreshLayout).visibility = View.VISIBLE // Show browser
+                findViewById<View>(R.id.swipeRefreshLayout).importantForAccessibility =
+                    View.IMPORTANT_FOR_ACCESSIBILITY_AUTO
                 findViewById<View>(R.id.activeStatusBar).visibility = View.VISIBLE // Show status bar
                 
                 customView = null
@@ -1692,7 +1699,8 @@ open class MainActivity : AppCompatActivity() {
                 coordinator?.visibility = View.GONE
 
                 val secondaryDisplay = displayModeHelper.getSecondaryDisplay()
-                if (secondaryDisplay != null && (bottomScreenPresentation == null || bottomScreenPresentation?.display != secondaryDisplay)) {
+                if (secondaryDisplay != null &&
+                    (bottomScreenPresentation?.isShowing != true || bottomScreenPresentation?.display != secondaryDisplay)) {
                     bottomScreenPresentation?.dismiss()
                     bottomScreenPresentation = BottomScreenPresentation.createAndShow(
                         outerContext = this,

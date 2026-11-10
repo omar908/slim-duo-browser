@@ -110,7 +110,7 @@ class PlaybackModuleInstrumentedTest {
                     view: WebView, request: android.webkit.WebResourceRequest
                 ): android.webkit.WebResourceResponse {
                     val html = if (request.url.host == "frame.example.test") """
-                        <video></video><script>
+                        <div class="video-js"><video></video><button>Site controls</button></div><script>
                         const v = document.querySelector('video');
                         let position = 25;
                         Object.defineProperties(v, {
@@ -123,7 +123,10 @@ class PlaybackModuleInstrumentedTest {
                         });
                         v.play = () => { v.paused = false; return Promise.resolve(); };
                         v.pause = () => { v.paused = true; };
-                        v.requestFullscreen = () => { parent.postMessage('fullscreen requested', '*'); return Promise.resolve(); };
+                        v.parentElement.requestFullscreen = () => {
+                            parent.postMessage('fullscreen requested', '*');
+                            return Promise.resolve();
+                        };
                         </script>
                     """.trimIndent() else """
                         <script>addEventListener('message', e => { if (typeof e.data === 'number' || e.data === 'fullscreen requested') document.title = e.data; });</script>

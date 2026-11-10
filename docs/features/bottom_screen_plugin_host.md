@@ -170,3 +170,5 @@ Thor testing confirmed top-screen brightness, media volume, and the larger scrub
 Thor testing confirmed the 5% brightness and media volume wheels and the floating scrub overlay.
 
 Thor testing confirmed the horizontal brightness and media volume wheels, their divider, and mute and unmute for the active video.
+
+Thor testing confirmed that site controls remain visible in fullscreen and verified the rounded Playback buttons and mute color.

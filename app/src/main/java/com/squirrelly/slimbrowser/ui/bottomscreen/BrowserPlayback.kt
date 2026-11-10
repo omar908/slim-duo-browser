@@ -173,12 +173,16 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                         video.muted = !video.muted;
                         break;
                     case 'FULLSCREEN':
-                        if (video.requestFullscreen) video.requestFullscreen().catch(() => {
+                        // Site controls often sit beside the video inside the player wrapper.
+                        const player = video.closest(
+                            '.jwplayer, .video-js, .plyr, .artplayer-app, .dplayer, .fluid_video_wrapper, [data-shaka-player-container]'
+                        ) || video;
+                        if (player.requestFullscreen) player.requestFullscreen().catch(() => {
                             const frameWindow = video.ownerDocument.defaultView;
                             const retry = event => {
                                 if (!event.isTrusted || !video.isConnected) return;
                                 frameWindow.removeEventListener('click', retry, true);
-                                video.requestFullscreen().catch(() => {});
+                                player.requestFullscreen().catch(() => {});
                             };
                             frameWindow.addEventListener('click', retry, true);
                             frameWindow.setTimeout(() => frameWindow.removeEventListener('click', retry, true), 5000);

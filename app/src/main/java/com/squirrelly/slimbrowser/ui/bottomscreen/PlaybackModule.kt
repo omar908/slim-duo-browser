@@ -42,6 +42,8 @@ internal class PlaybackModule(
     ): View {
         val panel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val dp = context.resources.displayMetrics.density
+        val inset = (12 * dp).toInt()
+        panel.setPadding(inset, inset, inset, inset)
         val preview = TextView(context).apply {
             visibility = View.GONE
             textSize = 28f
@@ -54,6 +56,7 @@ internal class PlaybackModule(
         val status = TextView(context).apply {
             setTextColor(androidx.core.content.ContextCompat.getColorStateList(context, R.color.settings_text))
             setText(R.string.playback_unavailable)
+            textSize = 14f
         }
         panel.addView(status)
         val time = TextView(context).apply {
@@ -70,16 +73,35 @@ internal class PlaybackModule(
         panel.addView(time, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
         val row = LinearLayout(context)
+        row.gravity = Gravity.CENTER_VERTICAL
         panel.addView(row)
         val fineRow = LinearLayout(context)
         panel.addView(fineRow)
-        fun button(label: Int, container: LinearLayout = row): Button = Button(context).apply {
+        fun button(label: Int, container: LinearLayout = row): Button = com.google.android.material.button.MaterialButton(context).apply {
             setText(label)
             isEnabled = false
-            container.addView(this, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            isAllCaps = false
+            cornerRadius = (24 * dp).toInt()
+            minimumHeight = (48 * dp).toInt()
+            container.addView(this, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                marginStart = (3 * dp).toInt()
+                marginEnd = (3 * dp).toInt()
+            })
         }
         val back = button(R.string.playback_back)
         val toggle = button(R.string.playback_play)
+        toggle.layoutParams = LinearLayout.LayoutParams(0, (68 * dp).toInt(), 2f)
+        toggle.textSize = 20f
+        toggle.isAllCaps = false
+        toggle.setTextColor(android.graphics.Color.WHITE)
+        fun actionTint(color: Int) =
+            android.content.res.ColorStateList(
+                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(0xFF555B65.toInt(), color)
+            )
+        val playTint = actionTint(0xFF244B91.toInt())
+        val pauseTint = actionTint(0xFF215A52.toInt())
+        toggle.backgroundTintList = playTint
         val forward = button(R.string.playback_forward)
         val fineBack = button(R.string.playback_fine_back, fineRow)
         val speed = button(R.string.playback_speed, fineRow)
@@ -88,6 +110,9 @@ internal class PlaybackModule(
         panel.addView(fullscreenRow)
         val fullscreen = button(R.string.playback_fullscreen, fullscreenRow)
         val mute = button(R.string.playback_mute, fullscreenRow)
+        val mutedTint = actionTint(0xFF8B401E.toInt())
+        val unmutedTint = actionTint(0xFF39465A.toInt())
+        mute.setTextColor(android.graphics.Color.WHITE)
         browserWindow?.let { window ->
             val adjustments = button(R.string.playback_adjustments, fullscreenRow)
             adjustments.isEnabled = true
@@ -162,6 +187,7 @@ internal class PlaybackModule(
                 else -> R.string.playback_playing
             })
             toggle.setText(if (state?.paused == false) R.string.playback_pause else R.string.playback_play)
+            toggle.backgroundTintList = if (state?.paused == false) pauseTint else playTint
             toggle.isEnabled = state?.paused != null
             back.isEnabled = state?.canSeek == true
             forward.isEnabled = back.isEnabled
@@ -170,6 +196,7 @@ internal class PlaybackModule(
             speed.isEnabled = state?.speed != null
             mute.isEnabled = state?.muted != null
             mute.setText(if (state?.muted == true) R.string.playback_unmute else R.string.playback_mute)
+            mute.backgroundTintList = if (state?.muted == true) mutedTint else unmutedTint
             val fullscreenActive = isFullscreen()
             fullscreen.setText(if (fullscreenActive) R.string.playback_exit_fullscreen else R.string.playback_fullscreen)
             fullscreen.isEnabled = fullscreenActive || state?.paused != null
