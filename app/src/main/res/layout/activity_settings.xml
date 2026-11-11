@@ -90,6 +90,17 @@
                         android:layout_height="wrap_content"
                         android:text="Block Images (Fast / Data Saver)"
                         style="@style/Widget.SlimBrowser.Settings.Switch" />
+                    <com.google.android.material.switchmaterial.SwitchMaterial
+                        android:id="@+id/switchPlaybackWithoutGesture"
+                        style="@style/Widget.SlimBrowser.Settings.Switch"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/settings_playback_without_gesture" />
+                    <TextView
+                        style="@style/Widget.SlimBrowser.Settings.Body"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/settings_playback_help" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

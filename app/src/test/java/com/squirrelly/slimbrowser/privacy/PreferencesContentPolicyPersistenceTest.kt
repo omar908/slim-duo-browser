@@ -70,6 +70,26 @@ class PreferencesContentPolicyPersistenceTest {
         }
     }
 
+    @Test fun playbackDefaultsAndOriginOverridesSurviveReloadAndOlderPoliciesStillLoad() {
+        val persistence = PreferencesContentPolicyPersistence(prefs)
+        val store = ContentPolicyStore(persistence)
+        assertTrue(ContentPolicyResolver.allowsPlaybackWithoutGesture(store.snapshot, site))
+        store.setGlobal(store.snapshot.global.copy(allowPlaybackWithoutGesture = false))
+        store.setPlaybackWithoutGestureMode(site, SiteMode.ENABLE)
+        val restored = PreferencesContentPolicyPersistence(prefs).load()
+        assertTrue(ContentPolicyResolver.allowsPlaybackWithoutGesture(restored, site))
+        assertFalse(ContentPolicyResolver.allowsPlaybackWithoutGesture(restored, SiteKey.fromUrl("http://publisher.example")))
+
+        val json = prefs.getString(PreferencesContentPolicyPersistence.KEY, "")!!
+            .replace("\"allowPlaybackWithoutGesture\":false,", "")
+            .replace("\"playbackWithoutGestureMode\":\"ENABLE\",", "")
+        prefs.edit().putString(PreferencesContentPolicyPersistence.KEY, json).commit()
+        val legacy = persistence.load()
+        assertEquals(PolicyLoadStatus.LOADED, persistence.loadStatus)
+        assertTrue(legacy.global.allowPlaybackWithoutGesture)
+        assertEquals(SiteMode.INHERIT, legacy.sites.getValue(site).playbackWithoutGestureMode)
+    }
+
     @Test fun futureSchemaIsPreservedAndCannotBeOverwrittenByOlderCode() {
         val raw = "{\"version\":2,\"future\":\"data\"}"
         prefs.edit().putString(PreferencesContentPolicyPersistence.KEY, raw).commit()

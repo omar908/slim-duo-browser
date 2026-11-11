@@ -23,6 +23,12 @@ class ContentPolicyStore(private val persistence: ContentPolicyPersistence, priv
         setSite(site, (snapshot.sites[site] ?: SiteContentPolicy()).withMode(engine, mode))
     }
 
+    @Synchronized fun setPlaybackWithoutGestureMode(site: SiteKey, mode: SiteMode) {
+        val updated = (snapshot.sites[site] ?: SiteContentPolicy()).copy(playbackWithoutGestureMode = mode)
+        val sites = if (updated == SiteContentPolicy()) snapshot.sites - site else snapshot.sites + (site to updated)
+        publish(ContentPolicySnapshot(snapshot.global, sites, snapshot.temporary), true)
+    }
+
     @Synchronized fun setTemporary(tabId: String, site: SiteKey, policy: SiteContentPolicy) = publish(
         ContentPolicySnapshot(snapshot.global, snapshot.sites, snapshot.temporary + (TemporaryPolicyKey(tabId, site) to policy)), false)
 

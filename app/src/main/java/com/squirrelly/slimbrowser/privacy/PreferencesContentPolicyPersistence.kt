@@ -51,13 +51,15 @@ class PreferencesContentPolicyPersistence(
                 saved[key] = SiteContentPolicy(
                     SiteMode.valueOf(site.get("adBlockMode").asString),
                     SiteMode.valueOf(site.get("noScriptMode").asString),
-                    readPermissions(site.getAsJsonObject("content")), resource, exceptions
+                    readPermissions(site.getAsJsonObject("content")), resource, exceptions,
+                    site.get("playbackWithoutGestureMode")?.asString?.let(SiteMode::valueOf) ?: SiteMode.INHERIT
                 )
             }
             ContentPolicySnapshot(GlobalContentPolicy(
                 readBoolean(global, "adBlockEnabledByDefault"),
                 readBoolean(global, "noScriptEnabledByDefault"),
-                readPermissions(global.getAsJsonObject("content"))
+                readPermissions(global.getAsJsonObject("content")),
+                if (global.has("allowPlaybackWithoutGesture")) readBoolean(global, "allowPlaybackWithoutGesture") else true
             ), saved).also { loadStatus = PolicyLoadStatus.LOADED }
         } catch (_: RuntimeException) {
             loadStatus = PolicyLoadStatus.CORRUPT
@@ -71,6 +73,7 @@ class PreferencesContentPolicyPersistence(
         root.add("global", JsonObject().apply {
             addProperty("adBlockEnabledByDefault", snapshot.global.adBlockEnabledByDefault)
             addProperty("noScriptEnabledByDefault", snapshot.global.noScriptEnabledByDefault)
+            addProperty("allowPlaybackWithoutGesture", snapshot.global.allowPlaybackWithoutGesture)
             add("content", writePermissions(snapshot.global.contentDefaults))
         })
         root.add("sites", JsonArray().apply {
@@ -78,6 +81,7 @@ class PreferencesContentPolicyPersistence(
                 addProperty("origin", key.origin)
                 addProperty("adBlockMode", policy.adBlockMode.name)
                 addProperty("noScriptMode", policy.noScriptMode.name)
+                addProperty("playbackWithoutGestureMode", policy.playbackWithoutGestureMode.name)
                 add("content", writePermissions(policy.contentOverrides))
                 add("resources", JsonArray().apply {
                     policy.resourceOverrides.forEach { (resource, permission) -> add(JsonObject().apply {

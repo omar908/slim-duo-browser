@@ -35,6 +35,11 @@ class SiteControlsView(
     private val noScriptTemporary = CheckBox(context)
     private val noScriptApply = com.google.android.material.button.MaterialButton(context)
     private val noScriptReset = com.google.android.material.button.MaterialButton(context)
+    private val playbackStatus = TextView(context)
+    private val playbackModes = Spinner(context).apply { id = R.id.privacy_playback_mode }
+    private val playbackApply = com.google.android.material.button.MaterialButton(context).apply {
+        id = R.id.privacy_playback_apply
+    }
     private val contentStatus = TextView(context)
     private val contentEdit = com.google.android.material.button.MaterialButton(context)
     private val savedHosts = com.google.android.material.button.MaterialButton(context)
@@ -127,6 +132,19 @@ class SiteControlsView(
         savedHosts.setText(R.string.privacy_host_permissions)
         savedHosts.setOnClickListener { showHostPermissions() }
         scriptSection.addView(savedHosts)
+        val playbackSection = section(column, R.string.settings_playback_site_title)
+        playbackSection.addView(playbackStatus)
+        playbackModes.contentDescription = context.getString(R.string.settings_playback_site_title)
+        playbackModes.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
+            listOf(R.string.privacy_inherit, R.string.settings_playback_site_allow,
+                R.string.settings_playback_site_require).map { context.getString(it) })
+        playbackSection.addView(playbackModes)
+        playbackApply.setText(R.string.privacy_apply)
+        playbackApply.setOnClickListener {
+            val mode = SiteMode.entries.getOrNull(playbackModes.selectedItemPosition) ?: return@setOnClickListener
+            confirmPolicyChange { target, _ -> profile.setPlaybackWithoutGestureMode(target, mode) }
+        }
+        playbackSection.addView(playbackApply)
         val observedSection = section(column, R.string.settings_observed_title)
         observedSection.addView(TextView(context).apply { setText(R.string.privacy_observed_help) })
         observedSection.addView(resourcesStatus)
@@ -170,6 +188,7 @@ class SiteControlsView(
         noScriptTemporary.isChecked = false
         renderDraft()
         renderNoScriptDraft()
+        renderPlaybackDraft()
         renderStatus()
         renderResources()
     }
@@ -192,15 +211,29 @@ class SiteControlsView(
         noScriptTemporary.isEnabled = editable && !page.tabId.isNullOrBlank()
         noScriptApply.isEnabled = editable
         noScriptReset.isEnabled = editable
+        playbackModes.isEnabled = editable
+        playbackApply.isEnabled = editable
         val noScriptEnabled = ContentPolicyResolver.mode(profile.store.snapshot, site, page.tabId, BlockingEngine.NOSCRIPT).enabled
         contentEdit.isEnabled = editable && noScriptEnabled
         savedHosts.isEnabled = editable && noScriptEnabled
         if (!profile.canEdit) {
             status.setText(R.string.privacy_storage_error)
             noScriptStatus.setText(R.string.privacy_storage_error)
+            playbackStatus.setText(R.string.privacy_storage_error)
             return
         }
         val effective = ContentPolicyResolver.mode(profile.store.snapshot, site, page.tabId, BlockingEngine.ADBLOCK)
+        val snapshot = profile.store.snapshot
+        val playbackOverride = snapshot.sites[site]?.playbackWithoutGestureMode ?: SiteMode.INHERIT
+        val playbackSource = when {
+            playbackOverride == SiteMode.INHERIT -> R.string.privacy_source_global
+            profile.incognito -> R.string.privacy_source_private_site
+            else -> R.string.privacy_source_site
+        }
+        val playbackLabel = if (ContentPolicyResolver.allowsPlaybackWithoutGesture(snapshot, site))
+            R.string.settings_playback_site_allow else R.string.settings_playback_site_require
+        playbackStatus.text = context.getString(R.string.settings_playback_site_status,
+            context.getString(playbackLabel), context.getString(playbackSource))
         val source = when (effective.source) {
             PolicySource.GLOBAL -> R.string.privacy_source_global
             PolicySource.SITE -> if (profile.incognito) R.string.privacy_source_private_site else R.string.privacy_source_site
@@ -334,11 +367,28 @@ class SiteControlsView(
         noScriptModes.setSelection((stored?.noScriptMode ?: SiteMode.INHERIT).ordinal)
     }
 
+    private fun renderPlaybackDraft() {
+        playbackModes.setSelection((profile.store.snapshot.sites[site]?.playbackWithoutGestureMode
+            ?: SiteMode.INHERIT).ordinal)
+    }
+
     private fun confirmApply(resetSite: Boolean, engine: BlockingEngine = BlockingEngine.ADBLOCK) {
-        val target = site ?: return
-        val captured = page
         val mode = SiteMode.values()[(if (engine == BlockingEngine.ADBLOCK) modes else noScriptModes).selectedItemPosition]
         val tabOnly = (if (engine == BlockingEngine.ADBLOCK) temporary else noScriptTemporary).isChecked
+        confirmPolicyChange { target, captured ->
+            if (engine == BlockingEngine.ADBLOCK) {
+                if (resetSite) profile.resetAdBlock(target)
+                else profile.setAdBlockMode(target, captured.tabId, mode, tabOnly)
+            } else {
+                if (resetSite) profile.resetNoScript(target)
+                else profile.setNoScriptMode(target, captured.tabId, mode, tabOnly)
+            }
+        }
+    }
+
+    private fun confirmPolicyChange(change: (SiteKey, BrowserPageContext) -> Unit) {
+        val target = site ?: return
+        val captured = page
         confirmation?.dismiss()
         confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_reload_title)
             .setMessage(R.string.privacy_reload_warning)
@@ -348,19 +398,14 @@ class SiteControlsView(
                 // silently discard a confirmed choice. Other tabs/origins remain guarded.
                 if (closed || captured.tabId != page.tabId || site != target) return@setPositiveButton
                 try {
-                    if (engine == BlockingEngine.ADBLOCK) {
-                        if (resetSite) profile.resetAdBlock(target)
-                        else profile.setAdBlockMode(target, captured.tabId, mode, tabOnly)
-                    } else {
-                        if (resetSite) profile.resetNoScript(target)
-                        else profile.setNoScriptMode(target, captured.tabId, mode, tabOnly)
-                    }
+                    change(target, captured)
                 } catch (_: RuntimeException) {
                     Toast.makeText(context, R.string.privacy_edit_error, Toast.LENGTH_LONG).show()
                     return@setPositiveButton
                 }
                 renderDraft()
                 renderNoScriptDraft()
+                renderPlaybackDraft()
                 onReload()
             }.showInHost()
     }

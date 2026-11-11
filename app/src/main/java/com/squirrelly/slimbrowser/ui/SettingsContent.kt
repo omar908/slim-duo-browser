@@ -51,6 +51,7 @@ class SettingsContent(
     init {
         val isIncognito = privacyProfile.incognito
         configureSections()
+        configurePlaybackPolicy()
         owner.lifecycle.addObserver(observer)
         tvStatus = findViewById(R.id.tvStatus)
         tvProgress = findViewById(R.id.tvProgress)
@@ -677,6 +678,25 @@ class SettingsContent(
         dialogs.removeAll { !it.isShowing }
         dialogs.add(this)
         show()
+    }
+
+    private fun configurePlaybackPolicy() {
+        findViewById<com.google.android.material.switchmaterial.SwitchMaterial>(R.id.switchPlaybackWithoutGesture).apply {
+            isChecked = privacyProfile.store.snapshot.global.allowPlaybackWithoutGesture
+            isEnabled = privacyProfile.canEdit
+            setOnCheckedChangeListener { _, checked ->
+                val saved = privacyProfile.store.snapshot.global.allowPlaybackWithoutGesture
+                if (checked != saved) {
+                    try {
+                        privacyProfile.setPlaybackWithoutGestureDefault(checked)
+                    } catch (_: RuntimeException) {
+                        isChecked = saved
+                        Toast.makeText(this@SettingsContent, R.string.privacy_edit_error, Toast.LENGTH_LONG).show()
+                    }
+                }
+            }
+            privacyProfile.state.observe(owner) { isChecked = it.global.allowPlaybackWithoutGesture }
+        }
     }
 
     private fun configureSections() {

@@ -24,4 +24,10 @@
     <string name="settings_collapsed">Collapsed</string>
     <string name="settings_site_scope_help">Choices for this site. Inherit follows the browser defaults; temporary choices apply only in this tab.</string>
     <string name="settings_observed_title">Observed resources</string>
+    <string name="settings_playback_without_gesture">Allow playback without a page tap</string>
+    <string name="settings_playback_help">Sites can start media with sound without a tap. Use Site controls to override this for a site.</string>
+    <string name="settings_playback_site_title">Media playback</string>
+    <string name="settings_playback_site_allow">Allow playback without a page tap</string>
+    <string name="settings_playback_site_require">Require a page tap to play</string>
+    <string name="settings_playback_site_status">%1$s · %2$s</string>
 </resources>

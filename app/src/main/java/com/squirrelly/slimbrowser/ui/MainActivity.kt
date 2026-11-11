@@ -509,8 +509,7 @@ open class MainActivity : AppCompatActivity() {
 
     private fun setupWebView(swipeRefresh: SwipeRefreshLayout? = null) {
         browserPlayback.install(webView)
-        // Use a modern, specific User-Agent (Pixel 8) to look like a real device
-        val pixel8UA = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230805.019; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 Mobile Safari/537.36"
+        val browserUserAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230805.019; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 Mobile Safari/537.36"
 
         webView.settings.apply {
             javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(privacyProfile.store.snapshot, requestPage)
@@ -536,7 +535,9 @@ open class MainActivity : AppCompatActivity() {
             }
  
             // 3. Compatibility (Cloudflare / DDoS Fix)
-            userAgentString = pixel8UA
+            userAgentString = browserUserAgent
+            mediaPlaybackRequiresUserGesture = !ContentPolicyResolver.allowsPlaybackWithoutGesture(
+                privacyProfile.store.snapshot, requestPage.url?.let(SiteKey::fromUrl))
         }
 
 
@@ -589,7 +590,7 @@ open class MainActivity : AppCompatActivity() {
                 }
 
                 // 3. DNS Enforcement (Proxy via OkHttp with DoH)
-                val proxiedResponse = NetworkManager.proxyRequest(this@MainActivity, request, pixel8UA)
+                val proxiedResponse = NetworkManager.proxyRequest(this@MainActivity, request, browserUserAgent)
                 if (proxiedResponse != null) return proxiedResponse
 
                 return super.shouldInterceptRequest(view, request)
@@ -601,7 +602,7 @@ open class MainActivity : AppCompatActivity() {
                 browserPlayback.clearFrameTarget()
                 url?.let {
                     preparePageContext(it)
-                    applyDocumentScriptPolicy()
+                    applyDocumentPolicies()
                 }
                 updateDomainLabel(url)
                 findViewById<View>(R.id.tvScriptsDisabledNotice)?.visibility = View.GONE
@@ -701,7 +702,7 @@ open class MainActivity : AppCompatActivity() {
                     traceNavigation(url, com.squirrelly.slimbrowser.privacy.TraceAction.NAVIGATION_ALLOWED)
                     if (request.isForMainFrame) {
                         preparePageContext(url, true)
-                        applyDocumentScriptPolicy()
+                        applyDocumentPolicies()
                     }
                     return false
                 }
@@ -1204,8 +1205,11 @@ open class MainActivity : AppCompatActivity() {
         updateReloadNeeded()
     }
 
-    private fun applyDocumentScriptPolicy() {
-        webView.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(privacyProfile.store.snapshot, requestPage)
+    private fun applyDocumentPolicies() {
+        val snapshot = privacyProfile.store.snapshot
+        webView.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(snapshot, requestPage)
+        webView.settings.mediaPlaybackRequiresUserGesture = !ContentPolicyResolver.allowsPlaybackWithoutGesture(
+            snapshot, requestPage.url?.let(SiteKey::fromUrl))
         rememberDocumentSettings()
         webView.settings.blockNetworkImage = documentBlocksImages
     }
@@ -1213,9 +1217,12 @@ open class MainActivity : AppCompatActivity() {
     private fun updateReloadNeeded() {
         if (!::privacyProfile.isInitialized || !::webView.isInitialized) return
         val current = privacyProfile.store.snapshot
-        val validPage = requestPage.url?.let { SiteKey.fromUrl(it) } != null
+        val site = requestPage.url?.let(SiteKey::fromUrl)
+        val validPage = site != null
         val policyChanged = BrowserAdBlockPolicy.requiresReload(appliedPrivacySnapshot, current, requestPage) ||
-            BrowserNoScriptPolicy.requiresReload(appliedPrivacySnapshot, current, requestPage)
+            BrowserNoScriptPolicy.requiresReload(appliedPrivacySnapshot, current, requestPage) ||
+            ContentPolicyResolver.allowsPlaybackWithoutGesture(appliedPrivacySnapshot, site) !=
+            ContentPolicyResolver.allowsPlaybackWithoutGesture(current, site)
         val filteringUsed = ContentPolicyResolver.mode(current, requestPage.url?.let { SiteKey.fromUrl(it) }, requestPage.tabId, BlockingEngine.ADBLOCK).enabled
         val rulesChanged = filteringUsed && documentRules != null && documentRules?.get() !== NetworkManager.activeRules()
         val imagesChanged = documentBlocksImages != getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("block_images", false)
@@ -1232,14 +1239,14 @@ open class MainActivity : AppCompatActivity() {
         if (NetworkManager.isFilteringReady()) {
             showFilterLoadWarning()
             logFirstNavigation()
-            applyDocumentScriptPolicy()
+            applyDocumentPolicies()
             webView.loadUrl(url)
         } else navigationJob = activityScope.launch {
             filteringReady.await()
             if (!tearingDown) {
                 showFilterLoadWarning()
                 logFirstNavigation()
-                applyDocumentScriptPolicy()
+                applyDocumentPolicies()
                 webView.loadUrl(url)
             }
         }
@@ -1281,7 +1288,7 @@ open class MainActivity : AppCompatActivity() {
             return
         }
         preparePageContext(webView.url ?: requestPage.url ?: "about:blank", true)
-        applyDocumentScriptPolicy()
+        applyDocumentPolicies()
         webView.reload()
     }
 
@@ -1289,7 +1296,7 @@ open class MainActivity : AppCompatActivity() {
         val history = webView.copyBackForwardList()
         val target = history.currentIndex + offset
         if (target in 0 until history.size) preparePageContext(history.getItemAtIndex(target).url, true)
-        applyDocumentScriptPolicy()
+        applyDocumentPolicies()
         if (offset < 0) webView.goBack() else webView.goForward()
     }
 
