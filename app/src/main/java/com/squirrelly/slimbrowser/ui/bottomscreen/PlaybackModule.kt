@@ -202,6 +202,8 @@ private fun PlaybackPanel(
                         }
                     }
                 }
+                PlaybackAction(stringResource(R.string.playback_skip_scene), state?.canSkipScene == true,
+                    Modifier.weight(1.25f).padding(end = 6.dp)) { dispatch(Action.SKIP_SCENE, null) }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     if (position != null && duration != null) {
                         val remaining = kotlin.math.ceil((duration - position).coerceAtLeast(0.0)).toLong()
@@ -345,6 +347,15 @@ private fun PlaybackDiagnostics(state: BrowserPlayback.State?) {
         val buffered = state?.bufferedAhead
         Text(if (buffered == null) stringResource(R.string.playback_buffer_unavailable)
             else stringResource(R.string.playback_buffered_ahead, buffered))
+        state?.skipScene?.let { status ->
+            Text(stringResource(when (status) {
+                BrowserPlayback.SkipScene.READY -> R.string.playback_skip_ready
+                BrowserPlayback.SkipScene.INACTIVE -> R.string.playback_skip_inactive
+                BrowserPlayback.SkipScene.OUTSIDE_PLAYER -> R.string.playback_skip_outside
+                BrowserPlayback.SkipScene.HOST_PAGE -> R.string.playback_skip_host_page
+                BrowserPlayback.SkipScene.NOT_FOUND -> R.string.playback_skip_not_found
+            }))
+        }
         PlaybackAction(stringResource(R.string.playback_reset_diagnostics), true, Modifier) { baseline = counts }
     }
 }

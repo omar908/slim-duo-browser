@@ -117,7 +117,8 @@ class PlaybackModuleInstrumentedTest {
                     view: WebView, request: android.webkit.WebResourceRequest
                 ): android.webkit.WebResourceResponse {
                     val html = if (request.url.host == "frame.example.test") """
-                        <div class="jwplayer" id="player"><video></video><button>Site controls</button></div><script>
+                        <div class="jwplayer" id="player"><video></video><button>Site controls</button>
+                        <div id="skip-controls"></div></div><script>
                         const v = document.querySelector('video');
                         let quality = 0;
                         window.jwplayer = () => ({
@@ -137,6 +138,12 @@ class PlaybackModuleInstrumentedTest {
                             seekable: {value: {length: 1, start: () => 0, end: () => 60}}
                         });
                         v.play = () => { v.paused = false; return Promise.resolve(); };
+                        const controls = document.querySelector('#skip-controls').attachShadow({mode: 'open'});
+                        controls.innerHTML = '<div class="skip-btn" title="Skip the intro">Skip</div>';
+                        controls.querySelector('.skip-btn').onclick = event => {
+                            v.currentTime = 55;
+                            event.currentTarget.remove();
+                        };
                         v.pause = () => { v.paused = true; };
                         v.parentElement.requestFullscreen = () => {
                             parent.postMessage('fullscreen requested', '*');
@@ -149,6 +156,7 @@ class PlaybackModuleInstrumentedTest {
                         </script>
                     """.trimIndent() else """
                         <script>addEventListener('message', e => { if (typeof e.data === 'number' || e.data === 'fullscreen requested') document.title = e.data; });</script>
+                        <button onclick="document.title = 'host skip clicked'">Skip Outro</button>
                         <iframe src="https://frame.example.test/player"></iframe>
                     """.trimIndent()
                     return android.webkit.WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
@@ -200,6 +208,15 @@ class PlaybackModuleInstrumentedTest {
             runAction(playback, Action.FULLSCREEN)
             runAction(playback, Action.STATUS)
             assertEquals("\"fullscreen requested\"", eval(view, "document.title"))
+            assertEquals(true, runAction(playback, Action.STATUS)?.canSkipScene)
+            runAction(playback, Action.SKIP_SCENE)
+            val skipped = runAction(playback, Action.STATUS)
+            assertEquals(55.0, skipped?.position)
+            assertEquals(false, skipped?.canSkipScene)
+            assertEquals(BrowserPlayback.SkipScene.HOST_PAGE, skipped?.skipScene)
+            runAction(playback, Action.SKIP_SCENE)
+            assertEquals(55.0, runAction(playback, Action.STATUS)?.position)
+            assertEquals("\"55\"", eval(view, "document.title"))
         } finally {
             instrumentation.runOnMainSync { view.destroy() }
         }

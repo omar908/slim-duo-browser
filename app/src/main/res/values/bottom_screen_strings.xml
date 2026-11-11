@@ -46,4 +46,10 @@
     <string name="bottom_screen_make_default">Make %1$s the default module</string>
     <string name="bottom_screen_is_default">%1$s is the default module</string>
     <string name="bottom_screen_default_label">Default</string>
+    <string name="playback_skip_scene">Skip Scene</string>
+    <string name="playback_skip_ready">Skip Scene · control available</string>
+    <string name="playback_skip_inactive">Skip Scene · control hidden or disabled</string>
+    <string name="playback_skip_outside">Skip Scene · control outside the active player</string>
+    <string name="playback_skip_not_found">Skip Scene · no recognized control in the video frame</string>
+    <string name="playback_skip_host_page">Skip Scene · possible control on the host page, outside the video frame</string>
 </resources>
