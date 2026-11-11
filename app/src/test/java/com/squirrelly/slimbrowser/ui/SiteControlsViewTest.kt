@@ -51,6 +51,24 @@ class SiteControlsViewTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Test fun playbackOverrideAppliesOnConfirmationAndCanReturnToGlobal() = withView { view, profile, reloads ->
+        val site = SiteKey.fromUrl("https://publisher.example")!!
+        val modes = view.findViewById<Spinner>(R.id.privacy_playback_mode)
+        val apply = view.findViewById<Button>(R.id.privacy_playback_apply)
+        modes.setSelection(SiteMode.DISABLE.ordinal)
+        apply.performClick()
+        assertTrue(ContentPolicyResolver.allowsPlaybackWithoutGesture(profile.store.snapshot, site))
+        confirm()
+        assertFalse(ContentPolicyResolver.allowsPlaybackWithoutGesture(profile.store.snapshot, site))
+        assertEquals(1, reloads())
+        modes.setSelection(SiteMode.INHERIT.ordinal)
+        apply.performClick()
+        confirm()
+        assertTrue(ContentPolicyResolver.allowsPlaybackWithoutGesture(profile.store.snapshot, site))
+        assertFalse(profile.store.snapshot.sites.containsKey(site))
+        assertEquals(2, reloads())
+    }
+
     @Test fun savedOverrideRequiresConfirmationThenReloads_andDoesNotChangeNoScript() = withView { view, profile, reloads ->
         view.findViewById<Spinner>(R.id.privacy_adblock_mode).setSelection(SiteMode.DISABLE.ordinal)
         view.findViewById<Button>(R.id.privacy_apply).performClick()

@@ -52,7 +52,8 @@ data class ResourcePermissionKey(val host: ResourceHost, val content: Controlled
 data class GlobalContentPolicy(
     val adBlockEnabledByDefault: Boolean = true,
     val noScriptEnabledByDefault: Boolean = false,
-    val contentDefaults: Map<ControlledContent, ContentPermission> = emptyMap()
+    val contentDefaults: Map<ControlledContent, ContentPermission> = emptyMap(),
+    val allowPlaybackWithoutGesture: Boolean = true
 ) {
     fun permission(content: ControlledContent): ContentPermission = contentDefaults[content]
         ?: if (content == ControlledContent.SCRIPT) ContentPermission.BLOCK else ContentPermission.ALLOW
@@ -63,7 +64,8 @@ data class SiteContentPolicy(
     val noScriptMode: SiteMode = SiteMode.INHERIT,
     val contentOverrides: Map<ControlledContent, ContentPermission> = emptyMap(),
     val resourceOverrides: Map<ResourcePermissionKey, ContentPermission> = emptyMap(),
-    val adBlockExceptions: Set<ResourceHost> = emptySet()
+    val adBlockExceptions: Set<ResourceHost> = emptySet(),
+    val playbackWithoutGestureMode: SiteMode = SiteMode.INHERIT
 ) {
     fun mode(engine: BlockingEngine) = if (engine == BlockingEngine.ADBLOCK) adBlockMode else noScriptMode
     fun withMode(engine: BlockingEngine, mode: SiteMode) = if (engine == BlockingEngine.ADBLOCK)
@@ -105,6 +107,13 @@ data class ContentPolicyDecision(
 
 /** Pure policy resolution. This class does not claim to enforce JavaScript in WebView. */
 object ContentPolicyResolver {
+    fun allowsPlaybackWithoutGesture(snapshot: ContentPolicySnapshot, site: SiteKey?): Boolean =
+        when (snapshot.sites[site]?.playbackWithoutGestureMode ?: SiteMode.INHERIT) {
+            SiteMode.ENABLE -> true
+            SiteMode.DISABLE -> false
+            SiteMode.INHERIT -> snapshot.global.allowPlaybackWithoutGesture
+        }
+
     fun mode(snapshot: ContentPolicySnapshot, site: SiteKey?, tabId: String?, engine: BlockingEngine): EnginePolicyDecision {
         val temporary = temporary(snapshot, site, tabId)?.mode(engine) ?: SiteMode.INHERIT
         val saved = snapshot.sites[site]?.mode(engine) ?: SiteMode.INHERIT

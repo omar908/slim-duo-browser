@@ -204,3 +204,9 @@ Thor testing confirmed the Quality selector, expanded button feedback, shared cl
 Thor testing confirmed instant touch feedback and the green/gray default checkmark. Shared Compose buttons now observe touch-down immediately without consuming the gesture, retaining a brief fill after release for quick taps. The header uses a separator and circled checkmark, green for the startup default and gray otherwise. Accessible default labels and selection state remain available.
 
 The default selector also displays Default beside the checkmark, sharing its existing click target and accessibility description.
+
+## Playback gesture policy
+
+**Settings → Browsing → Allow playback without a page tap** is enabled by default. In **Site controls → Media playback**, choose the global setting, allow playback without a page tap, or require a page tap. Apply and reload to use the new policy. The top-level origin determines the WebView policy for the page and its embedded players. Incognito can adjust the policy for its session without saving those changes to the regular profile.
+
+On the Thor, Anikoto started with sound when playback without a page tap was allowed, and the Playback module could still pause and resume after entering fullscreen. Changing the user agent alone did not affect initial mute, so the user-agent experiment was removed. Fullscreen entry can still ask for a tap on the video.

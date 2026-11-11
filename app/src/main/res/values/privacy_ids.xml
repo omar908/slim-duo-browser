@@ -23,4 +23,6 @@
     <item name="privacy_permission_choice" type="id" />
     <item name="privacy_permission_temporary" type="id" />
     <item name="privacy_csp_result" type="id" />
+    <item name="privacy_playback_mode" type="id" />
+    <item name="privacy_playback_apply" type="id" />
 </resources>

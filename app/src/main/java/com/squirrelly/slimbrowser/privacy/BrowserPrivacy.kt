@@ -99,6 +99,13 @@ class PrivacyProfile(
     fun setNoScriptDefault(enabled: Boolean) = edit {
         store.setGlobal(store.snapshot.global.copy(noScriptEnabledByDefault = enabled))
     }
+    fun setPlaybackWithoutGestureDefault(enabled: Boolean) = edit {
+        store.setGlobal(store.snapshot.global.copy(allowPlaybackWithoutGesture = enabled))
+    }
+
+    fun setPlaybackWithoutGestureMode(site: SiteKey, mode: SiteMode) = edit {
+        store.setPlaybackWithoutGestureMode(site, mode)
+    }
     fun setNoScriptMode(site: SiteKey, tabId: String?, mode: SiteMode, temporary: Boolean) = edit {
         if (temporary) store.setTemporaryMode(requireNotNull(tabId), site, BlockingEngine.NOSCRIPT, mode)
         else store.setSiteMode(site, BlockingEngine.NOSCRIPT, mode)
