@@ -49,6 +49,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -165,11 +167,11 @@ private fun PlaybackPanel(
                             DateUtils.formatElapsedTime(total.toLong())), style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                Box {
+                Box(Modifier.weight(1f).padding(horizontal = 6.dp)) {
                     PlaybackAction(
                         state?.speed?.let { stringResource(R.string.playback_speed_value, it) }
                             ?: stringResource(R.string.playback_speed),
-                        state?.speed != null, Modifier
+                        state?.speed != null, Modifier.fillMaxWidth(), active = speedMenu
                     ) { speedMenu = true }
                     DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
                         BrowserPlayback.speeds.forEach { rate ->
@@ -234,7 +236,7 @@ private fun PlaybackPanel(
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                 PlaybackAction(
                     stringResource(if (fullscreen) R.string.playback_exit_fullscreen else R.string.playback_fullscreen),
-                    fullscreen || state?.paused != null, Modifier.weight(1f), toggleFullscreen
+                    fullscreen || state?.paused != null, Modifier.weight(1f), onClick = toggleFullscreen
                 )
                 Button(
                     onClick = { dispatch(Action.TOGGLE_MUTE, null) },
@@ -247,10 +249,12 @@ private fun PlaybackPanel(
                     )
                 ) { Text(stringResource(if (state?.muted == true) R.string.playback_unmute else R.string.playback_mute)) }
                 if (browserWindow != null) {
-                    PlaybackAction(stringResource(R.string.playback_brightness_button), true, Modifier.weight(1f)) {
+                    PlaybackAction(stringResource(R.string.playback_brightness_button), true, Modifier.weight(1f),
+                        active = adjustment == PlaybackAdjustment.BRIGHTNESS) {
                         adjustment = if (adjustment == PlaybackAdjustment.BRIGHTNESS) null else PlaybackAdjustment.BRIGHTNESS
                     }
-                    PlaybackAction(stringResource(R.string.playback_volume_button), true, Modifier.weight(1f)) {
+                    PlaybackAction(stringResource(R.string.playback_volume_button), true, Modifier.weight(1f),
+                        active = adjustment == PlaybackAdjustment.VOLUME) {
                         adjustment = if (adjustment == PlaybackAdjustment.VOLUME) null else PlaybackAdjustment.VOLUME
                     }
                 }
@@ -277,9 +281,24 @@ private fun PlaybackPanel(
 }
 
 @Composable
-private fun PlaybackAction(label: String, enabled: Boolean, modifier: Modifier, onClick: () -> Unit) {
-    OutlinedButton(onClick = onClick, modifier = modifier.heightIn(min = 48.dp),
-        enabled = enabled, contentPadding = ButtonDefaults.TextButtonContentPadding) {
+private fun PlaybackAction(
+    label: String,
+    enabled: Boolean,
+    modifier: Modifier,
+    active: Boolean? = null,
+    onClick: () -> Unit
+) {
+    val actionModifier = if (active == null) modifier else modifier.semantics { selected = active }
+    OutlinedButton(
+        onClick = onClick,
+        modifier = actionModifier.heightIn(min = 48.dp),
+        enabled = enabled,
+        colors = ButtonDefaults.outlinedButtonColors(
+            containerColor = if (active == true) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
+            contentColor = if (active == true) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
+        ),
+        contentPadding = ButtonDefaults.TextButtonContentPadding
+    ) {
         Text(label, textAlign = TextAlign.Center)
     }
 }

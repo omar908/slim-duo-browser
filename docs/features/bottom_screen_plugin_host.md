@@ -188,3 +188,5 @@ Thor testing confirmed that the larger timeline touch area is easier to grab and
 Thor testing confirmed the larger Play/Pause button, evenly spaced seek buttons, speed between the time readouts, and the Brightness & volume button alongside Fullscreen and Mute.
 
 Thor testing confirmed that the separate Brightness and Volume buttons each open their corresponding wheel.
+
+Thor testing confirmed the wider Speed button and the filled states for open Speed, Brightness, and Volume controls.
