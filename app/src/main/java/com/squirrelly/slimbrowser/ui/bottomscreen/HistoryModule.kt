@@ -15,7 +15,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -84,8 +83,8 @@ private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
                 Column(Modifier.padding(12.dp)) {
                     Text("Delete all history for $host?", style = MaterialTheme.typography.titleMedium)
                     Row {
-                        TextButton(onClick = { deleteDomain = null }) { Text("Cancel") }
-                        TextButton(onClick = {
+                        ModuleButton(onClick = { deleteDomain = null }) { Text("Cancel") }
+                        ModuleButton(onClick = {
                             deleteDomain = null
                             scope.launch {
                                 withContext(Dispatchers.IO) { history.deleteDomain(host) }
@@ -100,10 +99,10 @@ private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
             OutlinedTextField(
                 value = query, onValueChange = { query = it },
                 label = { Text("Search history") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                trailingIcon = if (query.isEmpty()) null else ({ TextButton(onClick = { query = "" }) { Text("Clear") } })
+                trailingIcon = if (query.isEmpty()) null else ({ ModuleButton(onClick = { query = "" }) { Text("Clear") } })
             )
         } else {
-            TextButton(onClick = { domain = null }) { Text("Back to history") }
+            ModuleButton(onClick = { domain = null }) { Text("Back to history") }
             Text(domain.orEmpty(), style = MaterialTheme.typography.titleMedium)
         }
         when {
@@ -115,7 +114,7 @@ private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
                         ModuleListItem(
                             headlineContent = { Text(group.domain) },
                             supportingContent = { Text("${group.lastTitle} · ${group.visitCount}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                            trailingContent = { TextButton(onClick = { deleteDomain = group.domain }) { Text("Delete") } },
+                            trailingContent = { ModuleButton(onClick = { deleteDomain = group.domain }) { Text("Delete") } },
                             onClick = { domain = group.domain }
                         )
                     }
@@ -135,7 +134,7 @@ private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
                 ModuleScrollableList {
                     sections.forEach { (section, entries) ->
                         if (section != null) item {
-                            TextButton(onClick = {
+                            ModuleButton(onClick = {
                                 collapsed = if (section in collapsed) collapsed - section else collapsed + section
                             }) { Text(if (section in collapsed) "▸ $section" else "▾ $section") }
                         }

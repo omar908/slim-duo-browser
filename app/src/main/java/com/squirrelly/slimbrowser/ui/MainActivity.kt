@@ -139,6 +139,10 @@ open class MainActivity : AppCompatActivity() {
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        if (bottomScreenViewModel.selectedModuleId.isEmpty()) {
+            bottomScreenViewModel.selectedModuleId =
+                com.squirrelly.slimbrowser.ui.bottomscreen.ModulePreferences(this).defaultModule
+        }
         
         // Fullscreen First Design
         hideSystemUI()

@@ -117,8 +117,15 @@ class PlaybackModuleInstrumentedTest {
                     view: WebView, request: android.webkit.WebResourceRequest
                 ): android.webkit.WebResourceResponse {
                     val html = if (request.url.host == "frame.example.test") """
-                        <div class="video-js"><video></video><button>Site controls</button></div><script>
+                        <div class="jwplayer" id="player"><video></video><button>Site controls</button></div><script>
                         const v = document.querySelector('video');
+                        let quality = 0;
+                        window.jwplayer = () => ({
+                            getContainer: () => v.parentElement,
+                            getQualityLevels: () => [{label: 'Auto'}, {label: '720p'}],
+                            getCurrentQuality: () => quality,
+                            setCurrentQuality: index => { quality = index; }
+                        });
                         let position = 25;
                         Object.defineProperties(v, {
                             readyState: {value: 4}, paused: {value: false, writable: true},
@@ -171,6 +178,10 @@ class PlaybackModuleInstrumentedTest {
             assertEquals(120L, timeline?.totalFrames)
             assertEquals(5.0, timeline?.bufferedAhead)
             assertEquals(90.0, timeline?.duration)
+            assertEquals(listOf("Auto", "720p"), timeline?.qualityLevels)
+            assertEquals(0, timeline?.currentQuality)
+            runAction(playback, Action.QUALITY, 1.0)
+            assertEquals(1, runAction(playback, Action.STATUS)?.currentQuality)
             assertEquals(0.0, timeline?.start)
             assertEquals(60.0, timeline?.end)
             runAction(playback, Action.SEEK, 45.0)

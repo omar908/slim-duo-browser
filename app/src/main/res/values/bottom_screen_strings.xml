@@ -19,6 +19,7 @@
     <string name="playback_fine_back">−1 sec</string>
     <string name="playback_fine_forward">+1 sec</string>
     <string name="playback_speed">Speed</string>
+    <string name="playback_quality">Quality</string>
     <string name="playback_speed_value">%1$.1f×</string>
     <string name="playback_fullscreen">Fullscreen</string>
     <string name="playback_exit_fullscreen">Exit fullscreen</string>
@@ -42,4 +43,6 @@
     <string name="playback_diagnostics_reset">Frame counters reset</string>
     <string name="bottom_screen_tabs">Tabs</string>
     <string name="bottom_screen_history">History</string>
+    <string name="bottom_screen_make_default">Make %1$s the default module</string>
+    <string name="bottom_screen_is_default">%1$s is the default module</string>
 </resources>

@@ -32,10 +32,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -135,7 +133,10 @@ private fun PlaybackPanel(
     val seekEnabled = state?.canSeek == true
     var preview by remember { mutableStateOf<String?>(null) }
     var speedMenu by remember { mutableStateOf(false) }
+    var qualityMenu by remember { mutableStateOf(false) }
     var adjustment by remember { mutableStateOf<PlaybackAdjustment?>(null) }
+    val (playInteraction, playPressed) = rememberModuleButtonFeedback()
+    val (muteInteraction, mutePressed) = rememberModuleButtonFeedback()
     val seek = { position: Double -> dispatch(Action.SEEK, position) }
     val showPreview = { text: String? -> preview = text }
 
@@ -182,6 +183,25 @@ private fun PlaybackPanel(
                         }
                     }
                 }
+                Box(Modifier.weight(1f).padding(end = 6.dp)) {
+                    val qualities = state?.qualityLevels.orEmpty()
+                    val quality = state?.currentQuality
+                    PlaybackAction(
+                        quality?.let { qualities.getOrNull(it) } ?: stringResource(R.string.playback_quality),
+                        qualities.isNotEmpty(), Modifier.fillMaxWidth(), active = qualityMenu
+                    ) { qualityMenu = true }
+                    DropdownMenu(expanded = qualityMenu && qualities.isNotEmpty(), onDismissRequest = { qualityMenu = false }) {
+                        qualities.forEachIndexed { index, label ->
+                            DropdownMenuItem(
+                                text = { Text(if (index == quality) "✓ $label" else label) },
+                                onClick = {
+                                    qualityMenu = false
+                                    dispatch(Action.QUALITY, index.toDouble())
+                                }
+                            )
+                        }
+                    }
+                }
                 Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
                     if (position != null && duration != null) {
                         val remaining = kotlin.math.ceil((duration - position).coerceAtLeast(0.0)).toLong()
@@ -206,13 +226,16 @@ private fun PlaybackPanel(
                     }
                     Button(
                         onClick = { dispatch(Action.TOGGLE, null) },
+                        interactionSource = playInteraction,
                         enabled = state?.paused != null,
                         modifier = Modifier.size(playSize),
                         shape = CircleShape,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = if (playing) Color(0xFF215A52) else MaterialTheme.colorScheme.primary,
-                            contentColor = if (playing) Color.White else MaterialTheme.colorScheme.onPrimary
+                            containerColor = if (playPressed) MaterialTheme.colorScheme.primaryContainer
+                                else if (playing) Color(0xFF215A52) else MaterialTheme.colorScheme.primary,
+                            contentColor = if (playPressed) MaterialTheme.colorScheme.onPrimaryContainer
+                                else if (playing) Color.White else MaterialTheme.colorScheme.onPrimary
                         )
                     ) {
                         Icon(
@@ -240,12 +263,15 @@ private fun PlaybackPanel(
                 )
                 Button(
                     onClick = { dispatch(Action.TOGGLE_MUTE, null) },
+                    interactionSource = muteInteraction,
                     enabled = state?.muted != null,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                     contentPadding = ButtonDefaults.TextButtonContentPadding,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = if (state?.muted == true) Color(0xFF8B401E) else MaterialTheme.colorScheme.surfaceVariant,
-                        contentColor = if (state?.muted == true) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                        containerColor = if (mutePressed) MaterialTheme.colorScheme.primaryContainer
+                            else if (state?.muted == true) Color(0xFF8B401E) else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (mutePressed) MaterialTheme.colorScheme.onPrimaryContainer
+                            else if (state?.muted == true) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 ) { Text(stringResource(if (state?.muted == true) R.string.playback_unmute else R.string.playback_mute)) }
                 if (browserWindow != null) {
@@ -289,16 +315,7 @@ private fun PlaybackAction(
     onClick: () -> Unit
 ) {
     val actionModifier = if (active == null) modifier else modifier.semantics { selected = active }
-    OutlinedButton(
-        onClick = onClick,
-        modifier = actionModifier.heightIn(min = 48.dp),
-        enabled = enabled,
-        colors = ButtonDefaults.outlinedButtonColors(
-            containerColor = if (active == true) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,
-            contentColor = if (active == true) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.primary
-        ),
-        contentPadding = ButtonDefaults.TextButtonContentPadding
-    ) {
+    ModuleButton(onClick = onClick, modifier = actionModifier, enabled = enabled, active = active == true) {
         Text(label, textAlign = TextAlign.Center)
     }
 }
@@ -315,8 +332,11 @@ private fun PlaybackDiagnostics(state: BrowserPlayback.State?) {
         androidx.compose.runtime.SideEffect { baseline = null }
     }
 
-    TextButton(onClick = { expanded = !expanded }) {
-        Text(stringResource(if (expanded) R.string.playback_hide_diagnostics else R.string.playback_show_diagnostics))
+    PlaybackAction(
+        stringResource(if (expanded) R.string.playback_hide_diagnostics else R.string.playback_show_diagnostics),
+        true, Modifier, active = expanded
+    ) {
+        expanded = !expanded
     }
     if (expanded) {
         Text(if (counts == null) stringResource(R.string.playback_frames_unavailable)
@@ -325,7 +345,7 @@ private fun PlaybackDiagnostics(state: BrowserPlayback.State?) {
         val buffered = state?.bufferedAhead
         Text(if (buffered == null) stringResource(R.string.playback_buffer_unavailable)
             else stringResource(R.string.playback_buffered_ahead, buffered))
-        TextButton(onClick = { baseline = counts }) { Text(stringResource(R.string.playback_reset_diagnostics)) }
+        PlaybackAction(stringResource(R.string.playback_reset_diagnostics), true, Modifier) { baseline = counts }
     }
 }
 
@@ -352,12 +372,12 @@ private fun PlaybackBrightness(window: Window) {
         update = { if (it.value != brightness) it.value = brightness },
         modifier = Modifier.fillMaxWidth()
     )
-    TextButton(onClick = {
+    PlaybackAction(stringResource(R.string.playback_system_brightness), true, Modifier) {
         window.attributes = window.attributes.apply {
             screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
         }
         brightness = brightnessStep()
-    }) { Text(stringResource(R.string.playback_system_brightness)) }
+    }
 }
 
 @Composable

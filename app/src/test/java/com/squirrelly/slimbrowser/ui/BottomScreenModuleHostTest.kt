@@ -88,6 +88,32 @@ class BottomScreenModuleHostTest {
     }
 
     @Test
+    fun defaultButtonPersistsTheChosenModule() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
+        val context = ContextThemeWrapper(controller.get(), R.style.Theme_SlimBrowser)
+        val prefs = ModulePreferences(context)
+        val previous = prefs.defaultModule
+        val host = BottomScreenModuleHost(context, owner, listOf(Module("first"), Module("second")),
+            Services(), "first") {}
+        try {
+            assertTrue(host.selectModule("second"))
+            val toolbar = host.getChildAt(0) as ViewGroup
+            val star = toolbar.getChildAt(2)
+            star.performClick()
+            assertEquals("second", ModulePreferences(context).defaultModule)
+            assertTrue(star.isSelected)
+            host.selectModule("first")
+            assertFalse(star.isSelected)
+            assertEquals("second", ModulePreferences(context).defaultModule)
+        } finally {
+            host.close()
+            prefs.defaultModule = previous
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun savedSelectionIsRestored_andUnknownSelectionFallsBackToFirstModule() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
