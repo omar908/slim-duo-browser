@@ -5,7 +5,12 @@ import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
-import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.interaction.PressInteraction
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.flow.collectLatest
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.lazy.LazyColumn
@@ -45,17 +50,38 @@ import kotlinx.coroutines.delay
 @Composable
 internal fun rememberModuleButtonFeedback(): Pair<MutableInteractionSource, Boolean> {
     val interaction = remember { MutableInteractionSource() }
-    val pressed by interaction.collectIsPressedAsState()
     var visible by remember { mutableStateOf(false) }
-    LaunchedEffect(pressed) {
-        if (pressed) visible = true
-        else {
-            delay(150)
-            visible = false
+    LaunchedEffect(interaction) {
+        interaction.interactions.collectLatest { event ->
+            when (event) {
+                is PressInteraction.Press -> visible = true
+                is PressInteraction.Release, is PressInteraction.Cancel -> {
+                    delay(150)
+                    visible = false
+                }
+            }
         }
     }
-    return interaction to (pressed || visible)
+    return interaction to visible
 }
+
+/** Immediate visual feedback without consuming touch or changing click/scroll handling. */
+internal fun Modifier.moduleImmediateFeedback(source: MutableInteractionSource, enabled: Boolean = true): Modifier =
+    pointerInput(source, enabled) {
+        if (!enabled) return@pointerInput
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+            val press = PressInteraction.Press(down.position)
+            source.tryEmit(press)
+            try {
+                do {
+                    val event = awaitPointerEvent(PointerEventPass.Initial)
+                } while (event.changes.any { it.pressed })
+            } finally {
+                source.tryEmit(PressInteraction.Cancel(press))
+            }
+        }
+    }
 
 @Composable
 internal fun ModuleButton(
@@ -68,7 +94,7 @@ internal fun ModuleButton(
     val (interaction, pressed) = rememberModuleButtonFeedback()
     val filled = active || pressed
     OutlinedButton(
-        onClick = onClick, modifier = modifier.heightIn(min = 48.dp), enabled = enabled,
+        onClick = onClick, modifier = modifier.moduleImmediateFeedback(interaction, enabled).heightIn(min = 48.dp), enabled = enabled,
         interactionSource = interaction,
         colors = ButtonDefaults.outlinedButtonColors(
             containerColor = if (filled) MaterialTheme.colorScheme.primaryContainer else Color.Transparent,

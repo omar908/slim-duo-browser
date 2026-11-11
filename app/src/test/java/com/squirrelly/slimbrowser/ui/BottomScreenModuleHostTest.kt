@@ -99,7 +99,8 @@ class BottomScreenModuleHostTest {
         try {
             assertTrue(host.selectModule("second"))
             val toolbar = host.getChildAt(0) as ViewGroup
-            val star = toolbar.getChildAt(2)
+            val star = toolbar.getChildAt(3)
+            assertEquals("Default", (star as android.widget.TextView).text.toString())
             star.performClick()
             assertEquals("second", ModulePreferences(context).defaultModule)
             assertTrue(star.isSelected)

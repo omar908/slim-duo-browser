@@ -45,4 +45,5 @@
     <string name="bottom_screen_history">History</string>
     <string name="bottom_screen_make_default">Make %1$s the default module</string>
     <string name="bottom_screen_is_default">%1$s is the default module</string>
+    <string name="bottom_screen_default_label">Default</string>
 </resources>

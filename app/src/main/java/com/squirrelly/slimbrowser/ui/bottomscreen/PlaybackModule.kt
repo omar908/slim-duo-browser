@@ -228,7 +228,7 @@ private fun PlaybackPanel(
                         onClick = { dispatch(Action.TOGGLE, null) },
                         interactionSource = playInteraction,
                         enabled = state?.paused != null,
-                        modifier = Modifier.size(playSize),
+                        modifier = Modifier.size(playSize).moduleImmediateFeedback(playInteraction, state?.paused != null),
                         shape = CircleShape,
                         contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
                         colors = ButtonDefaults.buttonColors(
@@ -265,7 +265,7 @@ private fun PlaybackPanel(
                     onClick = { dispatch(Action.TOGGLE_MUTE, null) },
                     interactionSource = muteInteraction,
                     enabled = state?.muted != null,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).moduleImmediateFeedback(muteInteraction, state?.muted != null),
                     contentPadding = ButtonDefaults.TextButtonContentPadding,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (mutePressed) MaterialTheme.colorScheme.primaryContainer
