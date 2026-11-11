@@ -34,8 +34,15 @@ class PlaybackModuleInstrumentedTest {
             view = WebView(instrumentation.targetContext)
             view.settings.javaScriptEnabled = true
             playback = BrowserPlayback { view }
-            val owner = object : LifecycleOwner {
-                override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
+            val owner = object : androidx.savedstate.SavedStateRegistryOwner {
+                override val lifecycle = LifecycleRegistry(this)
+                private val savedState = androidx.savedstate.SavedStateRegistryController.create(this)
+                override val savedStateRegistry get() = savedState.savedStateRegistry
+
+                init {
+                    savedState.performRestore(null)
+                    lifecycle.currentState = Lifecycle.State.STARTED
+                }
             }
             val services = object : BottomScreenServices {
                 override val page = MutableLiveData(BrowserPageState())
@@ -48,7 +55,7 @@ class PlaybackModuleInstrumentedTest {
                                         services: BottomScreenServices): View = View(context)
             }
             host = BottomScreenModuleHost(ContextThemeWrapper(view.context, R.style.Theme_SlimBrowser),
-                owner, listOf(PlaybackModule(playback), links), services, "playback") {}
+                owner, listOf(PlaybackModule(playback, owner), links), services, "playback") {}
             view.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) { loaded.countDown() }
             }
@@ -110,11 +117,19 @@ class PlaybackModuleInstrumentedTest {
                     view: WebView, request: android.webkit.WebResourceRequest
                 ): android.webkit.WebResourceResponse {
                     val html = if (request.url.host == "frame.example.test") """
-                        <div class="video-js"><video></video><button>Site controls</button></div><script>
+                        <div class="jwplayer" id="player"><video></video><button>Site controls</button></div><script>
                         const v = document.querySelector('video');
+                        let quality = 0;
+                        window.jwplayer = () => ({
+                            getContainer: () => v.parentElement,
+                            getQualityLevels: () => [{label: 'Auto'}, {label: '720p'}],
+                            getCurrentQuality: () => quality,
+                            setCurrentQuality: index => { quality = index; }
+                        });
                         let position = 25;
                         Object.defineProperties(v, {
                             readyState: {value: 4}, paused: {value: false, writable: true},
+                            duration: {value: 90},
                             currentTime: {
                                 get: () => position,
                                 set: value => { position = value; parent.postMessage(value, '*'); }
@@ -162,6 +177,11 @@ class PlaybackModuleInstrumentedTest {
             assertEquals(7L, timeline?.droppedFrames)
             assertEquals(120L, timeline?.totalFrames)
             assertEquals(5.0, timeline?.bufferedAhead)
+            assertEquals(90.0, timeline?.duration)
+            assertEquals(listOf("Auto", "720p"), timeline?.qualityLevels)
+            assertEquals(0, timeline?.currentQuality)
+            runAction(playback, Action.QUALITY, 1.0)
+            assertEquals(1, runAction(playback, Action.STATUS)?.currentQuality)
             assertEquals(0.0, timeline?.start)
             assertEquals(60.0, timeline?.end)
             runAction(playback, Action.SEEK, 45.0)

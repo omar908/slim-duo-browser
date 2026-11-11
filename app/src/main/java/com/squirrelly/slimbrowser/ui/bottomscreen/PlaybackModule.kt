@@ -7,26 +7,62 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.text.format.DateUtils
-import android.view.MotionEvent
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.view.Window
 import android.view.WindowManager
-import android.widget.Button
-import android.widget.FrameLayout
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.TextView
+import android.widget.Toast
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.savedstate.SavedStateRegistryOwner
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPlayback.Action
+import kotlin.math.roundToInt
 
 internal class PlaybackModule(
     private val playback: BrowserPlayback,
+    private val savedStateOwner: SavedStateRegistryOwner,
     private val isFullscreen: () -> Boolean = { false },
     private val exitFullscreen: () -> Unit = {},
     private val browserWindow: Window? = null
@@ -34,247 +70,18 @@ internal class PlaybackModule(
     override val id = "playback"
     override val titleRes = R.string.bottom_screen_playback
 
-    override fun createView(
-        context: Context,
-        parent: ViewGroup,
-        lifecycleOwner: LifecycleOwner,
-        services: BottomScreenServices
-    ): View {
-        val themedContext = moduleThemeContext(context)
-        val panel = LinearLayout(themedContext).apply {
-            orientation = LinearLayout.VERTICAL
-            setBackgroundColor(androidx.core.content.ContextCompat.getColor(themedContext, R.color.module_surface))
-        }
-        val dp = themedContext.resources.displayMetrics.density
-        val inset = (12 * dp).toInt()
-        panel.setPadding(inset, inset, inset, inset)
-        val preview = TextView(themedContext).apply {
-            visibility = View.GONE
-            textSize = 28f
-            gravity = Gravity.CENTER
-            setTextColor(android.graphics.Color.WHITE)
-            setBackgroundColor(0xDD000000.toInt())
-            setPadding((20 * dp).toInt(), (8 * dp).toInt(), (20 * dp).toInt(), (8 * dp).toInt())
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        }
-        val status = TextView(themedContext).apply {
-            setTextColor(androidx.core.content.ContextCompat.getColorStateList(themedContext, R.color.module_on_surface))
-            setText(R.string.playback_unavailable)
-            textSize = 14f
-        }
-        panel.addView(status)
-        val time = TextView(themedContext).apply {
-            setTextColor(status.textColors)
-            minLines = 1
-            textSize = 20f
-        }
-        val timeline = SeekBar(themedContext).apply {
-            max = 10000
-            isEnabled = false
-            contentDescription = themedContext.getString(R.string.playback_timeline)
-        }
-        panel.addView(timeline)
-        panel.addView(time, LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
-        val row = LinearLayout(themedContext)
-        row.gravity = Gravity.CENTER_VERTICAL
-        panel.addView(row)
-        val fineRow = LinearLayout(themedContext)
-        panel.addView(fineRow)
-        fun button(label: Int, container: LinearLayout = row): Button = com.google.android.material.button.MaterialButton(themedContext).apply {
-            setText(label)
-            isEnabled = false
-            isAllCaps = false
-            cornerRadius = (24 * dp).toInt()
-            minimumHeight = (48 * dp).toInt()
-            container.addView(this, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                marginStart = (3 * dp).toInt()
-                marginEnd = (3 * dp).toInt()
-            })
-        }
-        val back = button(R.string.playback_back)
-        val toggle = button(R.string.playback_play)
-        toggle.layoutParams = LinearLayout.LayoutParams(0, (68 * dp).toInt(), 2f)
-        toggle.textSize = 20f
-        toggle.isAllCaps = false
-        toggle.setTextColor(android.graphics.Color.WHITE)
-        fun actionTint(color: Int) =
-            android.content.res.ColorStateList(
-                arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),
-                intArrayOf(0xFF555B65.toInt(), color)
-            )
-        val playTint = actionTint(0xFF244B91.toInt())
-        val pauseTint = actionTint(0xFF215A52.toInt())
-        toggle.backgroundTintList = playTint
-        val forward = button(R.string.playback_forward)
-        val fineBack = button(R.string.playback_fine_back, fineRow)
-        val speed = button(R.string.playback_speed, fineRow)
-        val fineForward = button(R.string.playback_fine_forward, fineRow)
-        val fullscreenRow = LinearLayout(themedContext)
-        panel.addView(fullscreenRow)
-        val fullscreen = button(R.string.playback_fullscreen, fullscreenRow)
-        val mute = button(R.string.playback_mute, fullscreenRow)
-        val mutedTint = actionTint(0xFF8B401E.toInt())
-        val unmutedTint = actionTint(0xFF39465A.toInt())
-        mute.setTextColor(android.graphics.Color.WHITE)
-        browserWindow?.let { window ->
-            val adjustments = button(R.string.playback_adjustments, fullscreenRow)
-            adjustments.isEnabled = true
-            val sliders = LinearLayout(themedContext).apply {
-                orientation = LinearLayout.VERTICAL
-                visibility = View.GONE
-            }
-            panel.addView(sliders)
-            val audio = themedContext.getSystemService(AudioManager::class.java)
-            val stream = AudioManager.STREAM_MUSIC
-            val minimum = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
-            val wheels = LinearLayout(themedContext).apply { orientation = LinearLayout.VERTICAL }
-            sliders.addView(wheels)
-            val volumeSteps = audio.getStreamMaxVolume(stream) - minimum
-            val brightness = addPercentWheel(wheels, R.string.playback_brightness) { percent ->
-                window.attributes = window.attributes.apply { screenBrightness = percent.coerceAtLeast(1) / 100f }
-            }
-            wheels.addView(View(themedContext).apply {
-                setBackgroundColor(status.textColors.defaultColor)
-                alpha = 0.3f
-            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp.toInt().coerceAtLeast(1)))
-            val volume = addPercentWheel(wheels, R.string.playback_media_volume) { percent ->
-                val level = kotlin.math.round(volumeSteps * percent / 100.0).toInt()
-                audio.setStreamVolume(stream, minimum + level, 0)
-            }
-            volume.isEnabled = !audio.isVolumeFixed && volumeSteps > 0
-            fun syncBrightness() {
-                val override = window.attributes.screenBrightness
-                val fraction = if (override >= 0f) override.toDouble()
-                else Settings.System.getInt(themedContext.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255.0
-                brightness.value = kotlin.math.round(fraction * 20).toInt().coerceIn(0, 20)
-            }
-            sliders.addView(Button(themedContext).apply {
-                setText(R.string.playback_system_brightness)
-                setOnClickListener {
-                    window.attributes = window.attributes.apply {
-                        screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-                    }
-                    syncBrightness()
-                }
-            })
-            adjustments.setOnClickListener {
-                if (sliders.visibility == View.VISIBLE) sliders.visibility = View.GONE
-                else {
-                    syncBrightness()
-                    if (volumeSteps > 0) {
-                        volume.value = kotlin.math.round((audio.getStreamVolume(stream) - minimum) * 20.0 / volumeSteps)
-                            .toInt().coerceIn(0, 20)
-                    }
-                    sliders.visibility = View.VISIBLE
-                }
-            }
-        }
-        val diagnosticsToggle = com.google.android.material.button.MaterialButton(themedContext, null,
-            com.google.android.material.R.attr.materialButtonOutlinedStyle).apply { setText(R.string.playback_show_diagnostics) }
-        val diagnostics = TextView(themedContext).apply {
-            setTextColor(status.textColors)
-            visibility = View.GONE
-        }
-        panel.addView(diagnosticsToggle)
-        panel.addView(diagnostics)
-        var latestCounts: Pair<Long, Long>? = null
-        var baseline: Pair<Long, Long>? = null
-        val resetDiagnostics = Button(themedContext).apply {
-            setText(R.string.playback_reset_diagnostics)
-            visibility = View.GONE
-        }
-        panel.addView(resetDiagnostics)
-        diagnosticsToggle.setOnClickListener {
-            val show = diagnostics.visibility != View.VISIBLE
-            diagnostics.visibility = if (show) View.VISIBLE else View.GONE
-            resetDiagnostics.visibility = diagnostics.visibility
-            diagnosticsToggle.setText(if (show) R.string.playback_hide_diagnostics else R.string.playback_show_diagnostics)
-        }
+    override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
+                            services: BottomScreenServices): View {
         val handler = Handler(Looper.getMainLooper())
+        var state by mutableStateOf<BrowserPlayback.State?>(null)
+        var fullscreen by mutableStateOf(isFullscreen())
         var generation = 0
-        var bounds: ClosedFloatingPointRange<Double>? = null
-        var dragBounds: ClosedFloatingPointRange<Double>? = null
-        var drag: PlaybackScrubGesture? = null
-        var playbackPosition: Double? = null
-        var dragStartPosition: Double? = null
-
-        fun showTime(position: Double, range: ClosedFloatingPointRange<Double>) {
-            time.text = themedContext.getString(R.string.playback_time,
-                DateUtils.formatElapsedTime(position.toLong()), DateUtils.formatElapsedTime(range.endInclusive.toLong()))
-        }
-
-        fun render(state: BrowserPlayback.State?) {
-            val dropped = state?.droppedFrames
-            val total = state?.totalFrames
-            val buffered = state?.bufferedAhead
-            latestCounts = if (dropped != null && total != null) dropped to total else null
-            val countsAtReset = baseline
-            if (countsAtReset != null && dropped != null && total != null &&
-                (dropped < countsAtReset.first || total < countsAtReset.second)) baseline = null
-            diagnostics.text = listOf(
-                if (dropped != null && total != null) themedContext.getString(R.string.playback_dropped_frames,
-                    dropped - (baseline?.first ?: 0L), total - (baseline?.second ?: 0L))
-                else themedContext.getString(R.string.playback_frames_unavailable),
-                if (buffered != null) themedContext.getString(R.string.playback_buffered_ahead, buffered)
-                else themedContext.getString(R.string.playback_buffer_unavailable)
-            ).joinToString("\n")
-            status.setText(when {
-                state?.paused == null && state?.inaccessibleFrame == true -> R.string.playback_frame_unavailable
-                state?.paused == null -> R.string.playback_unavailable
-                state.paused == true -> R.string.playback_paused
-                else -> R.string.playback_playing
-            })
-            toggle.setText(if (state?.paused == false) R.string.playback_pause else R.string.playback_play)
-            toggle.backgroundTintList = if (state?.paused == false) pauseTint else playTint
-            toggle.isEnabled = state?.paused != null
-            back.isEnabled = state?.canSeek == true
-            forward.isEnabled = back.isEnabled
-            fineBack.isEnabled = back.isEnabled
-            fineForward.isEnabled = back.isEnabled
-            speed.isEnabled = state?.speed != null
-            mute.isEnabled = state?.muted != null
-            mute.setText(if (state?.muted == true) R.string.playback_unmute else R.string.playback_mute)
-            mute.backgroundTintList = if (state?.muted == true) mutedTint else unmutedTint
-            val fullscreenActive = isFullscreen()
-            fullscreen.setText(if (fullscreenActive) R.string.playback_exit_fullscreen else R.string.playback_fullscreen)
-            fullscreen.isEnabled = fullscreenActive || state?.paused != null
-            speed.text = state?.speed?.let { themedContext.getString(R.string.playback_speed_value, it) }
-                ?: themedContext.getString(R.string.playback_speed)
-            val start = state?.start
-            val end = state?.end
-            val position = state?.position
-            playbackPosition = position
-            bounds = if (start != null && end != null && end > start && position != null) start..end else null
-            timeline.isEnabled = bounds != null
-            if (bounds == null) {
-                dragBounds = null
-                drag = null
-                preview.visibility = View.GONE
-            }
-            if (dragBounds == null) {
-                time.gravity = Gravity.START
-                val range = bounds
-                if (range != null && position != null) {
-                    showTime(position, range)
-                    timeline.progress = (((position - range.start) / (range.endInclusive - range.start))
-                        .coerceIn(0.0, 1.0) * timeline.max).toInt()
-                } else {
-                    time.text = ""
-                    timeline.progress = 0
-                }
-            }
-        }
-        resetDiagnostics.setOnClickListener {
-            baseline = latestCounts
-            diagnostics.text = themedContext.getString(R.string.playback_diagnostics_reset)
-        }
-
         fun refresh(action: Action, value: Double? = null) {
             val request = ++generation
-            playback.update(action, value) { state ->
+            playback.update(action, value) { result ->
                 if (request == generation && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                    render(state)
+                    state = result
+                    fullscreen = isFullscreen()
                 }
             }
         }
@@ -285,116 +92,316 @@ internal class PlaybackModule(
                 handler.postDelayed(this, 1000)
             }
         }
-        back.setOnClickListener { refresh(Action.BACK) }
-        toggle.setOnClickListener { refresh(Action.TOGGLE) }
-        forward.setOnClickListener { refresh(Action.FORWARD) }
-        fineBack.setOnClickListener { refresh(Action.FINE_BACK) }
-        fineForward.setOnClickListener { refresh(Action.FINE_FORWARD) }
-        mute.setOnClickListener { refresh(Action.TOGGLE_MUTE) }
-        fullscreen.setOnClickListener {
-            if (isFullscreen()) {
-                exitFullscreen()
-                refresh(Action.STATUS)
-            } else {
-                refresh(Action.FULLSCREEN)
-                handler.postDelayed({
-                    if (!isFullscreen() && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
-                        android.widget.Toast.makeText(themedContext, R.string.playback_fullscreen_tap, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }, 500)
-            }
-        }
-        speed.setOnClickListener {
-            android.widget.PopupMenu(themedContext, speed).apply {
-                BrowserPlayback.speeds.forEachIndexed { index, rate ->
-                    menu.add(0, index, index, themedContext.getString(R.string.playback_speed_value, rate))
-                }
-                setOnMenuItemClickListener {
-                    refresh(Action.SPEED, BrowserPlayback.speeds[it.itemId])
-                    true
-                }
-                show()
-            }
-        }
-        fun positionAt(progress: Int, range: ClosedFloatingPointRange<Double>) =
-            range.start + (range.endInclusive - range.start) * progress / timeline.max
-
-        timeline.setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-            override fun onStartTrackingTouch(seekBar: SeekBar) = Unit
-
-            override fun onProgressChanged(seekBar: SeekBar, progress: Int, fromUser: Boolean) {
-                if (!fromUser) return
-                val range = bounds ?: return
-                val position = positionAt(progress, range)
-                showTime(position, range)
-                refresh(Action.SEEK, position)
-            }
-
-            override fun onStopTrackingTouch(seekBar: SeekBar) = Unit
-        })
-        timeline.setOnTouchListener { _, event ->
-            val trackWidth = (timeline.width - timeline.paddingLeft - timeline.paddingRight).coerceAtLeast(1)
-            val trackX = (event.x - timeline.paddingLeft) / trackWidth
-            val fraction = if (timeline.layoutDirection == View.LAYOUT_DIRECTION_RTL) 1f - trackX else trackX
-            when (event.actionMasked) {
-                MotionEvent.ACTION_DOWN -> {
-                    dragBounds = bounds ?: return@setOnTouchListener false
-                    dragStartPosition = playbackPosition
-                    drag = PlaybackScrubGesture(fraction, event.y, 32 * themedContext.resources.displayMetrics.density)
-                    timeline.parent.requestDisallowInterceptTouchEvent(true)
-                    timeline.isPressed = true
-                }
-                MotionEvent.ACTION_MOVE -> drag?.move(fraction, event.y)
-                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL, MotionEvent.ACTION_POINTER_DOWN -> {
-                    val range = dragBounds
-                    val gesture = drag
-                    drag = null
-                    dragBounds = null
-                    dragStartPosition = null
-                    preview.visibility = View.GONE
-                    timeline.isPressed = false
-                    timeline.parent.requestDisallowInterceptTouchEvent(false)
-                    if (event.actionMasked == MotionEvent.ACTION_UP && range != null && gesture != null) {
-                        timeline.performClick()
-                        refresh(Action.SEEK, positionAt(timeline.progress, range))
-                    } else refresh(Action.STATUS)
-                }
-            }
-            val gesture = drag
-            val range = dragBounds
-            if (gesture != null && range != null) {
-                timeline.progress = (gesture.position * timeline.max).toInt()
-                val position = positionAt(timeline.progress, range)
-                val targetTime = DateUtils.formatElapsedTime(position.toLong())
-                preview.text = targetTime
-                dragStartPosition?.let { start ->
-                    val offset = position - start
-                    val elapsed = DateUtils.formatElapsedTime(kotlin.math.round(kotlin.math.abs(offset)).toLong())
-                    val sign = if (offset < 0) "−" else "+"
-                    preview.text = themedContext.getString(R.string.playback_scrub_offset, targetTime, sign, elapsed)
-                }
-                if (gesture.fine) preview.text = themedContext.getString(R.string.playback_fine_time, preview.text)
-                preview.visibility = View.VISIBLE
-            }
-            true
-        }
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onStart(owner: LifecycleOwner) { handler.post(poll) }
             override fun onStop(owner: LifecycleOwner) {
                 handler.removeCallbacks(poll)
                 generation++
                 playback.clearFrameTarget()
-                render(null)
+                state = null
             }
         })
-        return FrameLayout(themedContext).apply {
-            addView(ScrollView(themedContext).apply { addView(panel) }, FrameLayout.LayoutParams(-1, -1))
-            addView(preview, FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL).apply {
-                bottomMargin = (12 * dp).toInt()
-            })
+
+        return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
+            PlaybackPanel(state, fullscreen, browserWindow, ::refresh) {
+                if (isFullscreen()) {
+                    exitFullscreen()
+                    fullscreen = isFullscreen()
+                    refresh(Action.STATUS)
+                } else {
+                    refresh(Action.FULLSCREEN)
+                    handler.postDelayed({
+                        if (!isFullscreen() && lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
+                            Toast.makeText(context, R.string.playback_fullscreen_tap, Toast.LENGTH_SHORT).show()
+                        }
+                    }, 500)
+                }
+            }
         }
     }
+}
 
-    private fun addPercentWheel(panel: LinearLayout, label: Int, update: (Int) -> Unit) =
-        PlaybackPercentWheel(panel.context, label, update).also { panel.addView(it) }
+@Composable
+private fun PlaybackPanel(
+    state: BrowserPlayback.State?,
+    fullscreen: Boolean,
+    browserWindow: Window?,
+    dispatch: (Action, Double?) -> Unit,
+    toggleFullscreen: () -> Unit
+) {
+    val playing = state?.paused == false
+    val seekEnabled = state?.canSeek == true
+    var preview by remember { mutableStateOf<String?>(null) }
+    var speedMenu by remember { mutableStateOf(false) }
+    var qualityMenu by remember { mutableStateOf(false) }
+    var adjustment by remember { mutableStateOf<PlaybackAdjustment?>(null) }
+    val (playInteraction, playPressed) = rememberModuleButtonFeedback()
+    val (muteInteraction, mutePressed) = rememberModuleButtonFeedback()
+    val seek = { position: Double -> dispatch(Action.SEEK, position) }
+    val showPreview = { text: String? -> preview = text }
+
+    Box(Modifier.fillMaxSize()) {
+        Column(
+            Modifier.fillMaxSize()
+                .nestedScroll(rememberNestedScrollInteropConnection())
+                .verticalScroll(rememberScrollState())
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            if (state?.paused == null) {
+                val message = if (state?.inaccessibleFrame == true) R.string.playback_frame_unavailable
+                    else R.string.playback_unavailable
+                Text(stringResource(message), style = MaterialTheme.typography.labelLarge)
+            }
+            AndroidView(
+                factory = { PlaybackTimeline(moduleThemeContext(it), seek, showPreview) },
+                modifier = Modifier.fillMaxWidth().height(64.dp),
+                update = { it.update(state) }
+            )
+            val position = state?.position
+            val duration = state?.duration
+            val total = duration ?: state?.end
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    if (position != null && total != null) {
+                        Text(stringResource(R.string.playback_time, DateUtils.formatElapsedTime(position.toLong()),
+                            DateUtils.formatElapsedTime(total.toLong())), style = MaterialTheme.typography.titleMedium)
+                    }
+                }
+                Box(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                    PlaybackAction(
+                        state?.speed?.let { stringResource(R.string.playback_speed_value, it) }
+                            ?: stringResource(R.string.playback_speed),
+                        state?.speed != null, Modifier.fillMaxWidth(), active = speedMenu
+                    ) { speedMenu = true }
+                    DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
+                        BrowserPlayback.speeds.forEach { rate ->
+                            DropdownMenuItem(text = { Text(stringResource(R.string.playback_speed_value, rate)) }, onClick = {
+                                speedMenu = false
+                                dispatch(Action.SPEED, rate)
+                            })
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f).padding(end = 6.dp)) {
+                    val qualities = state?.qualityLevels.orEmpty()
+                    val quality = state?.currentQuality
+                    PlaybackAction(
+                        quality?.let { qualities.getOrNull(it) } ?: stringResource(R.string.playback_quality),
+                        qualities.isNotEmpty(), Modifier.fillMaxWidth(), active = qualityMenu
+                    ) { qualityMenu = true }
+                    DropdownMenu(expanded = qualityMenu && qualities.isNotEmpty(), onDismissRequest = { qualityMenu = false }) {
+                        qualities.forEachIndexed { index, label ->
+                            DropdownMenuItem(
+                                text = { Text(if (index == quality) "✓ $label" else label) },
+                                onClick = {
+                                    qualityMenu = false
+                                    dispatch(Action.QUALITY, index.toDouble())
+                                }
+                            )
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    if (position != null && duration != null) {
+                        val remaining = kotlin.math.ceil((duration - position).coerceAtLeast(0.0)).toLong()
+                        Text(stringResource(R.string.playback_time_left, DateUtils.formatElapsedTime(remaining)),
+                            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
+                    }
+                }
+            }
+
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                val playSize = (maxWidth * 0.48f).coerceAtMost(160.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).height(maxOf(playSize, 108.dp)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly) {
+                        PlaybackAction(stringResource(R.string.playback_back), seekEnabled, Modifier) {
+                            dispatch(Action.BACK, null)
+                        }
+                        PlaybackAction(stringResource(R.string.playback_fine_back), seekEnabled, Modifier) {
+                            dispatch(Action.FINE_BACK, null)
+                        }
+                    }
+                    Button(
+                        onClick = { dispatch(Action.TOGGLE, null) },
+                        interactionSource = playInteraction,
+                        enabled = state?.paused != null,
+                        modifier = Modifier.size(playSize).moduleImmediateFeedback(playInteraction, state?.paused != null),
+                        shape = CircleShape,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (playPressed) MaterialTheme.colorScheme.primaryContainer
+                                else if (playing) Color(0xFF215A52) else MaterialTheme.colorScheme.primary,
+                            contentColor = if (playPressed) MaterialTheme.colorScheme.onPrimaryContainer
+                                else if (playing) Color.White else MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(
+                            painterResource(if (playing) R.drawable.ic_playback_pause else R.drawable.ic_playback_play),
+                            contentDescription = stringResource(if (playing) R.string.playback_pause else R.string.playback_play),
+                            modifier = Modifier.size(playSize * 0.42f)
+                        )
+                    }
+                    Column(Modifier.weight(1f).height(maxOf(playSize, 108.dp)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly) {
+                        PlaybackAction(stringResource(R.string.playback_forward), seekEnabled, Modifier) {
+                            dispatch(Action.FORWARD, null)
+                        }
+                        PlaybackAction(stringResource(R.string.playback_fine_forward), seekEnabled, Modifier) {
+                            dispatch(Action.FINE_FORWARD, null)
+                        }
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                PlaybackAction(
+                    stringResource(if (fullscreen) R.string.playback_exit_fullscreen else R.string.playback_fullscreen),
+                    fullscreen || state?.paused != null, Modifier.weight(1f), onClick = toggleFullscreen
+                )
+                Button(
+                    onClick = { dispatch(Action.TOGGLE_MUTE, null) },
+                    interactionSource = muteInteraction,
+                    enabled = state?.muted != null,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp).moduleImmediateFeedback(muteInteraction, state?.muted != null),
+                    contentPadding = ButtonDefaults.TextButtonContentPadding,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (mutePressed) MaterialTheme.colorScheme.primaryContainer
+                            else if (state?.muted == true) Color(0xFF8B401E) else MaterialTheme.colorScheme.surfaceVariant,
+                        contentColor = if (mutePressed) MaterialTheme.colorScheme.onPrimaryContainer
+                            else if (state?.muted == true) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                ) { Text(stringResource(if (state?.muted == true) R.string.playback_unmute else R.string.playback_mute)) }
+                if (browserWindow != null) {
+                    PlaybackAction(stringResource(R.string.playback_brightness_button), true, Modifier.weight(1f),
+                        active = adjustment == PlaybackAdjustment.BRIGHTNESS) {
+                        adjustment = if (adjustment == PlaybackAdjustment.BRIGHTNESS) null else PlaybackAdjustment.BRIGHTNESS
+                    }
+                    PlaybackAction(stringResource(R.string.playback_volume_button), true, Modifier.weight(1f),
+                        active = adjustment == PlaybackAdjustment.VOLUME) {
+                        adjustment = if (adjustment == PlaybackAdjustment.VOLUME) null else PlaybackAdjustment.VOLUME
+                    }
+                }
+            }
+            when (adjustment) {
+                PlaybackAdjustment.BRIGHTNESS -> browserWindow?.let { PlaybackBrightness(it) }
+                PlaybackAdjustment.VOLUME -> PlaybackVolume()
+                null -> Unit
+            }
+            PlaybackDiagnostics(state)
+        }
+
+        preview?.let {
+            Surface(
+                modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+                shape = MaterialTheme.shapes.large,
+                color = Color.Black.copy(alpha = 0.87f), contentColor = Color.White
+            ) {
+                Text(it, Modifier.padding(horizontal = 20.dp, vertical = 8.dp),
+                    style = MaterialTheme.typography.headlineSmall, textAlign = TextAlign.Center)
+            }
+        }
+    }
+}
+
+@Composable
+private fun PlaybackAction(
+    label: String,
+    enabled: Boolean,
+    modifier: Modifier,
+    active: Boolean? = null,
+    onClick: () -> Unit
+) {
+    val actionModifier = if (active == null) modifier else modifier.semantics { selected = active }
+    ModuleButton(onClick = onClick, modifier = actionModifier, enabled = enabled, active = active == true) {
+        Text(label, textAlign = TextAlign.Center)
+    }
+}
+
+@Composable
+private fun PlaybackDiagnostics(state: BrowserPlayback.State?) {
+    var expanded by remember { mutableStateOf(false) }
+    var baseline by remember { mutableStateOf<Pair<Long, Long>?>(null) }
+    val dropped = state?.droppedFrames
+    val total = state?.totalFrames
+    val counts = if (dropped != null && total != null) dropped to total else null
+    val reference = baseline?.takeIf { counts != null && counts.first >= it.first && counts.second >= it.second }
+    if (counts != null && baseline != null && reference == null) {
+        androidx.compose.runtime.SideEffect { baseline = null }
+    }
+
+    PlaybackAction(
+        stringResource(if (expanded) R.string.playback_hide_diagnostics else R.string.playback_show_diagnostics),
+        true, Modifier, active = expanded
+    ) {
+        expanded = !expanded
+    }
+    if (expanded) {
+        Text(if (counts == null) stringResource(R.string.playback_frames_unavailable)
+            else stringResource(R.string.playback_dropped_frames,
+                counts.first - (reference?.first ?: 0), counts.second - (reference?.second ?: 0)))
+        val buffered = state?.bufferedAhead
+        Text(if (buffered == null) stringResource(R.string.playback_buffer_unavailable)
+            else stringResource(R.string.playback_buffered_ahead, buffered))
+        PlaybackAction(stringResource(R.string.playback_reset_diagnostics), true, Modifier) { baseline = counts }
+    }
+}
+
+private enum class PlaybackAdjustment { BRIGHTNESS, VOLUME }
+
+@Composable
+private fun PlaybackBrightness(window: Window) {
+    val context = LocalContext.current
+    fun brightnessStep(): Int {
+        val override = window.attributes.screenBrightness
+        val fraction = if (override >= 0f) override.toDouble()
+        else Settings.System.getInt(context.contentResolver, Settings.System.SCREEN_BRIGHTNESS, 128) / 255.0
+        return (fraction * 20).roundToInt().coerceIn(0, 20)
+    }
+
+    var brightness by remember(window) { mutableStateOf(brightnessStep()) }
+    AndroidView(
+        factory = {
+            PlaybackPercentWheel(moduleThemeContext(it), R.string.playback_brightness) { percent ->
+                brightness = percent / 5
+                window.attributes = window.attributes.apply { screenBrightness = percent.coerceAtLeast(1) / 100f }
+            }
+        },
+        update = { if (it.value != brightness) it.value = brightness },
+        modifier = Modifier.fillMaxWidth()
+    )
+    PlaybackAction(stringResource(R.string.playback_system_brightness), true, Modifier) {
+        window.attributes = window.attributes.apply {
+            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        brightness = brightnessStep()
+    }
+}
+
+@Composable
+private fun PlaybackVolume() {
+    val context = LocalContext.current
+    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
+    val stream = AudioManager.STREAM_MUSIC
+    val minimum = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
+    val volumeSteps = audio.getStreamMaxVolume(stream) - minimum
+    var volume by remember(audio, volumeSteps, minimum) {
+        mutableStateOf(if (volumeSteps > 0)
+            ((audio.getStreamVolume(stream) - minimum) * 20.0 / volumeSteps).roundToInt().coerceIn(0, 20) else 0)
+    }
+    AndroidView(
+        factory = {
+            PlaybackPercentWheel(moduleThemeContext(it), R.string.playback_media_volume) { percent ->
+                volume = percent / 5
+                audio.setStreamVolume(stream, minimum + (volumeSteps * percent / 100.0).roundToInt(), 0)
+            }
+        },
+        update = {
+            it.isEnabled = !audio.isVolumeFixed && volumeSteps > 0
+            if (it.value != volume) it.value = volume
+        },
+        modifier = Modifier.fillMaxWidth()
+    )
 }

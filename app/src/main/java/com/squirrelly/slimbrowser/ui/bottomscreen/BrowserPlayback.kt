@@ -10,14 +10,15 @@ import java.util.UUID
 import org.json.JSONObject
 
 internal class BrowserPlayback(private val currentView: () -> WebView?) {
-    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE }
+    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE, QUALITY }
 
     data class State(
         val paused: Boolean?, val canSeek: Boolean, val inaccessibleFrame: Boolean = false,
         val position: Double? = null, val start: Double? = null, val end: Double? = null,
         val speed: Double? = null, val muted: Boolean? = null,
         val droppedFrames: Long? = null, val totalFrames: Long? = null,
-        val bufferedAhead: Double? = null
+        val bufferedAhead: Double? = null, val duration: Double? = null,
+        val qualityLevels: List<String> = emptyList(), val currentQuality: Int? = null
     )
 
     private fun readState(data: JSONObject) = State(
@@ -30,7 +31,12 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         if (data.isNull("muted")) null else data.getBoolean("muted"),
         data.optLong("droppedFrames", -1).takeIf { it >= 0 },
         data.optLong("totalFrames", -1).takeIf { it >= 0 },
-        data.optDouble("bufferedAhead").takeIf { it.isFinite() && it >= 0 }
+        data.optDouble("bufferedAhead").takeIf { it.isFinite() && it >= 0 },
+        data.optDouble("duration").takeIf { it.isFinite() && it > 0 },
+        data.optJSONArray("qualityLevels")?.let { levels ->
+            List(minOf(levels.length(), 16)) { levels.optString(it).take(32) }
+        }.orEmpty(),
+        data.optInt("currentQuality", -1).takeIf { it in 0..15 }
     )
 
     private data class Frame(val reply: JavaScriptReplyProxy, val state: State)
@@ -52,7 +58,7 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
             if (main || origin.scheme !in listOf("http", "https") ||
                 source !== currentView() || !source.settings.javaScriptEnabled) return@addWebMessageListener
             val payload = message.data ?: return@addWebMessageListener
-            if (payload.length > 512 || !payload.startsWith("$token:")) return@addWebMessageListener
+            if (payload.length > 4096 || !payload.startsWith("$token:")) return@addWebMessageListener
             val state = runCatching { readState(JSONObject(payload.substringAfter(':'))) }.getOrNull()
                 ?: return@addWebMessageListener
             if (state.paused == null) return@addWebMessageListener
@@ -74,7 +80,8 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
 
     fun update(action: Action, value: Double? = null, result: (State?) -> Unit) {
         if ((action == Action.SEEK && (value == null || !value.isFinite() || value < 0)) ||
-            (action == Action.SPEED && value !in speeds)) {
+            (action == Action.SPEED && value !in speeds) ||
+            (action == Action.QUALITY && (value == null || value !in 0.0..15.0 || value % 1.0 != 0.0))) {
             result(null)
             return
         }
@@ -172,6 +179,28 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                 const video = usable.find(video => !video.paused)
                     || usable.find(video => video.currentTime > 0) || usable[0];
                 if (!video) return { paused: null, canSeek: false, inaccessibleFrame };
+                let qualityLevels = [];
+                let currentQuality = null;
+                const jwContainer = video.closest('.jwplayer[id]');
+                const frame = video.ownerDocument.defaultView;
+                if (jwContainer && typeof frame?.jwplayer === 'function') {
+                    try {
+                        const player = frame.jwplayer(jwContainer.id);
+                        if (player.getContainer() === jwContainer && typeof player.setCurrentQuality === 'function') {
+                            const levels = player.getQualityLevels();
+                            if (Array.isArray(levels) && levels.length > 1) {
+                                qualityLevels = levels.slice(0, 16).map((level, index) =>
+                                    String(level?.label || (level?.height ? level.height + 'p' : index + 1)).slice(0, 32));
+                                if (action === 'QUALITY' && Number.isInteger(value) && value >= 0 && value < qualityLevels.length) {
+                                    player.setCurrentQuality(value);
+                                }
+                                currentQuality = player.getCurrentQuality();
+                            }
+                        }
+                    } catch (_) {
+                        // Player APIs may be unavailable while the embed is loading.
+                    }
+                }
                 const canSeek = video.seekable.length > 0;
                 switch (action) {
                     case 'TOGGLE_MUTE':
@@ -251,6 +280,7 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                     start: canSeek ? video.seekable.start(0) : null,
                     end: canSeek ? video.seekable.end(video.seekable.length - 1) : null,
                     speed: video.playbackRate, muted: video.muted, bufferedAhead,
+                    duration: Number.isFinite(video.duration) ? video.duration : null, qualityLevels, currentQuality,
                     droppedFrames: quality?.droppedVideoFrames, totalFrames: quality?.totalVideoFrames
                 };
             })

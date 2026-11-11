@@ -30,6 +30,8 @@ class BottomScreenModuleHost(
     private val toolbar = LinearLayout(context)
     private var closeButton: android.widget.ImageButton? = null
     private val selector: Spinner
+    private val preferences = ModulePreferences(context)
+    private val defaultButton = androidx.appcompat.widget.AppCompatButton(context)
     private var mount: MountOwner? = null
     private var activeId: String? = null
     private var closed = false
@@ -63,6 +65,43 @@ class BottomScreenModuleHost(
             }
         }
         toolbar.addView(selector, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        toolbar.gravity = android.view.Gravity.CENTER_VERTICAL
+        toolbar.addView(android.widget.TextClock(context).apply {
+            setTextColor(androidx.core.content.ContextCompat.getColor(context,
+                com.squirrelly.slimbrowser.R.color.settings_text))
+            textSize = 16f
+            val padding = (8 * resources.displayMetrics.density).toInt()
+            setPadding(padding, 0, padding, 0)
+        }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        toolbar.addView(android.widget.TextView(context).apply {
+            text = "|"
+            setTextColor(androidx.core.content.ContextCompat.getColor(context,
+                com.squirrelly.slimbrowser.R.color.settings_text))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
+        defaultButton.apply {
+            setText(com.squirrelly.slimbrowser.R.string.bottom_screen_default_label)
+            isAllCaps = false
+            setSingleLine()
+            minWidth = 0
+            minimumWidth = 0
+            val padding = (8 * resources.displayMetrics.density).toInt()
+            setPadding(padding, 0, padding, 0)
+            compoundDrawablePadding = padding
+            setTextColor(androidx.core.content.ContextCompat.getColor(context,
+                com.squirrelly.slimbrowser.R.color.settings_text))
+            val background = android.util.TypedValue()
+            context.theme.resolveAttribute(androidx.appcompat.R.attr.selectableItemBackgroundBorderless, background, true)
+            setBackgroundResource(background.resourceId)
+            setOnClickListener {
+                activeId?.let {
+                    preferences.defaultModule = it
+                    updateDefaultButton()
+                }
+            }
+        }
+        val buttonSize = (48 * resources.displayMetrics.density).toInt()
+        toolbar.addView(defaultButton, LayoutParams(LayoutParams.WRAP_CONTENT, buttonSize))
         toolbar.visibility = selector.visibility
         addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
@@ -105,12 +144,26 @@ class BottomScreenModuleHost(
             throw e
         }
         activeId = id
+        updateDefaultButton()
         selector.setSelection(modules.indexOf(module))
         if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             newOwner.registry.currentState = Lifecycle.State.STARTED
         }
         onSelected(id)
         return true
+    }
+
+    private fun updateDefaultButton() {
+        val selected = activeId == preferences.defaultModule
+        defaultButton.setCompoundDrawablesRelativeWithIntrinsicBounds(com.squirrelly.slimbrowser.R.drawable.ic_module_default, 0, 0, 0)
+        androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(defaultButton,
+            android.content.res.ColorStateList.valueOf(android.graphics.Color.parseColor(
+                if (selected) "#388E3C" else "#808080")))
+        defaultButton.isSelected = selected
+        val title = modules.firstOrNull { it.id == activeId }?.let { context.getString(it.titleRes) }.orEmpty()
+        defaultButton.contentDescription = context.getString(
+            if (selected) com.squirrelly.slimbrowser.R.string.bottom_screen_is_default
+            else com.squirrelly.slimbrowser.R.string.bottom_screen_make_default, title)
     }
 
     private fun unmount() {

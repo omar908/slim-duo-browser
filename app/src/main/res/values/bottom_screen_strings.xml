@@ -15,16 +15,19 @@
     <string name="playback_frame_unavailable">No controllable video found. This page has an embedded frame Playback cannot access.</string>
     <string name="playback_timeline">Video timeline</string>
     <string name="playback_time">%1$s / %2$s</string>
+    <string name="playback_time_left">%1$s left</string>
     <string name="playback_fine_back">−1 sec</string>
     <string name="playback_fine_forward">+1 sec</string>
     <string name="playback_speed">Speed</string>
+    <string name="playback_quality">Quality</string>
     <string name="playback_speed_value">%1$.1f×</string>
     <string name="playback_fullscreen">Fullscreen</string>
     <string name="playback_exit_fullscreen">Exit fullscreen</string>
     <string name="playback_fullscreen_tap">Tap the video itself on the top screen to allow fullscreen</string>
     <string name="playback_scrub_offset">%1$s (%2$s%3$s)</string>
     <string name="playback_fine_time">Fine seek\n%1$s</string>
-    <string name="playback_adjustments">Brightness &amp; volume</string>
+    <string name="playback_brightness_button">Brightness</string>
+    <string name="playback_volume_button">Volume</string>
     <string name="playback_brightness">Top screen brightness</string>
     <string name="playback_media_volume">Media volume</string>
     <string name="playback_system_brightness">Use system brightness</string>
@@ -40,4 +43,7 @@
     <string name="playback_diagnostics_reset">Frame counters reset</string>
     <string name="bottom_screen_tabs">Tabs</string>
     <string name="bottom_screen_history">History</string>
+    <string name="bottom_screen_make_default">Make %1$s the default module</string>
+    <string name="bottom_screen_is_default">%1$s is the default module</string>
+    <string name="bottom_screen_default_label">Default</string>
 </resources>

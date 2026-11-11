@@ -178,3 +178,29 @@ Thor testing confirmed the Playback diagnostics frame counter reset and the hori
 ## Tabs and History
 
 Tabs and History use the shared host on the Thor bottom screen and in the single-screen bottom sheet. History pilots Compose with Material 3 and confirms site deletion inside the module window. Thor testing confirmed both modules and successful History deletion. The emulator smoke test confirmed both modules open in the bottom sheet.
+
+## Compose Playback
+
+Playback uses the shared Material 3 Compose theme for its controls and diagnostics. The timeline and percentage wheels are embedded Android Views. Thor testing confirmed the speed menu, fullscreen, fine scrubbing, diagnostics reset, and centered selection through 100% on both wheels.
+
+Thor testing confirmed that the larger timeline touch area is easier to grab and that Playback shows the remaining time alongside elapsed and total time.
+
+Thor testing confirmed the larger Play/Pause button, evenly spaced seek buttons, speed between the time readouts, and the Brightness & volume button alongside Fullscreen and Mute.
+
+Thor testing confirmed that the separate Brightness and Volume buttons each open their corresponding wheel.
+
+Thor testing confirmed the wider Speed button and the filled states for open Speed, Brightness, and Volume controls.
+
+## Shared controls and startup preference
+
+Playback, Tabs, and History use the shared Compose `ModuleButton` for action-button pressed fills. Playback's custom Play/Pause and Mute controls reuse the same feedback state. Settings retains native buttons with pressed-fill colors in its shared action style. Persistent filled states still indicate open menus or active controls, while ordinary taps briefly show feedback.
+
+The shared module header includes a device-format clock and a Default button with a circled checkmark. Selecting Default saves the current module as the startup default for future browser sessions. Switching modules during a session keeps the existing selection behavior. Explicit module shortcuts, including Links on a single-screen device, continue to open the requested module. The preference is shared between regular and incognito windows and does not store browsing data.
+
+Thor testing confirmed the Quality selector and initial Playback button feedback. Quality choices are exposed for compatible JWPlayer instances in the selected video frame. Thor testing confirmed the expanded shared feedback, header clock, and startup-default preference. Debug and instrumentation APK compilation and targeted host, Settings, and lifecycle regression tests pass. The host regression verifies saving the default and retaining it when selecting another module.
+
+Thor testing confirmed the Quality selector, expanded button feedback, shared clock, and persistent startup-default module selection.
+
+Thor testing confirmed instant touch feedback and the green/gray default checkmark. Shared Compose buttons now observe touch-down immediately without consuming the gesture, retaining a brief fill after release for quick taps. The header uses a separator and circled checkmark, green for the startup default and gray otherwise. Accessible default labels and selection state remain available.
+
+The default selector also displays Default beside the checkmark, sharing its existing click target and accessibility description.
