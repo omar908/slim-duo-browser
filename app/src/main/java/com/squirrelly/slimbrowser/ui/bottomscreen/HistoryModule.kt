@@ -10,12 +10,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -26,14 +24,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
-import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistryOwner
-import androidx.savedstate.setViewTreeSavedStateRegistryOwner
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.data.HistoryManager
 import kotlinx.coroutines.Dispatchers
@@ -49,19 +43,10 @@ internal class HistoryModule(
     override val titleRes = R.string.bottom_screen_history
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
-                            services: BottomScreenServices): View = ComposeView(context).apply {
-        tag = ID
-        setViewTreeLifecycleOwner(lifecycleOwner)
-        setViewTreeSavedStateRegistryOwner(savedStateOwner)
-        setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnLifecycleDestroyed(lifecycleOwner))
-        setContent {
-            ModuleMaterialTheme {
-                Surface(Modifier.fillMaxSize()) {
-                    HistoryContent(history(), services::openUrl)
-                }
-            }
+                            services: BottomScreenServices): View =
+        moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
+            HistoryContent(history(), services::openUrl)
         }
-    }
 
     companion object { const val ID = "history" }
 }
@@ -125,7 +110,7 @@ private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
             loading -> Text("Loading history…")
             domain == null && query.isBlank() -> {
                 if (groups.isEmpty()) Text("No browsing history")
-                LazyColumn {
+                ModuleScrollableList {
                     items(groups, key = { it.domain }) { group ->
                         ModuleListItem(
                             headlineContent = { Text(group.domain) },
@@ -147,7 +132,7 @@ private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
                     }
                 }
                 var collapsed by remember(sections) { mutableStateOf(emptySet<String>()) }
-                LazyColumn {
+                ModuleScrollableList {
                     sections.forEach { (section, entries) ->
                         if (section != null) item {
                             TextButton(onClick = {

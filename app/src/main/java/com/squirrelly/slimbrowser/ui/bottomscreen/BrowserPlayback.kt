@@ -182,16 +182,34 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                         const player = video.closest(
                             '.jwplayer, .video-js, .plyr, .artplayer-app, .dplayer, .fluid_video_wrapper, [data-shaka-player-container]'
                         ) || video;
-                        if (player.requestFullscreen) player.requestFullscreen().catch(() => {
-                            const frameWindow = video.ownerDocument.defaultView;
-                            const retry = event => {
-                                if (!event.isTrusted || !video.isConnected) return;
-                                frameWindow.removeEventListener('click', retry, true);
-                                player.requestFullscreen().catch(() => {});
+                        if (player.requestFullscreen) {
+                            const doc = video.ownerDocument;
+                            const frameWindow = doc.defaultView;
+                            const focusVideo = () => {
+                                if (!video.isConnected) return;
+                                const addedTabIndex = !video.hasAttribute('tabindex');
+                                if (addedTabIndex) video.tabIndex = -1;
+                                video.focus({ preventScroll: true });
+                                if (addedTabIndex) video.removeAttribute('tabindex');
                             };
-                            frameWindow.addEventListener('click', retry, true);
-                            frameWindow.setTimeout(() => frameWindow.removeEventListener('click', retry, true), 5000);
-                        });
+                            const onFullscreenChange = () => {
+                                focusVideo();
+                                if (!doc.fullscreenElement) doc.removeEventListener('fullscreenchange', onFullscreenChange);
+                            };
+                            const enter = () => player.requestFullscreen().then(() => {
+                                focusVideo();
+                                if (doc.fullscreenElement) doc.addEventListener('fullscreenchange', onFullscreenChange);
+                            });
+                            enter().catch(() => {
+                                const retry = event => {
+                                    if (!event.isTrusted || !video.isConnected) return;
+                                    frameWindow.removeEventListener('click', retry, true);
+                                    enter().catch(() => {});
+                                };
+                                frameWindow.addEventListener('click', retry, true);
+                                frameWindow.setTimeout(() => frameWindow.removeEventListener('click', retry, true), 5000);
+                            });
+                        }
                         break;
                     case 'TOGGLE':
                         if (video.paused) video.play().catch(() => {});

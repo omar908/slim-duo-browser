@@ -100,7 +100,7 @@ open class MainActivity : AppCompatActivity() {
     private val browserPlayback = BrowserPlayback { if (tearingDown || !::webView.isInitialized) null else webView }
     // Register new built-in modules here; display/window code is independent of their UI.
     private val bottomScreenModules: List<BottomScreenModule> by lazy {
-        listOf(LinkNavigatorModule(linkNavigatorViewModel), SettingsModule(privacyProfile, privacyPage,
+        listOf(LinkNavigatorModule(linkNavigatorViewModel, this), SettingsModule(privacyProfile, privacyPage,
             { closeSettingsTools() }, {
                 webView.post {
                     if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
@@ -109,7 +109,7 @@ open class MainActivity : AppCompatActivity() {
             }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }),
             PlaybackModule(browserPlayback, { customView != null }, {
                 if (customView != null) webView.webChromeClient?.onHideCustomView()
-            }, window), TabsModule(::createTabsView), HistoryModule({ historyManager }, this))
+            }, window), TabsModule(this, ::selectModuleTab, ::closeModuleTab, ::createModuleTab), HistoryModule({ historyManager }, this))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -763,6 +763,7 @@ open class MainActivity : AppCompatActivity() {
                 val customViewContainer = findViewById<android.widget.FrameLayout>(R.id.customViewContainer)
                 customViewContainer.addView(view)
                 customViewContainer.visibility = View.VISIBLE
+                view?.requestFocus()
                 // The opaque custom view covers the browser. Keep WebView attached and visible
                 // underneath so the secondary Playback module can still query its renderer.
                 findViewById<View>(R.id.swipeRefreshLayout).importantForAccessibility =
@@ -785,8 +786,12 @@ open class MainActivity : AppCompatActivity() {
                 findViewById<View>(R.id.activeStatusBar).visibility = View.VISIBLE // Show status bar
                 
                 customView = null
-                customViewCallback?.onCustomViewHidden()
+                val callback = customViewCallback
                 customViewCallback = null
+                callback?.onCustomViewHidden()
+                webView.post {
+                    if (!tearingDown && customView == null) webView.requestFocus()
+                }
             }
             
             override fun onReceivedTitle(view: WebView?, title: String?) {
@@ -942,93 +947,38 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun createTabsView(context: android.content.Context, parent: android.view.ViewGroup,
-                               owner: androidx.lifecycle.LifecycleOwner, services: BottomScreenServices): View {
-        val inflater = android.view.LayoutInflater.from(context)
-        val view = inflater.inflate(R.layout.dialog_tabs, parent, false)
-
-        val container = view.findViewById<android.widget.LinearLayout>(R.id.tabsContainer)
-        val tvHeader = view.findViewById<android.widget.TextView>(R.id.tvHeaderTitle)
-
-        // Helper to refresh list content
-        fun populateList() {
-            container.removeAllViews()
-            val tabs = TabManager.getTabs()
-            tvHeader.text = "Tabs (${tabs.size})"
-
-            tabs.forEachIndexed { index, tab: com.squirrelly.slimbrowser.data.Tab ->
-                val row = inflater.inflate(R.layout.item_tab_row, container, false)
-                
-                val tvTitle = row.findViewById<android.widget.TextView>(R.id.tvTitle)
-                val tvUrl = row.findViewById<android.widget.TextView>(R.id.tvUrl)
-                val btnClose = row.findViewById<View>(R.id.btnCloseTab)
-                val indicator = row.findViewById<View>(R.id.indicator)
-
-                tvTitle.text = tab.title
-                val host = android.net.Uri.parse(tab.url).host ?: "Local"
-                tvUrl.text = host
-
-                if (index == TabManager.currentTabIndex) {
-                    row.isActivated = true
-                    indicator.visibility = View.VISIBLE
-                }
-
-                // Switch Tab
-                row.setOnClickListener {
-                    TabManager.switchTo(index)
-                    val current = TabManager.getCurrentTab()
-                    if (current != null) services.openUrl(current.url)
-                    if (!isIncognito) TabManager.saveState(this@MainActivity)
-                    refreshTabsUI()
-                    populateList()
-                }
-
-                // Close Tab with Undo
-                btnClose.setOnClickListener {
-                    TabManager.closeTab(index)
-                    privacyProfile.closeTab(tab.id)
-                    if (!isIncognito) TabManager.saveState(this@MainActivity)
-                    val newCurrent = TabManager.getCurrentTab()
-                    if (newCurrent != null && webView.url != newCurrent.url) {
-                         loadBrowserUrl(newCurrent.url)
-                    } else if (newCurrent == null) {
-                        loadBrowserUrl("https://www.google.com")
-                    }
-                    refreshTabsUI()
-
-                    // 3. Refresh List
-                    populateList()
-
-                    // 4. Show Undo Snackbar
-                    com.google.android.material.snackbar.Snackbar.make(view, "Tab closed", 3000)
-                        .setAction("Undo") {
-                            TabManager.insertTab(index, tab)
-                            if (!isIncognito) TabManager.saveState(this@MainActivity)
-                            populateList()
-                            refreshTabsUI()
-                        }
-                        .show()
-                }
-                
-                container.addView(row)
-            }
-        }
-
-        // Initial Load
-        services.page.observe(owner) { populateList() }
-
-        // Footer Action
-        view.findViewById<View>(R.id.btnNewTab).setOnClickListener {
-             TabManager.addTab("https://www.google.com", "New Tab")
-             if (!isIncognito) TabManager.saveState(this)
-             val newTab = TabManager.getCurrentTab()
-             if (newTab != null) services.openUrl(newTab.url)
-             refreshTabsUI()
-             populateList()
-        }
-
-        return view
+    private fun selectModuleTab(id: String): String? {
+        val index = TabManager.getTabs().indexOfFirst { it.id == id }
+        val tab = TabManager.switchTo(index) ?: return null
+        if (!isIncognito) TabManager.saveState(this)
+        refreshTabsUI()
+        return tab.url
     }
+
+    private fun closeModuleTab(id: String): (() -> Unit)? {
+        val tabs = TabManager.getTabs()
+        val index = tabs.indexOfFirst { it.id == id }
+        val tab = tabs.getOrNull(index) ?: return null
+        TabManager.closeTab(index)
+        privacyProfile.closeTab(id)
+        if (!isIncognito) TabManager.saveState(this)
+        val currentUrl = TabManager.getCurrentTab()?.url ?: "https://www.google.com"
+        if (webView.url != currentUrl) loadBrowserUrl(currentUrl)
+        refreshTabsUI()
+        return {
+            TabManager.insertTab(index, tab)
+            if (!isIncognito) TabManager.saveState(this)
+            refreshTabsUI()
+        }
+    }
+
+    private fun createModuleTab(): String? {
+        TabManager.addTab("https://www.google.com", "New Tab")
+        if (!isIncognito) TabManager.saveState(this)
+        refreshTabsUI()
+        return TabManager.getCurrentTab()?.url
+    }
+
 
     private fun getVideoHeaders(url: String): Map<String, String> {
         val headers = mutableMapOf<String, String>()

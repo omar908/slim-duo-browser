@@ -197,6 +197,7 @@ class SiteControlsHostTest {
         instrumentation.waitForIdleSync()
         main {
             assertTrue(historySheet.isShowing)
+            assertTrue(historySheet.behavior.isDraggable)
             val history = historySheet.window!!.decorView.findViewWithTag<androidx.compose.ui.platform.ComposeView>("history")
             assertTrue(history.hasComposition)
             historySheet.dismiss()
@@ -206,7 +207,8 @@ class SiteControlsHostTest {
             activity.findViewById<View>(R.id.btnTabs).performClick()
             val tabsSheet = sheetField.get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
             assertTrue(tabsSheet.isShowing)
-            assertNotNull(tabsSheet.findViewById<View>(R.id.tabsContainer))
+            assertTrue(tabsSheet.behavior.isDraggable)
+            assertNotNull(tabsSheet.window!!.decorView.findViewWithTag<androidx.compose.ui.platform.ComposeView>("tabs"))
             tabsSheet.dismiss()
         }
     }
@@ -252,7 +254,7 @@ class SiteControlsHostTest {
             val reopened = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
                 .get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
             assertTrue(reopened.isShowing)
-            assertNotNull(reopened.findViewById<View>(R.id.rvLinks))
+            assertNotNull(reopened.window!!.decorView.findViewWithTag<androidx.compose.ui.platform.ComposeView>("links"))
             assertNull(reopened.findViewById<View>(R.id.settings_global_content))
             reopened.dismiss()
         }
