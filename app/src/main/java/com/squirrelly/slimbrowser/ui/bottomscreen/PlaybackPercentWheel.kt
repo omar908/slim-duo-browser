@@ -94,7 +94,7 @@ internal class PlaybackPercentWheel(
         reel.isHorizontalScrollBarEnabled = false
         reel.overScrollMode = OVER_SCROLL_NEVER
         reel.addView(strip)
-        val height = (52 * resources.displayMetrics.density).roundToInt()
+        val height = (72 * resources.displayMetrics.density).roundToInt()
         val track = android.widget.FrameLayout(context)
         track.addView(reel, android.widget.FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, height))
         track.addView(View(context).apply {
