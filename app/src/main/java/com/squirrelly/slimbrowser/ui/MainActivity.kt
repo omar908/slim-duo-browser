@@ -107,7 +107,7 @@ open class MainActivity : AppCompatActivity() {
                         applyPendingSettings(leavingSettings = true)
                 }
             }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }),
-            PlaybackModule(browserPlayback, { customView != null }, {
+            PlaybackModule(browserPlayback, this, { customView != null }, {
                 if (customView != null) webView.webChromeClient?.onHideCustomView()
             }, window), TabsModule(this, ::selectModuleTab, ::closeModuleTab, ::createModuleTab), HistoryModule({ historyManager }, this))
     }

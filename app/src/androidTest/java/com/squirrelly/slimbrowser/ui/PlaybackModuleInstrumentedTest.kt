@@ -34,8 +34,15 @@ class PlaybackModuleInstrumentedTest {
             view = WebView(instrumentation.targetContext)
             view.settings.javaScriptEnabled = true
             playback = BrowserPlayback { view }
-            val owner = object : LifecycleOwner {
-                override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
+            val owner = object : androidx.savedstate.SavedStateRegistryOwner {
+                override val lifecycle = LifecycleRegistry(this)
+                private val savedState = androidx.savedstate.SavedStateRegistryController.create(this)
+                override val savedStateRegistry get() = savedState.savedStateRegistry
+
+                init {
+                    savedState.performRestore(null)
+                    lifecycle.currentState = Lifecycle.State.STARTED
+                }
             }
             val services = object : BottomScreenServices {
                 override val page = MutableLiveData(BrowserPageState())
@@ -48,7 +55,7 @@ class PlaybackModuleInstrumentedTest {
                                         services: BottomScreenServices): View = View(context)
             }
             host = BottomScreenModuleHost(ContextThemeWrapper(view.context, R.style.Theme_SlimBrowser),
-                owner, listOf(PlaybackModule(playback), links), services, "playback") {}
+                owner, listOf(PlaybackModule(playback, owner), links), services, "playback") {}
             view.webViewClient = object : WebViewClient() {
                 override fun onPageFinished(view: WebView, url: String?) { loaded.countDown() }
             }

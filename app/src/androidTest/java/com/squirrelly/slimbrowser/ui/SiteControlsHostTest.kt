@@ -213,6 +213,24 @@ class SiteControlsHostTest {
         }
     }
 
+    @Test fun playbackComposesInTheSharedSheet() {
+        val activity = rule.activity
+        val sheetField = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
+        lateinit var sheet: com.google.android.material.bottomsheet.BottomSheetDialog
+        main {
+            activity.findViewById<View>(R.id.btnPanelHistory).performClick()
+            sheet = sheetField.get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+            assertTrue(findHost(sheet.window!!.decorView)!!.selectModule("playback"))
+        }
+        instrumentation.waitForIdleSync()
+        main {
+            val playback = sheet.window!!.decorView
+                .findViewWithTag<androidx.compose.ui.platform.ComposeView>("playback")
+            assertTrue(playback.hasComposition)
+            sheet.dismiss()
+        }
+    }
+
     @Test fun settingsContentScrollsBackWithoutDraggingSheetAndLinksReopens() {
         val activity = rule.activity
         lateinit var sheet: com.google.android.material.bottomsheet.BottomSheetDialog

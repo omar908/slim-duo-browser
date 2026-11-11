@@ -178,3 +178,7 @@ Thor testing confirmed the Playback diagnostics frame counter reset and the hori
 ## Tabs and History
 
 Tabs and History use the shared host on the Thor bottom screen and in the single-screen bottom sheet. History pilots Compose with Material 3 and confirms site deletion inside the module window. Thor testing confirmed both modules and successful History deletion. The emulator smoke test confirmed both modules open in the bottom sheet.
+
+## Compose Playback
+
+Playback uses the shared Material 3 Compose theme for its controls and diagnostics. The timeline and percentage wheels are embedded Android Views. Thor testing confirmed the speed menu, fullscreen, fine scrubbing, diagnostics reset, and centered selection through 100% on both wheels.

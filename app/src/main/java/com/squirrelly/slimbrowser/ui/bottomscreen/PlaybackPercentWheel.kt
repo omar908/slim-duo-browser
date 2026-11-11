@@ -26,6 +26,29 @@ internal class PlaybackPercentWheel(
     private var selected = 0
 
     private val reel = object : HorizontalScrollView(context) {
+        private var recenter = false
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val extra = (MeasureSpec.getSize(widthMeasureSpec) - itemWidth).coerceAtLeast(0)
+            val start = extra / 2
+            val end = extra - start
+            if (startSpacer.layoutParams.width != start || endSpacer.layoutParams.width != end) {
+                startSpacer.layoutParams.width = start
+                endSpacer.layoutParams.width = end
+                strip.forceLayout()
+                recenter = true
+            }
+            super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        }
+
+        override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
+            super.onLayout(changed, left, top, right, bottom)
+            if (recenter || changed) {
+                recenter = false
+                scrollTo(selected * itemWidth, 0)
+            }
+        }
+
         override fun fling(velocityX: Int) = Unit
 
         override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -79,7 +102,7 @@ internal class PlaybackPercentWheel(
             alpha = 0.5f
         }, android.widget.FrameLayout.LayoutParams(itemWidth, resources.displayMetrics.density.roundToInt().coerceAtLeast(1),
             Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL))
-        addView(track)
+        addView(track, LayoutParams(LayoutParams.MATCH_PARENT, height))
         strip.addView(startSpacer, LayoutParams(0, height))
         val percent = NumberFormat.getPercentInstance()
         for (step in 0..20) {
@@ -94,16 +117,6 @@ internal class PlaybackPercentWheel(
             strip.addView(item, LayoutParams(itemWidth, height))
         }
         strip.addView(endSpacer, LayoutParams(0, height))
-        reel.addOnLayoutChangeListener { _, left, _, right, _, oldLeft, _, oldRight, _ ->
-            val width = right - left
-            if (width != oldRight - oldLeft) {
-                val spacer = ((width - itemWidth) / 2).coerceAtLeast(0)
-                for (edge in listOf(startSpacer, endSpacer)) {
-                    edge.layoutParams = LayoutParams(spacer, height)
-                }
-                reel.post { reel.scrollTo(selected * itemWidth, 0) }
-            }
-        }
         render()
     }
 
