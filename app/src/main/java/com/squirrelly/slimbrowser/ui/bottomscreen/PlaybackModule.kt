@@ -14,6 +14,7 @@ import android.view.WindowManager
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -21,13 +22,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
@@ -45,6 +49,7 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -141,13 +146,11 @@ private fun PlaybackPanel(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            val status = when {
-                state?.paused == null && state?.inaccessibleFrame == true -> R.string.playback_frame_unavailable
-                state?.paused == null -> R.string.playback_unavailable
-                playing -> R.string.playback_playing
-                else -> R.string.playback_paused
+            if (state?.paused == null) {
+                val message = if (state?.inaccessibleFrame == true) R.string.playback_frame_unavailable
+                    else R.string.playback_unavailable
+                Text(stringResource(message), style = MaterialTheme.typography.labelLarge)
             }
-            Text(stringResource(status), style = MaterialTheme.typography.labelLarge)
             AndroidView(
                 factory = { PlaybackTimeline(moduleThemeContext(it), seek, showPreview) },
                 modifier = Modifier.fillMaxWidth().height(64.dp),
@@ -156,44 +159,18 @@ private fun PlaybackPanel(
             val position = state?.position
             val duration = state?.duration
             val total = duration ?: state?.end
-            if (position != null && total != null) {
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    Text(stringResource(R.string.playback_time, DateUtils.formatElapsedTime(position.toLong()),
-                        DateUtils.formatElapsedTime(total.toLong())), style = MaterialTheme.typography.titleMedium)
-                    if (duration != null) {
-                        val remaining = kotlin.math.ceil((duration - position).coerceAtLeast(0.0)).toLong()
-                        Text(stringResource(R.string.playback_time_left, DateUtils.formatElapsedTime(remaining)),
-                            style = MaterialTheme.typography.titleMedium)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
+                    if (position != null && total != null) {
+                        Text(stringResource(R.string.playback_time, DateUtils.formatElapsedTime(position.toLong()),
+                            DateUtils.formatElapsedTime(total.toLong())), style = MaterialTheme.typography.titleMedium)
                     }
                 }
-            }
-
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlaybackAction(stringResource(R.string.playback_back), seekEnabled, Modifier.weight(1f)) {
-                    dispatch(Action.BACK, null)
-                }
-                Button(
-                    onClick = { dispatch(Action.TOGGLE, null) },
-                    enabled = state?.paused != null,
-                    modifier = Modifier.weight(2f).heightIn(min = 64.dp),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (playing) Color(0xFF215A52) else MaterialTheme.colorScheme.primary,
-                        contentColor = if (playing) Color.White else MaterialTheme.colorScheme.onPrimary
-                    )
-                ) { Text(stringResource(if (playing) R.string.playback_pause else R.string.playback_play)) }
-                PlaybackAction(stringResource(R.string.playback_forward), seekEnabled, Modifier.weight(1f)) {
-                    dispatch(Action.FORWARD, null)
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                PlaybackAction(stringResource(R.string.playback_fine_back), seekEnabled, Modifier.weight(1f)) {
-                    dispatch(Action.FINE_BACK, null)
-                }
-                Box(Modifier.weight(1f)) {
+                Box {
                     PlaybackAction(
                         state?.speed?.let { stringResource(R.string.playback_speed_value, it) }
                             ?: stringResource(R.string.playback_speed),
-                        state?.speed != null, Modifier.fillMaxWidth()
+                        state?.speed != null, Modifier
                     ) { speedMenu = true }
                     DropdownMenu(expanded = speedMenu, onDismissRequest = { speedMenu = false }) {
                         BrowserPlayback.speeds.forEach { rate ->
@@ -204,8 +181,55 @@ private fun PlaybackPanel(
                         }
                     }
                 }
-                PlaybackAction(stringResource(R.string.playback_fine_forward), seekEnabled, Modifier.weight(1f)) {
-                    dispatch(Action.FINE_FORWARD, null)
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    if (position != null && duration != null) {
+                        val remaining = kotlin.math.ceil((duration - position).coerceAtLeast(0.0)).toLong()
+                        Text(stringResource(R.string.playback_time_left, DateUtils.formatElapsedTime(remaining)),
+                            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
+                    }
+                }
+            }
+
+            BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+                val playSize = (maxWidth * 0.48f).coerceAtMost(160.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f).height(maxOf(playSize, 108.dp)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly) {
+                        PlaybackAction(stringResource(R.string.playback_back), seekEnabled, Modifier) {
+                            dispatch(Action.BACK, null)
+                        }
+                        PlaybackAction(stringResource(R.string.playback_fine_back), seekEnabled, Modifier) {
+                            dispatch(Action.FINE_BACK, null)
+                        }
+                    }
+                    Button(
+                        onClick = { dispatch(Action.TOGGLE, null) },
+                        enabled = state?.paused != null,
+                        modifier = Modifier.size(playSize),
+                        shape = CircleShape,
+                        contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = if (playing) Color(0xFF215A52) else MaterialTheme.colorScheme.primary,
+                            contentColor = if (playing) Color.White else MaterialTheme.colorScheme.onPrimary
+                        )
+                    ) {
+                        Icon(
+                            painterResource(if (playing) R.drawable.ic_playback_pause else R.drawable.ic_playback_play),
+                            contentDescription = stringResource(if (playing) R.string.playback_pause else R.string.playback_play),
+                            modifier = Modifier.size(playSize * 0.42f)
+                        )
+                    }
+                    Column(Modifier.weight(1f).height(maxOf(playSize, 108.dp)),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceEvenly) {
+                        PlaybackAction(stringResource(R.string.playback_forward), seekEnabled, Modifier) {
+                            dispatch(Action.FORWARD, null)
+                        }
+                        PlaybackAction(stringResource(R.string.playback_fine_forward), seekEnabled, Modifier) {
+                            dispatch(Action.FINE_FORWARD, null)
+                        }
+                    }
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -217,16 +241,19 @@ private fun PlaybackPanel(
                     onClick = { dispatch(Action.TOGGLE_MUTE, null) },
                     enabled = state?.muted != null,
                     modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    contentPadding = ButtonDefaults.TextButtonContentPadding,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = if (state?.muted == true) Color(0xFF8B401E) else MaterialTheme.colorScheme.surfaceVariant,
                         contentColor = if (state?.muted == true) Color.White else MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 ) { Text(stringResource(if (state?.muted == true) R.string.playback_unmute else R.string.playback_mute)) }
+                if (browserWindow != null) {
+                    PlaybackAction(stringResource(R.string.playback_adjustments), true, Modifier.weight(1f)) {
+                        adjustments = !adjustments
+                    }
+                }
             }
-            if (browserWindow != null) {
-                TextButton(onClick = { adjustments = !adjustments }) { Text(stringResource(R.string.playback_adjustments)) }
-                if (adjustments) PlaybackAdjustments(browserWindow)
-            }
+            if (adjustments && browserWindow != null) PlaybackAdjustments(browserWindow)
             PlaybackDiagnostics(state)
         }
 
