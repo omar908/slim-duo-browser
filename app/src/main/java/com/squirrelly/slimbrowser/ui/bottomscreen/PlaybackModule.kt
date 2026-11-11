@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Divider
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -134,7 +133,7 @@ private fun PlaybackPanel(
     val seekEnabled = state?.canSeek == true
     var preview by remember { mutableStateOf<String?>(null) }
     var speedMenu by remember { mutableStateOf(false) }
-    var adjustments by remember { mutableStateOf(false) }
+    var adjustment by remember { mutableStateOf<PlaybackAdjustment?>(null) }
     val seek = { position: Double -> dispatch(Action.SEEK, position) }
     val showPreview = { text: String? -> preview = text }
 
@@ -248,12 +247,19 @@ private fun PlaybackPanel(
                     )
                 ) { Text(stringResource(if (state?.muted == true) R.string.playback_unmute else R.string.playback_mute)) }
                 if (browserWindow != null) {
-                    PlaybackAction(stringResource(R.string.playback_adjustments), true, Modifier.weight(1f)) {
-                        adjustments = !adjustments
+                    PlaybackAction(stringResource(R.string.playback_brightness_button), true, Modifier.weight(1f)) {
+                        adjustment = if (adjustment == PlaybackAdjustment.BRIGHTNESS) null else PlaybackAdjustment.BRIGHTNESS
+                    }
+                    PlaybackAction(stringResource(R.string.playback_volume_button), true, Modifier.weight(1f)) {
+                        adjustment = if (adjustment == PlaybackAdjustment.VOLUME) null else PlaybackAdjustment.VOLUME
                     }
                 }
             }
-            if (adjustments && browserWindow != null) PlaybackAdjustments(browserWindow)
+            when (adjustment) {
+                PlaybackAdjustment.BRIGHTNESS -> browserWindow?.let { PlaybackBrightness(it) }
+                PlaybackAdjustment.VOLUME -> PlaybackVolume()
+                null -> Unit
+            }
             PlaybackDiagnostics(state)
         }
 
@@ -304,13 +310,11 @@ private fun PlaybackDiagnostics(state: BrowserPlayback.State?) {
     }
 }
 
+private enum class PlaybackAdjustment { BRIGHTNESS, VOLUME }
+
 @Composable
-private fun PlaybackAdjustments(window: Window) {
+private fun PlaybackBrightness(window: Window) {
     val context = LocalContext.current
-    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
-    val stream = AudioManager.STREAM_MUSIC
-    val minimum = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
-    val volumeSteps = audio.getStreamMaxVolume(stream) - minimum
     fun brightnessStep(): Int {
         val override = window.attributes.screenBrightness
         val fraction = if (override >= 0f) override.toDouble()
@@ -319,10 +323,6 @@ private fun PlaybackAdjustments(window: Window) {
     }
 
     var brightness by remember(window) { mutableStateOf(brightnessStep()) }
-    var volume by remember(audio, volumeSteps, minimum) {
-        mutableStateOf(if (volumeSteps > 0)
-            ((audio.getStreamVolume(stream) - minimum) * 20.0 / volumeSteps).roundToInt().coerceIn(0, 20) else 0)
-    }
     AndroidView(
         factory = {
             PlaybackPercentWheel(moduleThemeContext(it), R.string.playback_brightness) { percent ->
@@ -333,7 +333,25 @@ private fun PlaybackAdjustments(window: Window) {
         update = { if (it.value != brightness) it.value = brightness },
         modifier = Modifier.fillMaxWidth()
     )
-    Divider()
+    TextButton(onClick = {
+        window.attributes = window.attributes.apply {
+            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+        }
+        brightness = brightnessStep()
+    }) { Text(stringResource(R.string.playback_system_brightness)) }
+}
+
+@Composable
+private fun PlaybackVolume() {
+    val context = LocalContext.current
+    val audio = remember(context) { context.getSystemService(AudioManager::class.java) }
+    val stream = AudioManager.STREAM_MUSIC
+    val minimum = if (Build.VERSION.SDK_INT >= 28) audio.getStreamMinVolume(stream) else 0
+    val volumeSteps = audio.getStreamMaxVolume(stream) - minimum
+    var volume by remember(audio, volumeSteps, minimum) {
+        mutableStateOf(if (volumeSteps > 0)
+            ((audio.getStreamVolume(stream) - minimum) * 20.0 / volumeSteps).roundToInt().coerceIn(0, 20) else 0)
+    }
     AndroidView(
         factory = {
             PlaybackPercentWheel(moduleThemeContext(it), R.string.playback_media_volume) { percent ->
@@ -347,10 +365,4 @@ private fun PlaybackAdjustments(window: Window) {
         },
         modifier = Modifier.fillMaxWidth()
     )
-    TextButton(onClick = {
-        window.attributes = window.attributes.apply {
-            screenBrightness = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
-        }
-        brightness = brightnessStep()
-    }) { Text(stringResource(R.string.playback_system_brightness)) }
 }

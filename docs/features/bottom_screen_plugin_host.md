@@ -186,3 +186,5 @@ Playback uses the shared Material 3 Compose theme for its controls and diagnosti
 Thor testing confirmed that the larger timeline touch area is easier to grab and that Playback shows the remaining time alongside elapsed and total time.
 
 Thor testing confirmed the larger Play/Pause button, evenly spaced seek buttons, speed between the time readouts, and the Brightness & volume button alongside Fullscreen and Mute.
+
+Thor testing confirmed that the separate Brightness and Volume buttons each open their corresponding wheel.

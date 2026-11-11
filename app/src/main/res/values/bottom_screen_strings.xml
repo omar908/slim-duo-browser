@@ -25,7 +25,8 @@
     <string name="playback_fullscreen_tap">Tap the video itself on the top screen to allow fullscreen</string>
     <string name="playback_scrub_offset">%1$s (%2$s%3$s)</string>
     <string name="playback_fine_time">Fine seek\n%1$s</string>
-    <string name="playback_adjustments">Brightness &amp; volume</string>
+    <string name="playback_brightness_button">Brightness</string>
+    <string name="playback_volume_button">Volume</string>
     <string name="playback_brightness">Top screen brightness</string>
     <string name="playback_media_volume">Media volume</string>
     <string name="playback_system_brightness">Use system brightness</string>
