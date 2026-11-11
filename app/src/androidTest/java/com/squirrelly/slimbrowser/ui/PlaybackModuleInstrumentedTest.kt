@@ -122,6 +122,7 @@ class PlaybackModuleInstrumentedTest {
                         let position = 25;
                         Object.defineProperties(v, {
                             readyState: {value: 4}, paused: {value: false, writable: true},
+                            duration: {value: 90},
                             currentTime: {
                                 get: () => position,
                                 set: value => { position = value; parent.postMessage(value, '*'); }
@@ -169,6 +170,7 @@ class PlaybackModuleInstrumentedTest {
             assertEquals(7L, timeline?.droppedFrames)
             assertEquals(120L, timeline?.totalFrames)
             assertEquals(5.0, timeline?.bufferedAhead)
+            assertEquals(90.0, timeline?.duration)
             assertEquals(0.0, timeline?.start)
             assertEquals(60.0, timeline?.end)
             runAction(playback, Action.SEEK, 45.0)

@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -149,14 +150,22 @@ private fun PlaybackPanel(
             Text(stringResource(status), style = MaterialTheme.typography.labelLarge)
             AndroidView(
                 factory = { PlaybackTimeline(moduleThemeContext(it), seek, showPreview) },
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                modifier = Modifier.fillMaxWidth().height(64.dp),
                 update = { it.update(state) }
             )
             val position = state?.position
-            val end = state?.end
-            if (position != null && end != null && state.start?.let { it < end } == true) {
-                Text(stringResource(R.string.playback_time, DateUtils.formatElapsedTime(position.toLong()),
-                    DateUtils.formatElapsedTime(end.toLong())), style = MaterialTheme.typography.titleMedium)
+            val duration = state?.duration
+            val total = duration ?: state?.end
+            if (position != null && total != null) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    Text(stringResource(R.string.playback_time, DateUtils.formatElapsedTime(position.toLong()),
+                        DateUtils.formatElapsedTime(total.toLong())), style = MaterialTheme.typography.titleMedium)
+                    if (duration != null) {
+                        val remaining = kotlin.math.ceil((duration - position).coerceAtLeast(0.0)).toLong()
+                        Text(stringResource(R.string.playback_time_left, DateUtils.formatElapsedTime(remaining)),
+                            style = MaterialTheme.typography.titleMedium)
+                    }
+                }
             }
 
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {

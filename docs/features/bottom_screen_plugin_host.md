@@ -182,3 +182,5 @@ Tabs and History use the shared host on the Thor bottom screen and in the single
 ## Compose Playback
 
 Playback uses the shared Material 3 Compose theme for its controls and diagnostics. The timeline and percentage wheels are embedded Android Views. Thor testing confirmed the speed menu, fullscreen, fine scrubbing, diagnostics reset, and centered selection through 100% on both wheels.
+
+Thor testing confirmed that the larger timeline touch area is easier to grab and that Playback shows the remaining time alongside elapsed and total time.

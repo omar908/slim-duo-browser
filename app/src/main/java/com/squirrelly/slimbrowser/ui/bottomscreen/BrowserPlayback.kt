@@ -17,7 +17,7 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         val position: Double? = null, val start: Double? = null, val end: Double? = null,
         val speed: Double? = null, val muted: Boolean? = null,
         val droppedFrames: Long? = null, val totalFrames: Long? = null,
-        val bufferedAhead: Double? = null
+        val bufferedAhead: Double? = null, val duration: Double? = null
     )
 
     private fun readState(data: JSONObject) = State(
@@ -30,7 +30,8 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         if (data.isNull("muted")) null else data.getBoolean("muted"),
         data.optLong("droppedFrames", -1).takeIf { it >= 0 },
         data.optLong("totalFrames", -1).takeIf { it >= 0 },
-        data.optDouble("bufferedAhead").takeIf { it.isFinite() && it >= 0 }
+        data.optDouble("bufferedAhead").takeIf { it.isFinite() && it >= 0 },
+        data.optDouble("duration").takeIf { it.isFinite() && it > 0 }
     )
 
     private data class Frame(val reply: JavaScriptReplyProxy, val state: State)
@@ -251,6 +252,7 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                     start: canSeek ? video.seekable.start(0) : null,
                     end: canSeek ? video.seekable.end(video.seekable.length - 1) : null,
                     speed: video.playbackRate, muted: video.muted, bufferedAhead,
+                    duration: Number.isFinite(video.duration) ? video.duration : null,
                     droppedFrames: quality?.droppedVideoFrames, totalFrames: quality?.totalVideoFrames
                 };
             })
