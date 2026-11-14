@@ -52,4 +52,9 @@
     <string name="playback_skip_outside">Skip Scene · control outside the active player</string>
     <string name="playback_skip_not_found">Skip Scene · no recognized control in the video frame</string>
     <string name="playback_skip_host_page">Skip Scene · possible control on the host page, outside the video frame</string>
+    <string name="playback_cc">CC</string>
+    <string name="playback_cc_off">Off</string>
+    <string name="bottom_screen_battery_remaining">Battery %1$s, approximately %2$s remaining</string>
+    <string name="bottom_screen_battery_charge">Battery %1$s</string>
+    <string name="bottom_screen_battery_estimate">~%1$s left</string>
 </resources>

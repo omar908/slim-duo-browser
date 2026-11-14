@@ -28,6 +28,7 @@ class BottomScreenModuleHost(
 
     private val content = FrameLayout(context)
     private val toolbar = LinearLayout(context)
+    private val batteryStatus = ModuleBatteryStatus(context)
     private var closeButton: android.widget.ImageButton? = null
     private val selector: Spinner
     private val preferences = ModulePreferences(context)
@@ -37,9 +38,11 @@ class BottomScreenModuleHost(
     private var closed = false
     private val observer = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
+            batteryStatus.start()
             mount?.registry?.currentState = Lifecycle.State.STARTED
         }
         override fun onStop(owner: LifecycleOwner) {
+            batteryStatus.stop()
             mount?.registry?.currentState = Lifecycle.State.CREATED
         }
         override fun onDestroy(owner: LifecycleOwner) = close()
@@ -73,15 +76,20 @@ class BottomScreenModuleHost(
             val padding = (8 * resources.displayMetrics.density).toInt()
             setPadding(padding, 0, padding, 0)
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        toolbar.addView(android.widget.TextView(context).apply {
-            text = "|"
+        addToolbarSeparator()
+        toolbar.addView(batteryStatus.apply {
             setTextColor(androidx.core.content.ContextCompat.getColor(context,
                 com.squirrelly.slimbrowser.R.color.settings_text))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        })
+            textSize = 16f
+            gravity = android.view.Gravity.CENTER
+            val padding = (8 * resources.displayMetrics.density).toInt()
+            setPadding(0, 0, padding, 0)
+        }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addToolbarSeparator()
         defaultButton.apply {
             setText(com.squirrelly.slimbrowser.R.string.bottom_screen_default_label)
             isAllCaps = false
+            textSize = 16f
             setSingleLine()
             minWidth = 0
             minimumWidth = 0
@@ -107,6 +115,16 @@ class BottomScreenModuleHost(
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         selectModule(modules[initial].id)
         owner.lifecycle.addObserver(observer)
+    }
+
+    private fun addToolbarSeparator() {
+        toolbar.addView(android.widget.TextView(context).apply {
+            text = "|"
+            textSize = 16f
+            setTextColor(androidx.core.content.ContextCompat.getColor(context,
+                com.squirrelly.slimbrowser.R.color.settings_text))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
     }
 
     /** Optional sheet close affordance; dedicated-display hosts retain just the selector. */
@@ -174,6 +192,7 @@ class BottomScreenModuleHost(
     }
 
     override fun close() {
+        batteryStatus.stop()
         if (closed) return
         closed = true
         owner.lifecycle.removeObserver(observer)

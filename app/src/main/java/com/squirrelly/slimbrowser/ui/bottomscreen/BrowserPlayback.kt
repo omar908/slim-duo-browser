@@ -10,7 +10,7 @@ import java.util.UUID
 import org.json.JSONObject
 
 internal class BrowserPlayback(private val currentView: () -> WebView?) {
-    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE, QUALITY, SKIP_SCENE }
+    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE, QUALITY, CAPTIONS, SKIP_SCENE }
 
     data class State(
         val paused: Boolean?, val canSeek: Boolean, val inaccessibleFrame: Boolean = false,
@@ -19,7 +19,8 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         val droppedFrames: Long? = null, val totalFrames: Long? = null,
         val bufferedAhead: Double? = null, val duration: Double? = null,
         val qualityLevels: List<String> = emptyList(), val currentQuality: Int? = null,
-        val skipScene: SkipScene? = null
+        val skipScene: SkipScene? = null,
+        val captionTracks: List<String> = emptyList(), val currentCaption: Int? = null
     ) {
         val canSkipScene: Boolean get() = skipScene == SkipScene.READY
     }
@@ -42,7 +43,11 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
             List(minOf(levels.length(), 16)) { levels.optString(it).take(32) }
         }.orEmpty(),
         data.optInt("currentQuality", -1).takeIf { it in 0..15 },
-        SkipScene.entries.firstOrNull { it.name == data.optString("skipScene") }
+        SkipScene.entries.firstOrNull { it.name == data.optString("skipScene") },
+        data.optJSONArray("captionTracks")?.let { tracks ->
+            List(minOf(tracks.length(), 16)) { tracks.optString(it).take(32) }
+        }.orEmpty(),
+        data.optInt("currentCaption", -1).takeIf { it in 0..15 }
     )
 
     private data class Frame(val reply: JavaScriptReplyProxy, val state: State)
@@ -87,7 +92,8 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
     fun update(action: Action, value: Double? = null, result: (State?) -> Unit) {
         if ((action == Action.SEEK && (value == null || !value.isFinite() || value < 0)) ||
             (action == Action.SPEED && value !in speeds) ||
-            (action == Action.QUALITY && (value == null || value !in 0.0..15.0 || value % 1.0 != 0.0))) {
+            ((action == Action.QUALITY || action == Action.CAPTIONS) &&
+                (value == null || value !in 0.0..15.0 || value % 1.0 != 0.0))) {
             result(null)
             return
         }
@@ -254,6 +260,38 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                         // Player APIs may be unavailable while the embed is loading.
                     }
                 }
+                let captionTracks = [];
+                let currentCaption = null;
+                const captionChoices = (tracks, current, select) => {
+                    captionTracks = tracks.slice(0, 16).map((track, index) =>
+                        String(track?.label || track?.language || index).slice(0, 32));
+                    if (action === 'CAPTIONS' && Number.isInteger(value) && value >= 0 && value < captionTracks.length) {
+                        select(value);
+                    }
+                    currentCaption = current();
+                };
+                try {
+                    const player = jwContainer && typeof frame?.jwplayer === 'function' ? frame.jwplayer(jwContainer.id) : null;
+                    const tracks = player?.getContainer() === jwContainer && jwContainer &&
+                        typeof player.setCurrentCaptions === 'function' ? player.getCaptionsList() : null;
+                    if (Array.isArray(tracks) && tracks.length > 1) {
+                        captionChoices(tracks, () => player.getCurrentCaptions(), index => player.setCurrentCaptions(index));
+                    } else {
+                        const nativeTracks = Array.from(video.textTracks || []).filter(
+                            track => track.kind === 'captions' || track.kind === 'subtitles'
+                        );
+                        if (nativeTracks.length) {
+                            captionChoices([null, ...nativeTracks], () => nativeTracks.findIndex(
+                                track => track.mode === 'showing'
+                            ) + 1, index => nativeTracks.forEach((track, i) => {
+                                track.mode = i + 1 === index ? 'showing' : 'disabled';
+                            }));
+                        }
+                    }
+                } catch (_) {
+                    captionTracks = [];
+                    currentCaption = null;
+                }
                 const canSeek = video.seekable.length > 0;
                 switch (action) {
                     case 'SKIP_SCENE':
@@ -337,7 +375,7 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                     end: canSeek ? video.seekable.end(video.seekable.length - 1) : null,
                     speed: video.playbackRate, muted: video.muted, bufferedAhead,
                     duration: Number.isFinite(video.duration) ? video.duration : null, qualityLevels, currentQuality,
-                    skipScene, hostSkipControl,
+                    skipScene, hostSkipControl, captionTracks, currentCaption,
                     droppedFrames: quality?.droppedVideoFrames, totalFrames: quality?.totalVideoFrames
                 };
             })

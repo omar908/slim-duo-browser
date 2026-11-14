@@ -121,11 +121,15 @@ class PlaybackModuleInstrumentedTest {
                         <div id="skip-controls"></div></div><script>
                         const v = document.querySelector('video');
                         let quality = 0;
+                        let caption = 0;
                         window.jwplayer = () => ({
                             getContainer: () => v.parentElement,
                             getQualityLevels: () => [{label: 'Auto'}, {label: '720p'}],
                             getCurrentQuality: () => quality,
-                            setCurrentQuality: index => { quality = index; }
+                            setCurrentQuality: index => { quality = index; },
+                            getCaptionsList: () => [{label: 'Off'}, {label: 'English'}],
+                            getCurrentCaptions: () => caption,
+                            setCurrentCaptions: index => { caption = index; }
                         });
                         let position = 25;
                         Object.defineProperties(v, {
@@ -190,6 +194,11 @@ class PlaybackModuleInstrumentedTest {
             assertEquals(0, timeline?.currentQuality)
             runAction(playback, Action.QUALITY, 1.0)
             assertEquals(1, runAction(playback, Action.STATUS)?.currentQuality)
+            assertEquals(listOf("Off", "English"), timeline?.captionTracks)
+            runAction(playback, Action.CAPTIONS, 1.0)
+            assertEquals(1, runAction(playback, Action.STATUS)?.currentCaption)
+            runAction(playback, Action.CAPTIONS, 0.0)
+            assertEquals(0, runAction(playback, Action.STATUS)?.currentCaption)
             assertEquals(0.0, timeline?.start)
             assertEquals(60.0, timeline?.end)
             runAction(playback, Action.SEEK, 45.0)

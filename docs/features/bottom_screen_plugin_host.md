@@ -210,3 +210,9 @@ The default selector also displays Default beside the checkmark, sharing its exi
 **Settings → Browsing → Allow playback without a page tap** is enabled by default. In **Site controls → Media playback**, choose the global setting, allow playback without a page tap, or require a page tap. Apply and reload to use the new policy. The top-level origin determines the WebView policy for the page and its embedded players. Incognito can adjust the policy for its session without saving those changes to the regular profile.
 
 On the Thor, Anikoto started with sound when playback without a page tap was allowed, and the Playback module could still pause and resume after entering fullscreen. Changing the user agent alone did not affect initial mute, so the user-agent experiment was removed. Fullscreen entry can still ask for a tap on the video.
+
+## Captions and battery status
+
+Thor testing confirmed that Playback's **CC** menu works and that the shared bottom-screen header shows battery percentage and estimated time remaining while unplugged. The CC menu sits between Speed and Skip Scene and supports caption and subtitle tracks exposed by JW Player or the active HTML video.
+
+The shared header separates the clock, battery and Default control with pipes and uses the same text size for each. The battery estimate uses the remaining charge and either reported average current or smoothed live current. When those readings cannot produce an estimate, it uses the observed percentage drop while the host is active. That fallback needs at least ten minutes of readings and a drop of two percentage points. The Thor test confirmed an estimate appeared, without identifying which source supplied it.
