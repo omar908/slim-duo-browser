@@ -191,6 +191,13 @@ class BottomScreenModuleHost(
         activeId = null
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Leave room for the module selector, clock, Default control and optional Close button.
+        batteryStatus.widthBudget = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED)
+            Int.MAX_VALUE else (MeasureSpec.getSize(widthMeasureSpec) * 0.44f).toInt()
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     override fun close() {
         batteryStatus.stop()
         if (closed) return

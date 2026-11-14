@@ -54,7 +54,10 @@
     <string name="playback_skip_host_page">Skip Scene · possible control on the host page, outside the video frame</string>
     <string name="playback_cc">CC</string>
     <string name="playback_cc_off">Off</string>
-    <string name="bottom_screen_battery_remaining">Battery %1$s, approximately %2$s remaining</string>
+    <string name="bottom_screen_battery_remaining">Battery %1$s, approximately %2$s remaining (%3$s)</string>
     <string name="bottom_screen_battery_charge">Battery %1$s</string>
-    <string name="bottom_screen_battery_estimate">~%1$s left</string>
+    <string name="bottom_screen_battery_estimate">~%1$s left (%2$s)</string>
+    <string name="bottom_screen_battery_combined">%1$s · %2$s</string>
+    <string name="bottom_screen_battery_source_draw">draw</string>
+    <string name="bottom_screen_battery_source_observed">observed</string>
 </resources>
