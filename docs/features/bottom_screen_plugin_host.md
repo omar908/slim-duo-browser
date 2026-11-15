@@ -248,3 +248,5 @@ In dark mode, the module and Settings backgrounds use pure black. **Settings →
 Idle mode applies to the dedicated bottom screen and defaults to Off. The timeout choices are 5, 10, and 30 seconds, or 1, 2, 5, and 10 minutes. The idle screen can show a clock with optional seconds, battery percentage, both, or neither. The readouts start centered and shift together every 30 seconds with a 2.2-second transition. The interval gives the readouts time to sit still between moves.
 
 Thor testing confirmed that the lower screen goes idle during top-screen playback and that tapping it restores the same module. The idle overlay keeps the module host attached, so battery comparison sampling can continue through idle. A regression test verifies that the wake tap does not activate the control underneath.
+
+Thor testing also confirmed that the browser startup background is pure black. The launch window and the filter-loading overlay both use `#000000`.
