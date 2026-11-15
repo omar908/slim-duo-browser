@@ -30,4 +30,27 @@
     <string name="settings_playback_site_allow">Allow playback without a page tap</string>
     <string name="settings_playback_site_require">Require a page tap to play</string>
     <string name="settings_playback_site_status">%1$s · %2$s</string>
+    <string name="settings_module_display">Module display</string>
+    <string name="settings_module_clock">Clock</string>
+    <string name="settings_module_battery">Battery</string>
+    <string name="settings_module_battery_refresh">Battery refresh interval</string>
+    <string name="settings_module_idle">Idle display</string>
+    <string name="settings_module_idle_help">Applies to a dedicated bottom screen. Tap the screen to restore the controls.</string>
+    <string name="settings_module_idle_after">Idle after</string>
+    <string name="settings_module_idle_clock">Show clock while idle</string>
+    <string name="settings_module_idle_seconds">Show seconds while idle</string>
+    <string name="settings_module_idle_battery">Show battery percentage while idle</string>
+    <plurals name="settings_module_seconds">
+        <item quantity="one">%d second</item>
+        <item quantity="other">%d seconds</item>
+    </plurals>
+    <plurals name="settings_module_minutes">
+        <item quantity="one">%d minute</item>
+        <item quantity="other">%d minutes</item>
+    </plurals>
+    <string name="settings_theme">Theme</string>
+    <string name="settings_theme_selected">Theme · %1$s ▾</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_light">Light</string>
+    <string name="settings_theme_dark">Dark</string>
 </resources>

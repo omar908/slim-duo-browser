@@ -1,5 +1,5 @@
 <resources>
-    <color name="module_surface">#111318</color>
+    <color name="module_surface">#000000</color>
     <color name="module_container">#202631</color>
     <color name="module_on_surface">#E2E6EF</color>
     <color name="module_on_variant">#C1C7D4</color>

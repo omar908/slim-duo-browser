@@ -24,6 +24,7 @@ class BottomScreenPresentation private constructor(
     private val onSelected: (String) -> Unit
 ) : Presentation(outerContext, display, R.style.Theme_SlimBrowser) {
     private var host: BottomScreenModuleHost? = null
+    private var idleDisplay: ModuleIdleDisplay? = null
     private var cancelled = false
     private val handler = Handler(Looper.getMainLooper())
     private val showWhenReady = Runnable {
@@ -43,12 +44,13 @@ class BottomScreenPresentation private constructor(
         window?.decorView?.setViewTreeLifecycleOwner(lifecycleOwner)
         // Use Presentation.context so resources and Material theme belong to this display.
         host = BottomScreenModuleHost(context, lifecycleOwner, modules, services, selectedId, onSelected)
-        setContentView(host!!)
+        idleDisplay = ModuleIdleDisplay(context, host!!).also { setContentView(it) }
     }
 
     override fun onStop() {
         host?.close()
         host = null
+        idleDisplay = null
         super.onStop()
     }
 
@@ -57,11 +59,15 @@ class BottomScreenPresentation private constructor(
         handler.removeCallbacks(showWhenReady)
         host?.close()
         host = null
+        idleDisplay = null
         super.dismiss()
     }
 
     fun selectModule(id: String): Boolean {
-        host?.let { return it.selectModule(id) }
+        host?.let {
+            idleDisplay?.wake()
+            return it.selectModule(id)
+        }
         if (cancelled || modules.none { it.id == id }) return false
         selectedId = id
         return true
