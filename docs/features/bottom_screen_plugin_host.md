@@ -225,4 +225,8 @@ Thor testing confirmed Live refresh and the 30-second battery-current diagnostic
 
 Thor testing confirmed that **Smoothed live current** works with positive readings enabled and that **Show seconds** works from the clock's long-press menu. **Compare battery estimates** shows the configured method and refresh interval alongside the raw and smoothed readings. One Thor comparison reported 5,745,868 µAh remaining, −496,960 µA instantaneous current, and no reported average. The selected estimate used a smoothed draw of 689,329 µA and displayed about 500 minutes remaining.
 
-Opening the estimate-method submenu could mistakenly set a zero-second refresh interval. Menu navigation now leaves the timer alone, and only supported interval choices can change it. This addresses the rapid-refresh path found while investigating the Thor crash. Crash recovery still needs a device retest.
+Opening the estimate-method submenu could mistakenly set a zero-second refresh interval. Menu navigation now leaves the timer alone, and only supported interval choices can change it. A Thor retest confirmed that the crash no longer reproduced after the fix.
+
+Thor testing confirmed the padded battery time format. Hours and minutes both use two digits, such as `01h 05m`, and the header uses equal-width digits to reduce layout shifts.
+
+The battery long-press menu offers a 20-minute comparison while unplugged. It samples current and charge every five seconds and feeds the same readings to both smoothed live estimates, with positive current allowed or rejected. The report shows predicted and measured percentage drop over the intervals each method covered, plus coverage for the run. The comparison can be finished early from the menu. Thor validation of the comparison results is pending.

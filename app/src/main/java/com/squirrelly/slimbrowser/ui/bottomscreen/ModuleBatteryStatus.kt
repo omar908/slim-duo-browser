@@ -4,9 +4,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.icu.text.MeasureFormat
-import android.icu.util.Measure
-import android.icu.util.MeasureUnit
 import android.os.BatteryManager
 import android.os.Handler
 import android.os.Looper
@@ -34,6 +31,10 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         const val COMPARE = 102
         const val POSITIVE_CURRENT = 103
         const val METHOD_MENU = 104
+        const val START_TRIAL = 105
+        const val FINISH_TRIAL = 106
+        const val SHOW_TRIAL = 107
+        const val TRIAL_LIMIT_MS = 20 * 60_000L
         const val METHOD_BASE = 200
     }
 
@@ -57,6 +58,9 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
     private var sampleDialog: AlertDialog? = null
     private val currentSamples = mutableListOf<CurrentSample>()
     private var samplingSince: Long? = null
+    private var trial: BatteryPlaybackTrial? = null
+    private var trialRunning = false
+    private var trialStartedMs = 0L
     private var percent = ""
     private var estimateLabel: String? = null
     private var showEstimateOnly = false
@@ -65,18 +69,21 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = Runnable { refreshStatus() }
     private val sampleTask = Runnable { sampleCurrent() }
+    private val trialTask = Runnable { recordTrial() }
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!listening) return
             val previousPower = batteryReading?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
             val power = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1)
             batteryReading = intent
+            if (power != 0) finishTrial()
             if (power != previousPower || power != 0) refreshStatus()
         }
     }
 
     init {
         setSingleLine()
+        fontFeatureSettings = "'tnum'"
         ellipsize = TextUtils.TruncateAt.END
         setOnClickListener {
             if (compact && estimateLabel != null) {
@@ -141,6 +148,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         handler.removeCallbacks(sampleTask)
         if (samplingSince != null) currentSamples.clear()
         samplingSince = null
+        finishTrial(notify = false)
         estimator.reset()
     }
 
@@ -165,6 +173,13 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
                 isChecked = acceptPositive
             }
             menu.add(1, COMPARE, 0, R.string.bottom_screen_battery_compare)
+            if (trialRunning) {
+                menu.add(1, FINISH_TRIAL, 0, R.string.bottom_screen_battery_trial_finish)
+            } else {
+                menu.add(1, START_TRIAL, 0, R.string.bottom_screen_battery_trial_start)
+                    .isEnabled = isUnplugged()
+                if (trial != null) menu.add(1, SHOW_TRIAL, 0, R.string.bottom_screen_battery_trial_results)
+            }
             menu.add(1, START_SAMPLE, 0, R.string.bottom_screen_battery_sample)
                 .isEnabled = samplingSince == null
             if (currentSamples.isNotEmpty() && samplingSince == null) {
@@ -176,6 +191,13 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
                     START_SAMPLE -> startCurrentSample()
                     SHOW_SAMPLE -> showCurrentSample()
                     COMPARE -> showEstimateComparison()
+                    START_TRIAL -> startTrial()
+                    FINISH_TRIAL -> {
+                        recordTrial()
+                        finishTrial(notify = false)
+                        showTrial()
+                    }
+                    SHOW_TRIAL -> showTrial()
                     POSITIVE_CURRENT -> {
                         acceptPositive = !acceptPositive
                         prefs.edit().putBoolean("positive_current", acceptPositive).apply()
@@ -199,6 +221,60 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
             setOnDismissListener { refreshMenu = null }
             show()
         }
+    }
+
+    private fun isUnplugged() = batteryReading?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) == 0
+
+    private fun startTrial() {
+        if (!listening || !isUnplugged() || trialRunning) return
+        trial = BatteryPlaybackTrial()
+        trialRunning = true
+        trialStartedMs = SystemClock.elapsedRealtime()
+        recordTrial()
+        Toast.makeText(context, R.string.bottom_screen_battery_trial_started, Toast.LENGTH_LONG).show()
+    }
+
+    private fun recordTrial() {
+        handler.removeCallbacks(trialTask)
+        val activeTrial = trial ?: return
+        if (!trialRunning || !isUnplugged()) return
+        val reading = batteryReading ?: return
+        val level = reading.getIntExtra(BatteryManager.EXTRA_LEVEL, -1)
+        val scale = reading.getIntExtra(BatteryManager.EXTRA_SCALE, 0)
+        if (scale > 0 && level in 0..scale) {
+            activeTrial.record(SystemClock.elapsedRealtime(), level.toDouble() / scale,
+                batteryProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER) ?: 0,
+                batteryProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW) ?: 0,
+                reading.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN) ==
+                    BatteryManager.BATTERY_STATUS_DISCHARGING)
+        }
+        if (SystemClock.elapsedRealtime() - trialStartedMs >= TRIAL_LIMIT_MS) finishTrial()
+        else handler.postDelayed(trialTask, 5_000L)
+    }
+
+    private fun finishTrial(notify: Boolean = true) {
+        if (!trialRunning) return
+        trialRunning = false
+        handler.removeCallbacks(trialTask)
+        if (notify) Toast.makeText(context, R.string.bottom_screen_battery_trial_ready, Toast.LENGTH_SHORT).show()
+    }
+
+    private fun showTrial() {
+        val result = trial ?: return
+        val report = buildString {
+            appendLine(context.getString(R.string.bottom_screen_battery_trial_summary,
+                result.elapsedMs / 60_000.0, result.measuredPoints))
+            for ((label, estimate) in listOf(R.string.bottom_screen_battery_trial_off to result.strict,
+                R.string.bottom_screen_battery_trial_on to result.positive)) {
+                appendLine()
+                appendLine(context.getString(label))
+                if (estimate.coveredMs == 0L) appendLine(context.getString(R.string.bottom_screen_battery_sample_unavailable))
+                else appendLine(context.getString(R.string.bottom_screen_battery_trial_comparison,
+                    estimate.predictedPoints, estimate.measuredPoints,
+                    (100.0 * estimate.coveredMs / result.elapsedMs).roundToLong()))
+            }
+        }.trimEnd()
+        showBatteryDialog(R.string.bottom_screen_battery_trial_results, report)
     }
 
     private fun startCurrentSample() {
@@ -331,10 +407,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
             contentDescription = context.getString(R.string.bottom_screen_battery_charge, percent)
         } else {
             val minutes = estimate.minutes
-            val formatter = MeasureFormat.getInstance(locale, MeasureFormat.FormatWidth.NARROW)
-            val duration = if (minutes >= 60) {
-                formatter.formatMeasures(Measure(minutes / 60, MeasureUnit.HOUR), Measure(minutes % 60, MeasureUnit.MINUTE))
-            } else formatter.formatMeasures(Measure(minutes, MeasureUnit.MINUTE))
+            val duration = context.getString(R.string.bottom_screen_battery_duration, minutes / 60, minutes % 60)
             val source = context.getString(when (estimate.source) {
                 BatteryEstimateSource.AVERAGE -> R.string.bottom_screen_battery_source_average
                 BatteryEstimateSource.LIVE -> R.string.bottom_screen_battery_source_live

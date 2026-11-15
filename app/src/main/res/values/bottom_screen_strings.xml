@@ -57,6 +57,7 @@
     <string name="bottom_screen_battery_remaining">Battery %1$s, approximately %2$s remaining (%3$s)</string>
     <string name="bottom_screen_battery_charge">Battery %1$s</string>
     <string name="bottom_screen_battery_estimate">~%1$s left (%2$s)</string>
+    <string name="bottom_screen_battery_duration">%1$02dh %2$02dm</string>
     <string name="bottom_screen_battery_combined">%1$s · %2$s</string>
     <string name="bottom_screen_battery_source_average">average</string>
     <string name="bottom_screen_battery_source_live">live</string>
@@ -83,4 +84,13 @@
     <string name="bottom_screen_battery_compare_effective">%1$s at %2$d µA</string>
     <string name="bottom_screen_battery_compare_row">%1$s: %2$s%3$s</string>
     <string name="bottom_screen_clock_seconds">Show seconds</string>
+    <string name="bottom_screen_battery_trial_start">Start 20-minute battery comparison</string>
+    <string name="bottom_screen_battery_trial_finish">Finish battery comparison</string>
+    <string name="bottom_screen_battery_trial_results">Battery comparison results</string>
+    <string name="bottom_screen_battery_trial_started">Battery comparison started. Stay unplugged and keep this screen open.</string>
+    <string name="bottom_screen_battery_trial_ready">Battery comparison ready. Long-press the battery to view it.</string>
+    <string name="bottom_screen_battery_trial_summary">%1$.1f min · Total measured drop: %2$.1f percentage points</string>
+    <string name="bottom_screen_battery_trial_off">Smoothed live · Positive current off</string>
+    <string name="bottom_screen_battery_trial_on">Smoothed live · Positive current on</string>
+    <string name="bottom_screen_battery_trial_comparison">Predicted drop: %1$.1f points\nMeasured drop over covered intervals: %2$.1f points\nCoverage: %3$d%% of the run</string>
 </resources>
