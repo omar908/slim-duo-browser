@@ -1,5 +1,7 @@
 package com.squirrelly.slimbrowser.ui.bottomscreen
 
+import kotlin.math.roundToLong
+
 /** Compares the same live readings with and without accepting positive discharge current. */
 internal class BatteryPlaybackTrial {
     private data class Reading(val timeMs: Long, val fraction: Double, val charge: Long, val predicted: List<BatteryEstimate?>)
@@ -12,9 +14,20 @@ internal class BatteryPlaybackTrial {
         val measuredChargeDrop: Long? = 0L
     )
 
+    data class Forecast(
+        val elapsedMs: Long,
+        val measuredCharge: Long,
+        val chargeTrendPrediction: Long,
+        val strictLivePrediction: Long?,
+        val positiveLivePrediction: Long?
+    )
+
+    private data class ForecastStart(val reading: Reading, val chargeTrendDraw: Long)
+
     private val estimators = List(2) { BatteryDischargeEstimate() }
     private var first: Reading? = null
     private var previous: Reading? = null
+    private var forecastStart: ForecastStart? = null
     private val results = MutableList(2) { Result() }
     val strict: Result get() = results[0]
     val positive: Result get() = results[1]
@@ -22,6 +35,18 @@ internal class BatteryPlaybackTrial {
     val measuredPoints: Double get() = ((first?.fraction ?: 0.0) - (previous?.fraction ?: 0.0)) * 100
     val measuredChargeDrop: Long?
         get() = chargeDrop(first?.charge, previous?.charge)
+    val forecast: Forecast?
+        get() {
+            val start = forecastStart ?: return null
+            val end = previous ?: return null
+            val duration = end.timeMs - start.reading.timeMs
+            if (duration <= 0) return null
+            val measured = chargeDrop(start.reading.charge, end.charge) ?: return null
+            fun predict(draw: Long) = (draw * duration.toDouble() / 3_600_000.0).roundToLong()
+            return Forecast(duration, measured, predict(start.chargeTrendDraw),
+                start.reading.predicted[0]?.drawMicroamps?.let(::predict),
+                start.reading.predicted[1]?.drawMicroamps?.let(::predict))
+        }
 
     fun record(timeMs: Long, fraction: Double, charge: Long, current: Long, discharging: Boolean) {
         val estimates = estimators.mapIndexed { index, estimator ->
@@ -47,6 +72,11 @@ internal class BatteryPlaybackTrial {
             }
         }
         if (first == null) first = reading
+        if (forecastStart == null) {
+            estimators[0].estimate(BatteryEstimateMethod.CHARGE)?.drawMicroamps?.let { draw ->
+                forecastStart = ForecastStart(reading, draw)
+            }
+        }
         previous = reading
     }
 

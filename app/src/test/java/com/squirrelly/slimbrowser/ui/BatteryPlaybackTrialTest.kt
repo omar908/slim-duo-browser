@@ -32,4 +32,14 @@ class BatteryPlaybackTrialTest {
         assertNull(trial.strict.measuredChargeDrop)
         assertEquals(1_388.889, trial.strict.predictedChargeDrop, 0.001)
     }
+
+    @Test fun chargeTrendPredictsLaterReadingsWithoutUsingThemForCalibration() {
+        val trial = BatteryPlaybackTrial()
+        trial.record(0, 0.80, 4_000_000, -600_000, true)
+        trial.record(10 * 60_000L, 0.79, 3_950_000, -600_000, true)
+        assertNull(trial.forecast)
+        trial.record(20 * 60_000L, 0.78, 3_890_000, -600_000, true)
+        assertEquals(BatteryPlaybackTrial.Forecast(10 * 60_000L, 60_000, 50_000, 100_000, 100_000),
+            trial.forecast)
+    }
 }

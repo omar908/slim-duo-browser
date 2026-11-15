@@ -76,6 +76,8 @@
     <string name="bottom_screen_battery_method_average">Reported average current</string>
     <string name="bottom_screen_battery_method_live">Smoothed live current</string>
     <string name="bottom_screen_battery_method_observed">Observed percentage drop</string>
+    <string name="bottom_screen_battery_method_charge">Observed charge drop</string>
+    <string name="bottom_screen_battery_source_charge">trend</string>
     <string name="bottom_screen_battery_accept_positive">Use positive current while discharging</string>
     <string name="bottom_screen_battery_compare">Compare battery estimates</string>
     <string name="bottom_screen_battery_compare_settings">%1$s · Refresh every %2$d s</string>
@@ -96,4 +98,6 @@
     <string name="bottom_screen_battery_trial_charge_value">%1$,d µAh</string>
     <string name="bottom_screen_battery_trial_measured_charge">Total measured charge drop: %1$s</string>
     <string name="bottom_screen_battery_trial_charge_comparison">Predicted charge drop: %1$s\nMeasured charge drop over covered intervals: %2$s</string>
+    <string name="bottom_screen_battery_trial_forecast_unavailable">Forward comparison unavailable. The charge trend needs at least 10 minutes of readings and a measurable drop before it can make a prediction.</string>
+    <string name="bottom_screen_battery_trial_forecast">Forward comparison · %1$.1f min after calibration\nMeasured: %2$s\nObserved charge prediction: %3$s\nSmoothed live prediction (positive off): %4$s\nSmoothed live prediction (positive on): %5$s</string>
 </resources>
