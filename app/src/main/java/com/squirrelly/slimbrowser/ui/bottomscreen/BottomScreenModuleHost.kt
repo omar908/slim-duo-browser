@@ -75,6 +75,31 @@ class BottomScreenModuleHost(
             textSize = 16f
             val padding = (8 * resources.displayMetrics.density).toInt()
             setPaddingRelative(padding, 0, 0, 0)
+            val clockPrefs = context.getSharedPreferences("module_clock", Context.MODE_PRIVATE)
+            val default12 = format12Hour
+            val default24 = format24Hour
+            fun showSeconds(enabled: Boolean) {
+                val locale = resources.configuration.locales[0]
+                format12Hour = if (enabled) android.text.format.DateFormat.getBestDateTimePattern(locale, "hms") else default12
+                format24Hour = if (enabled) android.text.format.DateFormat.getBestDateTimePattern(locale, "Hms") else default24
+            }
+            showSeconds(clockPrefs.getBoolean("show_seconds", false))
+            setOnLongClickListener { anchor ->
+                androidx.appcompat.widget.PopupMenu(context, anchor).apply {
+                    menu.add(com.squirrelly.slimbrowser.R.string.bottom_screen_clock_seconds).apply {
+                        isCheckable = true
+                        isChecked = clockPrefs.getBoolean("show_seconds", false)
+                    }
+                    setOnMenuItemClickListener { item ->
+                        val enabled = !item.isChecked
+                        clockPrefs.edit().putBoolean("show_seconds", enabled).apply()
+                        showSeconds(enabled)
+                        true
+                    }
+                    show()
+                }
+                true
+            }
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addToolbarSeparator()
         toolbar.addView(batteryStatus.apply {

@@ -31,6 +31,10 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         const val START_SAMPLE = 100
         const val SHOW_SAMPLE = 101
         const val SAMPLE_SECONDS = 30
+        const val COMPARE = 102
+        const val POSITIVE_CURRENT = 103
+        const val METHOD_MENU = 104
+        const val METHOD_BASE = 200
     }
 
     private data class CurrentSample(val elapsedMs: Long, val now: Long?, val average: Long?)
@@ -40,6 +44,13 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
     private val prefs = context.getSharedPreferences("module_battery", Context.MODE_PRIVATE)
     private val refreshOptions = listOf(1, 5, 10, 30, 60)
     private var refreshSeconds = prefs.getInt("refresh_seconds", 5).takeIf { it in refreshOptions } ?: 5
+    private var method = BatteryEstimateMethod.entries.firstOrNull { it.name == prefs.getString("method", null) }
+        ?: BatteryEstimateMethod.AUTO
+    private var acceptPositive = prefs.getBoolean("positive_current", false)
+    private var selectedEstimate: BatteryEstimate? = null
+    private var currentNow: Long? = null
+    private var averageCurrent: Long? = null
+    private var remainingCharge: Long? = null
     private var batteryReading: Intent? = null
     private var listening = false
     private var refreshMenu: PopupMenu? = null
@@ -144,6 +155,16 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
             }
             menu.setGroupCheckable(0, true, true)
             menu.findItem(refreshSeconds).isChecked = true
+            val methods = menu.addSubMenu(1, METHOD_MENU, 0, R.string.bottom_screen_battery_method)
+            BatteryEstimateMethod.entries.forEach {
+                methods.add(2, METHOD_BASE + it.ordinal, 0, methodLabel(it)).isChecked = it == method
+            }
+            methods.setGroupCheckable(2, true, true)
+            menu.add(1, POSITIVE_CURRENT, 0, R.string.bottom_screen_battery_accept_positive).apply {
+                isCheckable = true
+                isChecked = acceptPositive
+            }
+            menu.add(1, COMPARE, 0, R.string.bottom_screen_battery_compare)
             menu.add(1, START_SAMPLE, 0, R.string.bottom_screen_battery_sample)
                 .isEnabled = samplingSince == null
             if (currentSamples.isNotEmpty() && samplingSince == null) {
@@ -151,11 +172,25 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
             }
             setOnMenuItemClickListener { item ->
                 when (item.itemId) {
+                    METHOD_MENU -> return@setOnMenuItemClickListener false
                     START_SAMPLE -> startCurrentSample()
                     SHOW_SAMPLE -> showCurrentSample()
+                    COMPARE -> showEstimateComparison()
+                    POSITIVE_CURRENT -> {
+                        acceptPositive = !acceptPositive
+                        prefs.edit().putBoolean("positive_current", acceptPositive).apply()
+                        estimator.reset()
+                        refreshStatus()
+                    }
                     else -> {
-                        refreshSeconds = item.itemId
-                        prefs.edit().putInt("refresh_seconds", refreshSeconds).apply()
+                        val selectedMethod = BatteryEstimateMethod.entries.getOrNull(item.itemId - METHOD_BASE)
+                        if (selectedMethod != null) {
+                            method = selectedMethod
+                            prefs.edit().putString("method", method.name).apply()
+                        } else if (item.itemId in refreshOptions) {
+                            refreshSeconds = item.itemId
+                            prefs.edit().putInt("refresh_seconds", refreshSeconds).apply()
+                        } else return@setOnMenuItemClickListener false
                         refreshStatus()
                     }
                 }
@@ -200,9 +235,46 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
                     sample.average?.toString() ?: unavailable))
             }
         }.trimEnd()
+        showBatteryDialog(R.string.bottom_screen_battery_sample_results, report)
+    }
+
+    private fun methodLabel(method: BatteryEstimateMethod): Int = when (method) {
+        BatteryEstimateMethod.AUTO -> R.string.bottom_screen_battery_method_auto
+        BatteryEstimateMethod.AVERAGE -> R.string.bottom_screen_battery_method_average
+        BatteryEstimateMethod.LIVE -> R.string.bottom_screen_battery_method_live
+        BatteryEstimateMethod.OBSERVED -> R.string.bottom_screen_battery_method_observed
+    }
+
+    private fun showEstimateComparison() {
+        val unavailable = context.getString(R.string.bottom_screen_battery_sample_unavailable)
+        val report = buildString {
+            appendLine(context.getString(R.string.bottom_screen_battery_compare_settings,
+                context.getString(methodLabel(method)), refreshSeconds))
+            appendLine(context.getString(R.string.bottom_screen_battery_compare_inputs,
+                remainingCharge?.toString() ?: unavailable, currentNow?.toString() ?: unavailable,
+                averageCurrent?.toString() ?: unavailable))
+            appendLine()
+            for (candidate in BatteryEstimateMethod.entries.filter { it != BatteryEstimateMethod.AUTO }) {
+                val estimate = estimator.estimate(candidate)
+                val value = estimate?.let {
+                    val time = context.getString(R.string.bottom_screen_battery_compare_minutes, it.minutes)
+                    it.drawMicroamps?.let { draw ->
+                        context.getString(R.string.bottom_screen_battery_compare_effective, time, draw)
+                    } ?: time
+                } ?: unavailable
+                appendLine(context.getString(R.string.bottom_screen_battery_compare_row,
+                    context.getString(methodLabel(candidate)), value,
+                    if (estimate != null && estimate == selectedEstimate) " ✓" else ""))
+            }
+        }.trimEnd()
+        showBatteryDialog(R.string.bottom_screen_battery_compare, report)
+    }
+
+    private fun showBatteryDialog(title: Int, report: String) {
+        if (!isAttachedToWindow) return
         sampleDialog?.dismiss()
         sampleDialog = AlertDialog.Builder(context)
-            .setTitle(R.string.bottom_screen_battery_sample_results)
+            .setTitle(title)
             .setMessage(report)
             .setPositiveButton(android.R.string.ok, null)
             .create().also { dialog ->
@@ -237,17 +309,22 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         val locale = resources.configuration.locales[0]
         percent = NumberFormat.getPercentInstance(locale).format(level.toDouble() / scale)
         val unplugged = reading?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) == 0
+        remainingCharge = batteryProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
+        averageCurrent = batteryProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
+        currentNow = batteryProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
         val estimate = if (unplugged) {
+            val allowPositive = acceptPositive &&
+                reading?.getIntExtra(BatteryManager.EXTRA_STATUS, BatteryManager.BATTERY_STATUS_UNKNOWN) ==
+                BatteryManager.BATTERY_STATUS_DISCHARGING
             estimator.update(
                 level.toDouble() / scale, SystemClock.elapsedRealtime(),
-                property(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER),
-                property(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE),
-                property(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
+                remainingCharge ?: 0, averageCurrent ?: 0, currentNow ?: 0, method, allowPositive
             )
         } else {
             estimator.reset()
             null
         }
+        selectedEstimate = estimate
         if (estimate == null) {
             estimateLabel = null
             showEstimateOnly = false
@@ -258,56 +335,78 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
             val duration = if (minutes >= 60) {
                 formatter.formatMeasures(Measure(minutes / 60, MeasureUnit.HOUR), Measure(minutes % 60, MeasureUnit.MINUTE))
             } else formatter.formatMeasures(Measure(minutes, MeasureUnit.MINUTE))
-            val source = context.getString(if (estimate.source == BatteryEstimateSource.DRAW)
-                R.string.bottom_screen_battery_source_draw else R.string.bottom_screen_battery_source_observed)
+            val source = context.getString(when (estimate.source) {
+                BatteryEstimateSource.AVERAGE -> R.string.bottom_screen_battery_source_average
+                BatteryEstimateSource.LIVE -> R.string.bottom_screen_battery_source_live
+                BatteryEstimateSource.OBSERVED -> R.string.bottom_screen_battery_source_observed
+            })
             estimateLabel = context.getString(R.string.bottom_screen_battery_estimate, duration, source)
             contentDescription = context.getString(R.string.bottom_screen_battery_remaining, percent, duration, source)
         }
         if (previousPercent != percent || previousEstimate != estimateLabel) requestLayout()
     }
 
-    private fun property(id: Int): Long = batteryProperty(id) ?: 0L
-
     private fun batteryProperty(id: Int): Long? =
         battery?.getIntProperty(id)?.takeUnless { it == Int.MIN_VALUE }?.toLong()
 }
 
-internal enum class BatteryEstimateSource { DRAW, OBSERVED }
-internal data class BatteryEstimate(val minutes: Long, val source: BatteryEstimateSource)
+internal enum class BatteryEstimateMethod { AUTO, AVERAGE, LIVE, OBSERVED }
+internal enum class BatteryEstimateSource { AVERAGE, LIVE, OBSERVED }
+internal data class BatteryEstimate(val minutes: Long, val source: BatteryEstimateSource, val drawMicroamps: Long? = null)
 
 internal class BatteryDischargeEstimate {
     private data class Sample(val fraction: Double, val timeMs: Long)
     private val samples = ArrayDeque<Sample>()
     private var smoothedDraw: Double? = null
+    private var average: BatteryEstimate? = null
+    private var live: BatteryEstimate? = null
+    private var observed: BatteryEstimate? = null
 
-    fun update(fraction: Double, timeMs: Long, charge: Long, averageCurrent: Long, currentNow: Long): BatteryEstimate? {
+    fun estimate(method: BatteryEstimateMethod): BatteryEstimate? = when (method) {
+        BatteryEstimateMethod.AUTO -> average ?: live ?: observed
+        BatteryEstimateMethod.AVERAGE -> average
+        BatteryEstimateMethod.LIVE -> live
+        BatteryEstimateMethod.OBSERVED -> observed
+    }
+
+    fun update(fraction: Double, timeMs: Long, charge: Long, averageCurrent: Long, currentNow: Long,
+               method: BatteryEstimateMethod = BatteryEstimateMethod.AUTO, allowPositive: Boolean = false): BatteryEstimate? {
         if (samples.lastOrNull()?.let { fraction > it.fraction } == true) reset()
         samples.addLast(Sample(fraction, timeMs))
         while (timeMs - samples.first().timeMs > 60 * 60_000L) samples.removeFirst()
-        smoothedDraw = if (currentNow < 0 && currentNow != Long.MIN_VALUE) {
-            val draw = -currentNow.toDouble()
+        smoothedDraw = dischargeMagnitude(currentNow, allowPositive)?.let { draw ->
             smoothedDraw?.let { 0.75 * it + 0.25 * draw } ?: draw
-        } else null
-        if (charge > 0) {
-            if (averageCurrent < 0 && averageCurrent != Long.MIN_VALUE) {
-                roundedMinutes(charge * 60.0 / -averageCurrent)?.let { return BatteryEstimate(it, BatteryEstimateSource.DRAW) }
-            }
-            smoothedDraw?.let { draw ->
-                roundedMinutes(charge * 60.0 / draw)?.let { return BatteryEstimate(it, BatteryEstimateSource.DRAW) }
+        }
+        fun fromDraw(draw: Double?, source: BatteryEstimateSource): BatteryEstimate? {
+            if (charge <= 0 || draw == null) return null
+            return roundedMinutes(charge * 60.0 / draw)?.let {
+                BatteryEstimate(it, source, draw.roundToLong())
             }
         }
+        average = fromDraw(dischargeMagnitude(averageCurrent, allowPositive), BatteryEstimateSource.AVERAGE)
+        live = fromDraw(smoothedDraw, BatteryEstimateSource.LIVE)
         val baseline = samples.first()
         val elapsedMinutes = (timeMs - baseline.timeMs) / 60_000.0
         val drop = baseline.fraction - fraction
         // Wait for a useful sample so percentage rounding does not dominate the estimate.
-        return if (elapsedMinutes >= 10 && drop >= 0.019999) {
+        observed = if (elapsedMinutes >= 10 && drop >= 0.019999) {
             roundedMinutes(fraction * elapsedMinutes / drop)?.let { BatteryEstimate(it, BatteryEstimateSource.OBSERVED) }
         } else null
+        return estimate(method)
     }
 
     fun reset() {
         samples.clear()
         smoothedDraw = null
+        average = null
+        live = null
+        observed = null
+    }
+
+    private fun dischargeMagnitude(current: Long, allowPositive: Boolean): Double? = when {
+        current < 0 && current != Long.MIN_VALUE -> -current.toDouble()
+        current > 0 && allowPositive -> current.toDouble()
+        else -> null
     }
 
     private fun roundedMinutes(minutes: Double): Long? =

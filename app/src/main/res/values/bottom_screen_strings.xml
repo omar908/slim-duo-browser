@@ -58,7 +58,8 @@
     <string name="bottom_screen_battery_charge">Battery %1$s</string>
     <string name="bottom_screen_battery_estimate">~%1$s left (%2$s)</string>
     <string name="bottom_screen_battery_combined">%1$s · %2$s</string>
-    <string name="bottom_screen_battery_source_draw">draw</string>
+    <string name="bottom_screen_battery_source_average">average</string>
+    <string name="bottom_screen_battery_source_live">live</string>
     <string name="bottom_screen_battery_source_observed">observed</string>
     <string name="bottom_screen_battery_refresh_interval">Refresh every %1$d seconds</string>
     <string name="bottom_screen_battery_live">Live (1-second refresh)</string>
@@ -69,4 +70,17 @@
     <string name="bottom_screen_battery_sample_columns">Elapsed · Current now · Average current (µA)</string>
     <string name="bottom_screen_battery_sample_row">%1$.1f s · %2$s · %3$s</string>
     <string name="bottom_screen_battery_sample_unavailable">Unavailable</string>
+    <string name="bottom_screen_battery_method">Estimate method</string>
+    <string name="bottom_screen_battery_method_auto">Automatic</string>
+    <string name="bottom_screen_battery_method_average">Reported average current</string>
+    <string name="bottom_screen_battery_method_live">Smoothed live current</string>
+    <string name="bottom_screen_battery_method_observed">Observed percentage drop</string>
+    <string name="bottom_screen_battery_accept_positive">Use positive current while discharging</string>
+    <string name="bottom_screen_battery_compare">Compare battery estimates</string>
+    <string name="bottom_screen_battery_compare_settings">%1$s · Refresh every %2$d s</string>
+    <string name="bottom_screen_battery_compare_inputs">Remaining charge: %1$s µAh\nCurrent now: %2$s µA\nAverage current: %3$s µA</string>
+    <string name="bottom_screen_battery_compare_minutes">~%1$d min</string>
+    <string name="bottom_screen_battery_compare_effective">%1$s at %2$d µA</string>
+    <string name="bottom_screen_battery_compare_row">%1$s: %2$s%3$s</string>
+    <string name="bottom_screen_clock_seconds">Show seconds</string>
 </resources>
