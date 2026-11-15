@@ -35,7 +35,7 @@ internal class BrowseModule(
     private val userAgent: String,
     private val scope: CoroutineScope,
     private val awaitFilters: suspend () -> Unit,
-    private val linkActions: (String, View, () -> Boolean) -> Unit = { _, _, _ -> },
+    private val linkActions: (String, String?, View, () -> Boolean) -> Unit = { _, _, _, _ -> },
     private val intercept: (WebResourceRequest, BrowserPageContext) -> WebResourceResponse?
 ) : BottomScreenModule, AutoCloseable {
     override val id = ID
@@ -186,7 +186,7 @@ internal class BrowseModule(
         view.onLinkLongPress { requestHref ->
             val captured = page
             val isCurrent = { browser === view && view.isAttachedToWindow && view.isShown && page == captured }
-            requestHref { url -> if (isCurrent()) linkActions(url, view, isCurrent) }
+            requestHref { url, text -> if (isCurrent()) linkActions(url, text, view, isCurrent) }
         }
         sync(null)
         return LinearLayout(themed).apply {

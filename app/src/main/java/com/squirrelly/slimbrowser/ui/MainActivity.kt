@@ -963,23 +963,24 @@ open class MainActivity : AppCompatActivity() {
     private fun setupLinkLongPress() {
         webView.onLinkLongPress { requestHref ->
             val page = requestPage
-            requestHref { url ->
+            requestHref { url, text ->
                 if (page == requestPage && !tearingDown &&
                     lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                    showLinkActions(url)
+                    showLinkActions(url, text)
                 }
             }
         }
     }
 
-    internal fun showLinkActions(url: String) = showLinkActions(url, null)
+    internal fun showLinkActions(url: String, text: String? = null) = showLinkActions(url, text, null)
 
-    private fun showLinkActions(url: String, lowerView: View?, lowerIsCurrent: () -> Boolean = { true }) {
+    private fun showLinkActions(url: String, text: String?, lowerView: View?, lowerIsCurrent: () -> Boolean = { true }) {
         if (url.toHttpUrlOrNull() == null) return
         val labels = mutableListOf(R.string.link_open_new_tab, R.string.link_open_background_tab, R.string.link_copy)
         if (browseModule != null && bottomScreenPresentation?.isShowing == true) {
             labels.add(R.string.link_open_bottom_screen)
         }
+        if (!text.isNullOrBlank()) labels.add(R.string.link_copy_text)
         val page = requestPage
         linkActionsDialog?.dismiss()
         linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(lowerView?.context ?: this)
@@ -997,8 +998,10 @@ open class MainActivity : AppCompatActivity() {
                         else android.widget.Toast.makeText(this, R.string.link_background_tab_added,
                             android.widget.Toast.LENGTH_SHORT).show()
                     }
-                    R.string.link_copy -> {
-                        val clip = android.content.ClipData.newPlainText(getString(R.string.link_clipboard_label), url)
+                    R.string.link_copy, R.string.link_copy_text -> {
+                        val copyText = labels[choice] == R.string.link_copy_text
+                        val label = if (copyText) R.string.link_copy_text else R.string.link_clipboard_label
+                        val clip = android.content.ClipData.newPlainText(getString(label), if (copyText) text else url)
                         if (isIncognito && android.os.Build.VERSION.SDK_INT >= 33) {
                             clip.description.extras = android.os.PersistableBundle().apply {
                                 putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
@@ -1006,7 +1009,8 @@ open class MainActivity : AppCompatActivity() {
                         }
                         getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
                         if (android.os.Build.VERSION.SDK_INT < 33) {
-                            android.widget.Toast.makeText(this, R.string.link_copied, android.widget.Toast.LENGTH_SHORT).show()
+                            val notice = if (copyText) R.string.link_text_copied else R.string.link_copied
+                            android.widget.Toast.makeText(this, notice, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
                     R.string.link_open_bottom_screen -> openLinkOnBottomScreen(url)
@@ -1755,7 +1759,7 @@ open class MainActivity : AppCompatActivity() {
                     (bottomScreenPresentation?.isShowing != true || bottomScreenPresentation?.display != secondaryDisplay)) {
                     dismissBottomScreen()
                     val browse = BrowseModule(privacyProfile, browserUserAgent, activityScope, { filteringReady.await() },
-                        { url, view, current -> showLinkActions(url, view, current) }) { request, page ->
+                        { url, text, view, current -> showLinkActions(url, text, view, current) }) { request, page ->
                         interceptBrowserRequest(request, page, primary = false)
                     }
                     browseModule = browse

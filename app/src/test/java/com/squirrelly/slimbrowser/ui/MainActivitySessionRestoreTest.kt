@@ -97,6 +97,11 @@ class MainActivitySessionRestoreTest {
             assertEquals(foreground, clipboard?.primaryClip?.getItemAt(0)?.text)
             assertEquals(2, TabManager.getTabs().size)
             assertEquals(original, TabManager.getCurrentTab()!!.id)
+            val literalText = "Watch episode 2 & extras"
+            activity.showLinkActions(foreground, literalText)
+            selectAction(3)
+            assertEquals(literalText, clipboard?.primaryClip?.getItemAt(0)?.text)
+            assertEquals(original, TabManager.getCurrentTab()!!.id)
             activity.showLinkActions(foreground)
             selectAction(0)
             awaitMainCondition { web.url == foreground }
