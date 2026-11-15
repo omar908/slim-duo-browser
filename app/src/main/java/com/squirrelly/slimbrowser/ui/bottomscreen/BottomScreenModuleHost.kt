@@ -74,7 +74,7 @@ class BottomScreenModuleHost(
                 com.squirrelly.slimbrowser.R.color.settings_text))
             textSize = 16f
             val padding = (8 * resources.displayMetrics.density).toInt()
-            setPadding(padding, 0, padding, 0)
+            setPaddingRelative(padding, 0, 0, 0)
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addToolbarSeparator()
         toolbar.addView(batteryStatus.apply {
@@ -82,8 +82,6 @@ class BottomScreenModuleHost(
                 com.squirrelly.slimbrowser.R.color.settings_text))
             textSize = 16f
             gravity = android.view.Gravity.CENTER
-            val padding = (8 * resources.displayMetrics.density).toInt()
-            setPadding(0, 0, padding, 0)
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addToolbarSeparator()
         defaultButton.apply {
@@ -94,7 +92,7 @@ class BottomScreenModuleHost(
             minWidth = 0
             minimumWidth = 0
             val padding = (8 * resources.displayMetrics.density).toInt()
-            setPadding(padding, 0, padding, 0)
+            setPaddingRelative(0, 0, padding, 0)
             compoundDrawablePadding = padding
             setTextColor(androidx.core.content.ContextCompat.getColor(context,
                 com.squirrelly.slimbrowser.R.color.settings_text))
@@ -121,6 +119,8 @@ class BottomScreenModuleHost(
         toolbar.addView(android.widget.TextView(context).apply {
             text = "|"
             textSize = 16f
+            val padding = (8 * resources.displayMetrics.density).toInt()
+            setPaddingRelative(padding, 0, padding, 0)
             setTextColor(androidx.core.content.ContextCompat.getColor(context,
                 com.squirrelly.slimbrowser.R.color.settings_text))
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO

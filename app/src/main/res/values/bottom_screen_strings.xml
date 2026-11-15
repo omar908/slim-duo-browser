@@ -60,4 +60,13 @@
     <string name="bottom_screen_battery_combined">%1$s · %2$s</string>
     <string name="bottom_screen_battery_source_draw">draw</string>
     <string name="bottom_screen_battery_source_observed">observed</string>
+    <string name="bottom_screen_battery_refresh_interval">Refresh every %1$d seconds</string>
+    <string name="bottom_screen_battery_live">Live (1-second refresh)</string>
+    <string name="bottom_screen_battery_sample">Sample battery current for 30 seconds</string>
+    <string name="bottom_screen_battery_sampling">Sampling battery current. You can adjust playback now.</string>
+    <string name="bottom_screen_battery_sample_ready">Battery sample ready. Long-press the battery to view it.</string>
+    <string name="bottom_screen_battery_sample_results">Battery sample results</string>
+    <string name="bottom_screen_battery_sample_columns">Elapsed · Current now · Average current (µA)</string>
+    <string name="bottom_screen_battery_sample_row">%1$.1f s · %2$s · %3$s</string>
+    <string name="bottom_screen_battery_sample_unavailable">Unavailable</string>
 </resources>
