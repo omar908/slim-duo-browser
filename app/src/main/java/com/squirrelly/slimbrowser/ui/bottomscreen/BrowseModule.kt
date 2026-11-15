@@ -10,11 +10,13 @@ import android.webkit.WebResourceResponse
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.EditText
+import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
 import com.google.android.material.button.MaterialButton
 import com.squirrelly.slimbrowser.R
+import com.squirrelly.slimbrowser.ui.onLinkLongPress
 import com.squirrelly.slimbrowser.privacy.BrowserNavigationPolicy
 import com.squirrelly.slimbrowser.privacy.BrowserNoScriptPolicy
 import com.squirrelly.slimbrowser.privacy.BrowserPageContext
@@ -33,13 +35,14 @@ internal class BrowseModule(
     private val userAgent: String,
     private val scope: CoroutineScope,
     private val awaitFilters: suspend () -> Unit,
+    private val linkActions: (String, View, () -> Boolean) -> Unit = { _, _, _ -> },
     private val intercept: (WebResourceRequest, BrowserPageContext) -> WebResourceResponse?
 ) : BottomScreenModule, AutoCloseable {
     override val id = ID
     override val titleRes = R.string.bottom_screen_browse
 
     @Volatile private var page = BrowserPageContext(null, null)
-    private var root: LinearLayout? = null
+    private var root: FrameLayout? = null
     private var browser: WebView? = null
     private var pendingUrl: String? = null
     private var navigation: Job? = null
@@ -61,12 +64,15 @@ internal class BrowseModule(
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View {
-        val content = root ?: createBrowser(context).also { root = it }
-        val view = checkNotNull(browser)
+        val content = root ?: FrameLayout(context).also {
+            it.addView(createBrowser(context), FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+            root = it
+        }
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
-            override fun onStart(owner: LifecycleOwner) = view.onResume()
+            override fun onStart(owner: LifecycleOwner) { browser?.onResume() }
             override fun onStop(owner: LifecycleOwner) {
-                view.onPause()
+                browser?.onPause()
                 val focus = content.findFocus()
                 focus?.let {
                     context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0)
@@ -125,6 +131,9 @@ internal class BrowseModule(
         val back = button(R.string.bottom_screen_browse_back) { moveHistory(-1) }
         val forward = button(R.string.bottom_screen_browse_forward) { moveHistory(1) }
         val go = button(R.string.bottom_screen_browse_go) { submit() }
+        val close = button(R.string.bottom_screen_browse_close_icon) { closePage() }.apply {
+            contentDescription = context.getString(R.string.bottom_screen_browse_close)
+        }
         var queuedUrl: String? = null
         val queued = button(R.string.bottom_screen_browse_queued) { queuedUrl?.let(::open) }.apply {
             visibility = View.GONE
@@ -133,6 +142,7 @@ internal class BrowseModule(
             if (!address.hasFocus()) address.setText(url.orEmpty())
             back.isEnabled = view.canGoBack()
             forward.isEnabled = view.canGoForward()
+            close.isEnabled = url?.toHttpUrlOrNull() != null
         }
         view.settings.apply {
             domStorageEnabled = true
@@ -173,6 +183,11 @@ internal class BrowseModule(
                 sync(url)
             }
         }
+        view.onLinkLongPress { requestHref ->
+            val captured = page
+            val isCurrent = { browser === view && view.isAttachedToWindow && view.isShown && page == captured }
+            requestHref { url -> if (isCurrent()) linkActions(url, view, isCurrent) }
+        }
         sync(null)
         return LinearLayout(themed).apply {
             orientation = LinearLayout.VERTICAL
@@ -183,6 +198,7 @@ internal class BrowseModule(
                 addView(forward)
                 addView(address, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(go)
+                addView(close)
             })
             addView(queued)
             addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -190,7 +206,7 @@ internal class BrowseModule(
     }
 
     private fun prepare(view: WebView, url: String) {
-        page = BrowserPageContext(null, url)
+        page = BrowserPageContext(null, url, page.navigationId + 1)
         val snapshot = profile.store.snapshot
         view.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(snapshot, page)
         view.settings.mediaPlaybackRequiresUserGesture = !ContentPolicyResolver.allowsPlaybackWithoutGesture(
@@ -199,7 +215,15 @@ internal class BrowseModule(
             .getBoolean("block_images", false)
     }
 
-    override fun close() {
+    private fun closePage() {
+        val container = root ?: return
+        destroyBrowser()
+        container.removeAllViews()
+        container.addView(createBrowser(container.context), FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
+    }
+
+    private fun destroyBrowser() {
         navigation?.cancel()
         pendingUrl = null
         browser?.let { view ->
@@ -207,6 +231,11 @@ internal class BrowseModule(
             view.destroy()
         }
         browser = null
+        page = BrowserPageContext(null, null, page.navigationId + 1)
+    }
+
+    override fun close() {
+        destroyBrowser()
         root = null
     }
 

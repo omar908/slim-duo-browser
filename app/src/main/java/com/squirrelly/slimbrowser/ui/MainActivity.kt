@@ -961,27 +961,20 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun setupLinkLongPress() {
-        webView.setOnLongClickListener {
-            val type = webView.hitTestResult?.type
-            if (type != WebView.HitTestResult.SRC_ANCHOR_TYPE && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
-                return@setOnLongClickListener false
-            }
+        webView.onLinkLongPress { requestHref ->
             val page = requestPage
-            // Use the anchor href for image links too. Hit-test extra may be the image source.
-            val reply = android.os.Handler(mainLooper) { message ->
-                val url = message.data.getString("url")
-                if (url != null && page == requestPage && !tearingDown &&
+            requestHref { url ->
+                if (page == requestPage && !tearingDown &&
                     lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                     showLinkActions(url)
                 }
-                true
             }
-            webView.requestFocusNodeHref(reply.obtainMessage())
-            true
         }
     }
 
-    internal fun showLinkActions(url: String) {
+    internal fun showLinkActions(url: String) = showLinkActions(url, null)
+
+    private fun showLinkActions(url: String, lowerView: View?, lowerIsCurrent: () -> Boolean = { true }) {
         if (url.toHttpUrlOrNull() == null) return
         val labels = mutableListOf(R.string.link_open_new_tab, R.string.link_open_background_tab, R.string.link_copy)
         if (browseModule != null && bottomScreenPresentation?.isShowing == true) {
@@ -989,10 +982,11 @@ open class MainActivity : AppCompatActivity() {
         }
         val page = requestPage
         linkActionsDialog?.dismiss()
-        linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(lowerView?.context ?: this)
             .setTitle(R.string.link_actions_title)
             .setItems(labels.map { getString(it) }.toTypedArray()) { _, choice ->
-                if (page != requestPage || tearingDown) return@setItems
+                if (tearingDown || (lowerView == null && page != requestPage) ||
+                    (lowerView != null && !lowerIsCurrent())) return@setItems
                 when (labels[choice]) {
                     R.string.link_open_new_tab, R.string.link_open_background_tab -> {
                         val foreground = labels[choice] == R.string.link_open_new_tab
@@ -1018,8 +1012,22 @@ open class MainActivity : AppCompatActivity() {
                     R.string.link_open_bottom_screen -> openLinkOnBottomScreen(url)
                 }
             }.create().also { dialog ->
+                val detachListener = object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(view: View) = Unit
+                    override fun onViewDetachedFromWindow(view: View) { dialog.dismiss() }
+                }
+                if (lowerView != null) {
+                    dialog.window?.apply {
+                        setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+                        attributes = attributes.apply { token = lowerView.applicationWindowToken }
+                    }
+                    lowerView.addOnAttachStateChangeListener(detachListener)
+                }
                 if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                dialog.setOnDismissListener { if (linkActionsDialog === dialog) linkActionsDialog = null }
+                dialog.setOnDismissListener {
+                    lowerView?.removeOnAttachStateChangeListener(detachListener)
+                    if (linkActionsDialog === dialog) linkActionsDialog = null
+                }
                 dialog.show()
             }
     }
@@ -1746,7 +1754,8 @@ open class MainActivity : AppCompatActivity() {
                 if (secondaryDisplay != null &&
                     (bottomScreenPresentation?.isShowing != true || bottomScreenPresentation?.display != secondaryDisplay)) {
                     dismissBottomScreen()
-                    val browse = BrowseModule(privacyProfile, browserUserAgent, activityScope, { filteringReady.await() }) { request, page ->
+                    val browse = BrowseModule(privacyProfile, browserUserAgent, activityScope, { filteringReady.await() },
+                        { url, view, current -> showLinkActions(url, view, current) }) { request, page ->
                         interceptBrowserRequest(request, page, primary = false)
                     }
                     browseModule = browse

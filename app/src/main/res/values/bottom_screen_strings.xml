@@ -106,4 +106,6 @@
     <string name="bottom_screen_browse_forward">Forward</string>
     <string name="bottom_screen_browse_go">Go</string>
     <string name="bottom_screen_browse_queued">Open queued redirect</string>
+    <string name="bottom_screen_browse_close_icon">×</string>
+    <string name="bottom_screen_browse_close">Close lower page</string>
 </resources>

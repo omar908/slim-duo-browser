@@ -50,11 +50,12 @@ class BrowseModuleTest {
             val url = "https://example.com/lower"
             browse.open(url)
             assertTrue(host.selectModule(browse.id))
-            fun webView(): WebView {
+            fun browseLayout(): ViewGroup {
                 val content = host.getChildAt(1) as ViewGroup
-                val module = content.getChildAt(0) as ViewGroup
-                return module.getChildAt(2) as WebView
+                val container = content.getChildAt(0) as ViewGroup
+                return container.getChildAt(0) as ViewGroup
             }
+            fun webView(): WebView = browseLayout().getChildAt(2) as WebView
             val lower = webView()
             assertEquals(url, lower.url)
             lower.scrollTo(0, 180)
@@ -63,6 +64,17 @@ class BrowseModuleTest {
             assertSame(lower, webView())
             assertEquals(url, lower.url)
             assertEquals(180, lower.scrollY)
+            val toolbar = browseLayout().getChildAt(0) as ViewGroup
+            val close = toolbar.getChildAt(4)
+            lower.webViewClient.onPageFinished(lower, url)
+            assertTrue(close.isEnabled)
+            close.performClick()
+            assertNotSame(lower, webView())
+            assertNull(webView().url)
+            assertFalse(webView().canGoBack())
+            assertTrue(host.selectModule(home.id))
+            assertTrue(host.selectModule(browse.id))
+            assertNull(webView().url)
         } finally {
             host.close()
             browse.close()
