@@ -210,3 +210,33 @@ The default selector also displays Default beside the checkmark, sharing its exi
 **Settings → Browsing → Allow playback without a page tap** is enabled by default. In **Site controls → Media playback**, choose the global setting, allow playback without a page tap, or require a page tap. Apply and reload to use the new policy. The top-level origin determines the WebView policy for the page and its embedded players. Incognito can adjust the policy for its session without saving those changes to the regular profile.
 
 On the Thor, Anikoto started with sound when playback without a page tap was allowed, and the Playback module could still pause and resume after entering fullscreen. Changing the user agent alone did not affect initial mute, so the user-agent experiment was removed. Fullscreen entry can still ask for a tap on the video.
+
+## Captions and battery status
+
+Thor testing confirmed that Playback's **CC** menu works and that the shared bottom-screen header shows battery percentage and estimated time remaining while unplugged. The CC menu sits between Speed and Skip Scene and supports caption and subtitle tracks exposed by JW Player or the active HTML video.
+
+The shared header separates the clock, battery and Default control with pipes and uses the same text size for each. The battery estimate uses the remaining charge and either reported average current or smoothed live current. When those readings cannot produce an estimate, it uses the observed percentage drop while the host is active. That fallback needs at least ten minutes of readings and a drop of two percentage points. The Thor test confirmed an estimate appeared, without identifying which source supplied it.
+
+Thor testing confirmed the one-line battery readout and the `(draw)` label while unplugged. The estimate is dimmed beside the percentage when both fit. On narrow headers, the percentage is shown first and a tap switches between it and the estimate with its source. The Thor also confirmed that the estimate disappears while charging and returns after unplugging.
+
+The host refreshes when Android reports a power connection change. While active and unplugged, it checks every five seconds by default. Long-press the battery to select Live (one second), five, ten, thirty, or sixty seconds. Both header pipes have equal padding on either side.
+
+Thor testing confirmed Live refresh and the 30-second battery-current diagnostic. Long-press the battery to start the sample, adjust playback or brightness while it runs, then open **Battery sample results**. The Thor reported instantaneous readings of 1,177,394 µA at 1.0 seconds and 987,695 µA at 6.0 seconds. Android did not supply an average-current value for either sample. These readings show that instantaneous current changed during the sample. They do not establish the device's underlying sampling rate.
+
+Thor testing confirmed that **Smoothed live current** works with positive readings enabled and that **Show seconds** works from the clock's long-press menu. **Compare battery estimates** shows the configured method and refresh interval alongside the raw and smoothed readings. One Thor comparison reported 5,745,868 µAh remaining, −496,960 µA instantaneous current, and no reported average. The selected estimate used a smoothed draw of 689,329 µA and displayed about 500 minutes remaining.
+
+Opening the estimate-method submenu could mistakenly set a zero-second refresh interval. Menu navigation now leaves the timer alone, and only supported interval choices can change it. A Thor retest confirmed that the crash no longer reproduced after the fix.
+
+Thor testing confirmed the padded battery time format. Hours and minutes both use two digits, such as `01h 05m`, and the header uses equal-width digits to reduce layout shifts.
+
+The battery long-press menu offers a 20-minute comparison while unplugged. It samples current and charge every five seconds and feeds the same readings to both smoothed live estimates, with positive current allowed or rejected. The report shows predicted and measured percentage drop over the intervals each method covered, plus coverage for the run. The comparison can be finished early from the menu.
+
+The first Thor comparison ran for 20 minutes and measured a one-percentage-point drop. Both modes predicted a 2.7-point drop with 100% coverage. Accepting positive current made no measurable difference in this run. The predicted drop exceeded the displayed drop by 1.7 points, and a single one-point battery reading change provides limited evidence about longer-run accuracy.
+
+The report also shows the total drop in Android's remaining-charge reading in µAh. For each mode, it compares charge predicted from smoothed current with the device-reported charge drop over the same covered intervals. Missing charge readings appear as **Unavailable**.
+
+The second Thor run validated the µAh readout over 20 minutes. The displayed battery level fell by 1.0 percentage point, and Android's remaining-charge reading fell by 91,034 µAh. Both positive-current modes covered 100% of the run and predicted the same drop of 2.5 percentage points and 180,736 µAh. The charge prediction exceeded the device-reported drop by 89,702 µAh, about 98.5%. The gap also appears in the charge readings, so rounding the displayed percentage alone cannot explain it. This run does not establish whether the difference comes from the current readings, remaining-charge readings, or how the app converts current samples into charge drop.
+
+A third Thor run measured a 2.0-point drop and 100,352 µAh over 20 minutes. Both smoothed-current modes covered the full run and predicted 2.7 points and 196,596 µAh. In the separate forward comparison over the final 10 minutes, the charge counter reported 50,892 µAh of drain. Observed charge predicted 49,462 µAh, an underestimate of 1,430 µAh (2.8%). Both smoothed-current forecasts predicted 96,130 µAh, an overestimate of 45,238 µAh (88.9%). Observed charge was closer in that forward window. Positive-current acceptance again made no difference.
+
+Automatic starts with smoothed live current and prefers observed charge drop once it can estimate from at least 10 minutes of readings and a measurable drop. If the charge trend becomes unavailable, Automatic falls back to smoothed live current when possible, then reported average current or observed percentage drop. The estimate method is saved. Calibration readings are in memory and reset when the module host stops or the device is plugged in. Thor validation of the Automatic transition is pending.

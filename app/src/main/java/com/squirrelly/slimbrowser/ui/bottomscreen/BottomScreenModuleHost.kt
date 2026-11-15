@@ -28,6 +28,7 @@ class BottomScreenModuleHost(
 
     private val content = FrameLayout(context)
     private val toolbar = LinearLayout(context)
+    private val batteryStatus = ModuleBatteryStatus(context)
     private var closeButton: android.widget.ImageButton? = null
     private val selector: Spinner
     private val preferences = ModulePreferences(context)
@@ -37,9 +38,11 @@ class BottomScreenModuleHost(
     private var closed = false
     private val observer = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
+            batteryStatus.start()
             mount?.registry?.currentState = Lifecycle.State.STARTED
         }
         override fun onStop(owner: LifecycleOwner) {
+            batteryStatus.stop()
             mount?.registry?.currentState = Lifecycle.State.CREATED
         }
         override fun onDestroy(owner: LifecycleOwner) = close()
@@ -71,22 +74,50 @@ class BottomScreenModuleHost(
                 com.squirrelly.slimbrowser.R.color.settings_text))
             textSize = 16f
             val padding = (8 * resources.displayMetrics.density).toInt()
-            setPadding(padding, 0, padding, 0)
+            setPaddingRelative(padding, 0, 0, 0)
+            val clockPrefs = context.getSharedPreferences("module_clock", Context.MODE_PRIVATE)
+            val default12 = format12Hour
+            val default24 = format24Hour
+            fun showSeconds(enabled: Boolean) {
+                val locale = resources.configuration.locales[0]
+                format12Hour = if (enabled) android.text.format.DateFormat.getBestDateTimePattern(locale, "hms") else default12
+                format24Hour = if (enabled) android.text.format.DateFormat.getBestDateTimePattern(locale, "Hms") else default24
+            }
+            showSeconds(clockPrefs.getBoolean("show_seconds", false))
+            setOnLongClickListener { anchor ->
+                androidx.appcompat.widget.PopupMenu(context, anchor).apply {
+                    menu.add(com.squirrelly.slimbrowser.R.string.bottom_screen_clock_seconds).apply {
+                        isCheckable = true
+                        isChecked = clockPrefs.getBoolean("show_seconds", false)
+                    }
+                    setOnMenuItemClickListener { item ->
+                        val enabled = !item.isChecked
+                        clockPrefs.edit().putBoolean("show_seconds", enabled).apply()
+                        showSeconds(enabled)
+                        true
+                    }
+                    show()
+                }
+                true
+            }
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        toolbar.addView(android.widget.TextView(context).apply {
-            text = "|"
+        addToolbarSeparator()
+        toolbar.addView(batteryStatus.apply {
             setTextColor(androidx.core.content.ContextCompat.getColor(context,
                 com.squirrelly.slimbrowser.R.color.settings_text))
-            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        })
+            textSize = 16f
+            gravity = android.view.Gravity.CENTER
+        }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        addToolbarSeparator()
         defaultButton.apply {
             setText(com.squirrelly.slimbrowser.R.string.bottom_screen_default_label)
             isAllCaps = false
+            textSize = 16f
             setSingleLine()
             minWidth = 0
             minimumWidth = 0
             val padding = (8 * resources.displayMetrics.density).toInt()
-            setPadding(padding, 0, padding, 0)
+            setPaddingRelative(0, 0, padding, 0)
             compoundDrawablePadding = padding
             setTextColor(androidx.core.content.ContextCompat.getColor(context,
                 com.squirrelly.slimbrowser.R.color.settings_text))
@@ -107,6 +138,18 @@ class BottomScreenModuleHost(
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         selectModule(modules[initial].id)
         owner.lifecycle.addObserver(observer)
+    }
+
+    private fun addToolbarSeparator() {
+        toolbar.addView(android.widget.TextView(context).apply {
+            text = "|"
+            textSize = 16f
+            val padding = (8 * resources.displayMetrics.density).toInt()
+            setPaddingRelative(padding, 0, padding, 0)
+            setTextColor(androidx.core.content.ContextCompat.getColor(context,
+                com.squirrelly.slimbrowser.R.color.settings_text))
+            importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+        })
     }
 
     /** Optional sheet close affordance; dedicated-display hosts retain just the selector. */
@@ -173,7 +216,15 @@ class BottomScreenModuleHost(
         activeId = null
     }
 
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        // Leave room for the module selector, clock, Default control and optional Close button.
+        batteryStatus.widthBudget = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED)
+            Int.MAX_VALUE else (MeasureSpec.getSize(widthMeasureSpec) * 0.44f).toInt()
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+    }
+
     override fun close() {
+        batteryStatus.stop()
         if (closed) return
         closed = true
         owner.lifecycle.removeObserver(observer)

@@ -10,7 +10,7 @@ import java.util.UUID
 import org.json.JSONObject
 
 internal class BrowserPlayback(private val currentView: () -> WebView?) {
-    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE, QUALITY }
+    enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE, QUALITY, CAPTIONS, SKIP_SCENE }
 
     data class State(
         val paused: Boolean?, val canSeek: Boolean, val inaccessibleFrame: Boolean = false,
@@ -18,8 +18,14 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         val speed: Double? = null, val muted: Boolean? = null,
         val droppedFrames: Long? = null, val totalFrames: Long? = null,
         val bufferedAhead: Double? = null, val duration: Double? = null,
-        val qualityLevels: List<String> = emptyList(), val currentQuality: Int? = null
-    )
+        val qualityLevels: List<String> = emptyList(), val currentQuality: Int? = null,
+        val skipScene: SkipScene? = null,
+        val captionTracks: List<String> = emptyList(), val currentCaption: Int? = null
+    ) {
+        val canSkipScene: Boolean get() = skipScene == SkipScene.READY
+    }
+
+    enum class SkipScene { READY, INACTIVE, OUTSIDE_PLAYER, HOST_PAGE, NOT_FOUND }
 
     private fun readState(data: JSONObject) = State(
         if (data.isNull("paused")) null else data.getBoolean("paused"),
@@ -36,7 +42,12 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         data.optJSONArray("qualityLevels")?.let { levels ->
             List(minOf(levels.length(), 16)) { levels.optString(it).take(32) }
         }.orEmpty(),
-        data.optInt("currentQuality", -1).takeIf { it in 0..15 }
+        data.optInt("currentQuality", -1).takeIf { it in 0..15 },
+        SkipScene.entries.firstOrNull { it.name == data.optString("skipScene") },
+        data.optJSONArray("captionTracks")?.let { tracks ->
+            List(minOf(tracks.length(), 16)) { tracks.optString(it).take(32) }
+        }.orEmpty(),
+        data.optInt("currentCaption", -1).takeIf { it in 0..15 }
     )
 
     private data class Frame(val reply: JavaScriptReplyProxy, val state: State)
@@ -81,7 +92,8 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
     fun update(action: Action, value: Double? = null, result: (State?) -> Unit) {
         if ((action == Action.SEEK && (value == null || !value.isFinite() || value < 0)) ||
             (action == Action.SPEED && value !in speeds) ||
-            (action == Action.QUALITY && (value == null || value !in 0.0..15.0 || value % 1.0 != 0.0))) {
+            ((action == Action.QUALITY || action == Action.CAPTIONS) &&
+                (value == null || value !in 0.0..15.0 || value % 1.0 != 0.0))) {
             result(null)
             return
         }
@@ -113,7 +125,8 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                 result(null)
                 return@evaluateJavascript
             }
-            val local = runCatching { readState(JSONObject(response)) }.getOrNull()
+            val localData = runCatching { JSONObject(response) }.getOrNull()
+            val local = localData?.let { runCatching { readState(it) }.getOrNull() }
             if (token == null) {
                 result(local)
                 return@evaluateJavascript
@@ -129,7 +142,11 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                     }
                     probe = null
                     candidate = null
-                    result(target?.state ?: local)
+                    val selected = target?.state ?: local
+                    result(if (target != null && selected?.skipScene == SkipScene.NOT_FOUND &&
+                        localData?.optBoolean("hostSkipControl") == true) {
+                        selected.copy(skipScene = SkipScene.HOST_PAGE)
+                    } else selected)
                 }
             }, 250)
         }
@@ -163,8 +180,10 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         private val mediaFunction = """
             ((action, includeFrames, value) => {
                 const videos = [];
+                const roots = [];
                 let inaccessibleFrame = false;
                 function collect(root) {
+                    roots.push(root);
                     for (const element of root.querySelectorAll('*')) {
                         if (element.localName === 'video') videos.push(element);
                         if (element.shadowRoot) collect(element.shadowRoot);
@@ -178,11 +197,51 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                 const usable = videos.filter(video => video.readyState >= 1 && !video.ended);
                 const video = usable.find(video => !video.paused)
                     || usable.find(video => video.currentTime > 0) || usable[0];
-                if (!video) return { paused: null, canSeek: false, inaccessibleFrame };
+                const controls = 'button, [role="button"], .skip-intro, .skip-outro, .skip-button, .skip-btn, #skip-intro, #skip-outro';
+                const isSceneControl = element => {
+                    if (element.closest('a, .jw-skip, .jw-ad')) return false;
+                    return [element.getAttribute('aria-label'), element.getAttribute('title'), element.textContent]
+                        .some(label => /^skip\s+(?:the\s+)?(?:intro(?:duction)?|outro|ending)[.!]?$/i.test(label?.trim() || ''));
+                };
+                const isAvailable = element => {
+                    if (element.closest('[hidden], [inert], [aria-hidden="true"], [aria-disabled="true"]') ||
+                        element.matches(':disabled') || !element.getClientRects().length) return false;
+                    const style = element.ownerDocument.defaultView.getComputedStyle(element);
+                    return style.visibility === 'visible' && style.pointerEvents !== 'none' &&
+                        element.checkVisibility?.({checkOpacity: true, checkVisibilityCSS: true}) !== false;
+                };
+                const sceneControlsIn = doc => roots.filter(root => (root.ownerDocument || root) === doc)
+                    .flatMap(root => Array.from(root.querySelectorAll(controls)).filter(isSceneControl));
+                const hostSkipControl = includeFrames && action === 'STATUS' && inaccessibleFrame &&
+                    sceneControlsIn(document).some(isAvailable);
+                if (!video) return { paused: null, canSeek: false, inaccessibleFrame, hostSkipControl };
                 let qualityLevels = [];
                 let currentQuality = null;
-                const jwContainer = video.closest('.jwplayer[id]');
                 const frame = video.ownerDocument.defaultView;
+                function closestInPlayer(element, selector) {
+                    for (let node = element; node; node = node.getRootNode().host) {
+                        const match = node.closest(selector);
+                        if (match) return match;
+                    }
+                    return null;
+                }
+                const jwContainer = video.closest('.jwplayer[id]');
+                const playerContainer = closestInPlayer(video,
+                    '.jwplayer, .video-js, .plyr, .artplayer-app, .dplayer, .fluid_video_wrapper, [data-shaka-player-container]'
+                );
+                const scope = playerContainer || video.parentElement || video.getRootNode();
+                const controlsInFrame = sceneControlsIn(video.ownerDocument);
+                const sceneControls = controlsInFrame.filter(element => {
+                    for (let node = element; node; node = node.getRootNode().host) {
+                        if (scope.contains(node)) return true;
+                    }
+                    return false;
+                });
+                const skipButton = sceneControls.find(isAvailable);
+                const skipScene = skipButton ? 'READY' :
+                    controlsInFrame.some(
+                        element => !sceneControls.includes(element) && isAvailable(element)
+                    ) ? 'OUTSIDE_PLAYER' : sceneControls.length ? 'INACTIVE' : 'NOT_FOUND';
                 if (jwContainer && typeof frame?.jwplayer === 'function') {
                     try {
                         const player = frame.jwplayer(jwContainer.id);
@@ -201,8 +260,43 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                         // Player APIs may be unavailable while the embed is loading.
                     }
                 }
+                let captionTracks = [];
+                let currentCaption = null;
+                const captionChoices = (tracks, current, select) => {
+                    captionTracks = tracks.slice(0, 16).map((track, index) =>
+                        String(track?.label || track?.language || index).slice(0, 32));
+                    if (action === 'CAPTIONS' && Number.isInteger(value) && value >= 0 && value < captionTracks.length) {
+                        select(value);
+                    }
+                    currentCaption = current();
+                };
+                try {
+                    const player = jwContainer && typeof frame?.jwplayer === 'function' ? frame.jwplayer(jwContainer.id) : null;
+                    const tracks = player?.getContainer() === jwContainer && jwContainer &&
+                        typeof player.setCurrentCaptions === 'function' ? player.getCaptionsList() : null;
+                    if (Array.isArray(tracks) && tracks.length > 1) {
+                        captionChoices(tracks, () => player.getCurrentCaptions(), index => player.setCurrentCaptions(index));
+                    } else {
+                        const nativeTracks = Array.from(video.textTracks || []).filter(
+                            track => track.kind === 'captions' || track.kind === 'subtitles'
+                        );
+                        if (nativeTracks.length) {
+                            captionChoices([null, ...nativeTracks], () => nativeTracks.findIndex(
+                                track => track.mode === 'showing'
+                            ) + 1, index => nativeTracks.forEach((track, i) => {
+                                track.mode = i + 1 === index ? 'showing' : 'disabled';
+                            }));
+                        }
+                    }
+                } catch (_) {
+                    captionTracks = [];
+                    currentCaption = null;
+                }
                 const canSeek = video.seekable.length > 0;
                 switch (action) {
+                    case 'SKIP_SCENE':
+                        skipButton?.click();
+                        break;
                     case 'TOGGLE_MUTE':
                         video.muted = !video.muted;
                         break;
@@ -281,6 +375,7 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
                     end: canSeek ? video.seekable.end(video.seekable.length - 1) : null,
                     speed: video.playbackRate, muted: video.muted, bufferedAhead,
                     duration: Number.isFinite(video.duration) ? video.duration : null, qualityLevels, currentQuality,
+                    skipScene, hostSkipControl, captionTracks, currentCaption,
                     droppedFrames: quality?.droppedVideoFrames, totalFrames: quality?.totalVideoFrames
                 };
             })

@@ -134,6 +134,7 @@ private fun PlaybackPanel(
     var preview by remember { mutableStateOf<String?>(null) }
     var speedMenu by remember { mutableStateOf(false) }
     var qualityMenu by remember { mutableStateOf(false) }
+    var captionsMenu by remember { mutableStateOf(false) }
     var adjustment by remember { mutableStateOf<PlaybackAdjustment?>(null) }
     val (playInteraction, playPressed) = rememberModuleButtonFeedback()
     val (muteInteraction, mutePressed) = rememberModuleButtonFeedback()
@@ -168,7 +169,17 @@ private fun PlaybackPanel(
                             DateUtils.formatElapsedTime(total.toLong())), style = MaterialTheme.typography.titleMedium)
                     }
                 }
-                Box(Modifier.weight(1f).padding(horizontal = 6.dp)) {
+                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
+                    if (position != null && duration != null) {
+                        val remaining = kotlin.math.ceil((duration - position).coerceAtLeast(0.0)).toLong()
+                        Text(stringResource(R.string.playback_time_left, DateUtils.formatElapsedTime(remaining)),
+                            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
+                    }
+                }
+            }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Box(Modifier.weight(1f)) {
                     PlaybackAction(
                         state?.speed?.let { stringResource(R.string.playback_speed_value, it) }
                             ?: stringResource(R.string.playback_speed),
@@ -183,7 +194,22 @@ private fun PlaybackPanel(
                         }
                     }
                 }
-                Box(Modifier.weight(1f).padding(end = 6.dp)) {
+                Box(Modifier.weight(1f)) {
+                    val tracks = state?.captionTracks.orEmpty()
+                    val selectedTrack = state?.currentCaption
+                    PlaybackAction(stringResource(R.string.playback_cc), tracks.size > 1, Modifier.fillMaxWidth(),
+                        active = captionsMenu || (selectedTrack ?: 0) > 0) { captionsMenu = true }
+                    DropdownMenu(expanded = captionsMenu && tracks.size > 1, onDismissRequest = { captionsMenu = false }) {
+                        tracks.forEachIndexed { index, track ->
+                            val label = if (index == 0) stringResource(R.string.playback_cc_off) else track
+                            DropdownMenuItem(text = { Text(if (index == selectedTrack) "✓ $label" else label) }, onClick = {
+                                captionsMenu = false
+                                dispatch(Action.CAPTIONS, index.toDouble())
+                            })
+                        }
+                    }
+                }
+                Box(Modifier.weight(1f)) {
                     val qualities = state?.qualityLevels.orEmpty()
                     val quality = state?.currentQuality
                     PlaybackAction(
@@ -202,13 +228,8 @@ private fun PlaybackPanel(
                         }
                     }
                 }
-                Box(Modifier.weight(1f), contentAlignment = Alignment.CenterEnd) {
-                    if (position != null && duration != null) {
-                        val remaining = kotlin.math.ceil((duration - position).coerceAtLeast(0.0)).toLong()
-                        Text(stringResource(R.string.playback_time_left, DateUtils.formatElapsedTime(remaining)),
-                            style = MaterialTheme.typography.titleMedium, textAlign = TextAlign.End)
-                    }
-                }
+                PlaybackAction(stringResource(R.string.playback_skip_scene), state?.canSkipScene == true,
+                    Modifier.weight(1.35f)) { dispatch(Action.SKIP_SCENE, null) }
             }
 
             BoxWithConstraints(Modifier.fillMaxWidth().padding(top = 6.dp)) {
@@ -345,6 +366,15 @@ private fun PlaybackDiagnostics(state: BrowserPlayback.State?) {
         val buffered = state?.bufferedAhead
         Text(if (buffered == null) stringResource(R.string.playback_buffer_unavailable)
             else stringResource(R.string.playback_buffered_ahead, buffered))
+        state?.skipScene?.let { status ->
+            Text(stringResource(when (status) {
+                BrowserPlayback.SkipScene.READY -> R.string.playback_skip_ready
+                BrowserPlayback.SkipScene.INACTIVE -> R.string.playback_skip_inactive
+                BrowserPlayback.SkipScene.OUTSIDE_PLAYER -> R.string.playback_skip_outside
+                BrowserPlayback.SkipScene.HOST_PAGE -> R.string.playback_skip_host_page
+                BrowserPlayback.SkipScene.NOT_FOUND -> R.string.playback_skip_not_found
+            }))
+        }
         PlaybackAction(stringResource(R.string.playback_reset_diagnostics), true, Modifier) { baseline = counts }
     }
 }
