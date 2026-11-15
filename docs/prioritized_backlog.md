@@ -92,7 +92,7 @@ Use this agreed ranking to guide implementation, subject to dependencies and sta
 | 7 | NAV-04 | Tabs and History modules | Shared host and Material 3 History pilot validated on Thor, including inline deletion |
 | 8 | NAV-01 | Long-press link actions | Text links and linked images validated on Thor for foreground tabs, background tabs, and copying the destination |
 | 9 | REDIR-01 | Tap-associated unwanted page replacement | Evidence-led refinement of current behavior |
-| 10 | DUAL-01 | Independent bottom-screen browsing | Separate navigation with uninterrupted top-screen playback |
+| 10 | DUAL-01 | Independent bottom-screen browsing | Prototype validated on Thor. Lower link handoff, uninterrupted top playback, and retained scroll across module switches work. |
 | 11 | SETTINGS-02 | Friendly presets and Advanced options | Later; depends on module and organized Settings |
 | 12 | DUAL-02 | Second-screen and single-screen host regression coverage | Regression gate for every change/update; extend coverage with new modules, applies at every rank |
 | 13 | FILTER-01 | Exception-aware cosmetic filtering | Candidate; benefit/effort review before scheduling |

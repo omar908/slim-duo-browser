@@ -1,0 +1,73 @@
+package com.squirrelly.slimbrowser.ui
+
+import android.app.Activity
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import android.webkit.WebView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.MutableLiveData
+import com.squirrelly.slimbrowser.R
+import com.squirrelly.slimbrowser.privacy.PrivacyProfile
+import com.squirrelly.slimbrowser.ui.bottomscreen.*
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.Robolectric
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class BrowseModuleTest {
+    @Test fun handoffLoadsOnlyTheRetainedLowerWebView() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        val context = androidx.appcompat.view.ContextThemeWrapper(activity, R.style.Theme_SlimBrowser)
+        val profile = PrivacyProfile(activity.getSharedPreferences("browse-test", Context.MODE_PRIVATE), false)
+        val owner = object : LifecycleOwner {
+            override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
+        }
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
+        val browse = BrowseModule(profile, "Browser test", scope, {}) { _, _ -> null }
+        val home = object : BottomScreenModule {
+            override val id = "home"
+            override val titleRes = R.string.bottom_screen_links
+            override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
+                                    services: BottomScreenServices): View = View(context)
+        }
+        val host = BottomScreenModuleHost(context, owner, listOf(home, browse), object : BottomScreenServices {
+            override val page = MutableLiveData(BrowserPageState())
+            override fun openUrl(url: String) = error("Browse must not navigate the top screen")
+        }, home.id) {}
+        try {
+            val url = "https://example.com/lower"
+            browse.open(url)
+            assertTrue(host.selectModule(browse.id))
+            fun webView(): WebView {
+                val content = host.getChildAt(1) as ViewGroup
+                val module = content.getChildAt(0) as ViewGroup
+                return module.getChildAt(2) as WebView
+            }
+            val lower = webView()
+            assertEquals(url, lower.url)
+            lower.scrollTo(0, 180)
+            assertTrue(host.selectModule(home.id))
+            assertTrue(host.selectModule(browse.id))
+            assertSame(lower, webView())
+            assertEquals(url, lower.url)
+            assertEquals(180, lower.scrollY)
+        } finally {
+            host.close()
+            browse.close()
+            scope.cancel()
+            controller.pause().stop().destroy()
+        }
+    }
+}

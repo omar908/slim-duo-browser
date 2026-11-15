@@ -1,0 +1,214 @@
+package com.squirrelly.slimbrowser.ui.bottomscreen
+
+import android.content.Context
+import android.view.View
+import android.view.ViewGroup
+import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.InputMethodManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.widget.EditText
+import android.widget.LinearLayout
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.LifecycleOwner
+import com.google.android.material.button.MaterialButton
+import com.squirrelly.slimbrowser.R
+import com.squirrelly.slimbrowser.privacy.BrowserNavigationPolicy
+import com.squirrelly.slimbrowser.privacy.BrowserNoScriptPolicy
+import com.squirrelly.slimbrowser.privacy.BrowserPageContext
+import com.squirrelly.slimbrowser.privacy.ContentPolicyResolver
+import com.squirrelly.slimbrowser.privacy.PrivacyProfile
+import com.squirrelly.slimbrowser.privacy.SiteKey
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.launch
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.net.URLEncoder
+
+/** One lower-screen page per presentation. The host can detach this view without destroying it. */
+internal class BrowseModule(
+    private val profile: PrivacyProfile,
+    private val userAgent: String,
+    private val scope: CoroutineScope,
+    private val awaitFilters: suspend () -> Unit,
+    private val intercept: (WebResourceRequest, BrowserPageContext) -> WebResourceResponse?
+) : BottomScreenModule, AutoCloseable {
+    override val id = ID
+    override val titleRes = R.string.bottom_screen_browse
+
+    @Volatile private var page = BrowserPageContext(null, null)
+    private var root: LinearLayout? = null
+    private var browser: WebView? = null
+    private var pendingUrl: String? = null
+    private var navigation: Job? = null
+
+    fun open(url: String) {
+        if (url.toHttpUrlOrNull() == null) return
+        pendingUrl = url
+        val view = browser ?: return
+        navigation?.cancel()
+        navigation = scope.launch {
+            awaitFilters()
+            if (browser === view && pendingUrl == url) {
+                pendingUrl = null
+                prepare(view, url)
+                view.loadUrl(url)
+            }
+        }
+    }
+
+    override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
+                            services: BottomScreenServices): View {
+        val content = root ?: createBrowser(context).also { root = it }
+        val view = checkNotNull(browser)
+        lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+            override fun onStart(owner: LifecycleOwner) = view.onResume()
+            override fun onStop(owner: LifecycleOwner) {
+                view.onPause()
+                val focus = content.findFocus()
+                focus?.let {
+                    context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(it.windowToken, 0)
+                    it.clearFocus()
+                }
+            }
+        })
+        pendingUrl?.let(::open)
+        return content
+    }
+
+    private fun createBrowser(context: Context): LinearLayout {
+        val themed = moduleThemeContext(context)
+        val view = WebView(themed).also { browser = it }
+        val address = EditText(themed).apply {
+            setSingleLine()
+            setHint(R.string.bottom_screen_browse_address)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
+            imeOptions = EditorInfo.IME_ACTION_GO
+            if (profile.incognito) imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
+            setSelectAllOnFocus(true)
+        }
+        fun button(label: Int, action: () -> Unit) = MaterialButton(themed, null,
+            com.google.android.material.R.attr.materialButtonOutlinedStyle).apply {
+            setText(label)
+            minimumWidth = 0
+            minWidth = 0
+            setOnClickListener { action() }
+        }
+        fun submit() {
+            val text = address.text.toString().trim()
+            if (text.isEmpty()) return
+            val url = when {
+                text.toHttpUrlOrNull() != null -> text
+                !text.any(Char::isWhitespace) && '.' in text && "://" !in text &&
+                    "https://$text".toHttpUrlOrNull() != null -> "https://$text"
+                else -> "https://www.google.com/search?q=" + URLEncoder.encode(text, "UTF-8")
+            }
+            context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(address.windowToken, 0)
+            address.clearFocus()
+            open(url)
+        }
+        address.setOnEditorActionListener { _, action, _ ->
+            if (action != EditorInfo.IME_ACTION_GO) false else { submit(); true }
+        }
+        fun moveHistory(offset: Int) {
+            val history = view.copyBackForwardList()
+            val index = history.currentIndex + offset
+            if (index in 0 until history.size) {
+                navigation?.cancel()
+                pendingUrl = null
+                prepare(view, history.getItemAtIndex(index).url)
+                view.goBackOrForward(offset)
+            }
+        }
+        val back = button(R.string.bottom_screen_browse_back) { moveHistory(-1) }
+        val forward = button(R.string.bottom_screen_browse_forward) { moveHistory(1) }
+        val go = button(R.string.bottom_screen_browse_go) { submit() }
+        var queuedUrl: String? = null
+        val queued = button(R.string.bottom_screen_browse_queued) { queuedUrl?.let(::open) }.apply {
+            visibility = View.GONE
+        }
+        fun sync(url: String?) {
+            if (!address.hasFocus()) address.setText(url.orEmpty())
+            back.isEnabled = view.canGoBack()
+            forward.isEnabled = view.canGoForward()
+        }
+        view.settings.apply {
+            domStorageEnabled = true
+            userAgentString = userAgent
+            allowFileAccess = false
+            allowContentAccess = false
+        }
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
+                request?.let { intercept(it, page) }
+
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
+                if (!request.isForMainFrame) return false
+                val url = request.url.toString()
+                if (url.toHttpUrlOrNull() == null) return true
+                if (BrowserNavigationPolicy.shouldQueue(url, page.url, true, request.hasGesture(),
+                        profile.queueAutomaticNavigations)) {
+                    queuedUrl = url
+                    queued.visibility = View.VISIBLE
+                    return true
+                }
+                prepare(view, url)
+                return false
+            }
+
+            override fun onPageStarted(view: WebView, url: String, favicon: android.graphics.Bitmap?) {
+                prepare(view, url)
+                queuedUrl = null
+                queued.visibility = View.GONE
+                sync(url)
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                sync(url)
+            }
+
+            override fun onPageFinished(view: WebView, url: String) {
+                sync(url)
+            }
+        }
+        sync(null)
+        return LinearLayout(themed).apply {
+            orientation = LinearLayout.VERTICAL
+            isFocusableInTouchMode = true
+            addView(LinearLayout(themed).apply {
+                gravity = android.view.Gravity.CENTER_VERTICAL
+                addView(back)
+                addView(forward)
+                addView(address, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
+                addView(go)
+            })
+            addView(queued)
+            addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        }
+    }
+
+    private fun prepare(view: WebView, url: String) {
+        page = BrowserPageContext(null, url)
+        val snapshot = profile.store.snapshot
+        view.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(snapshot, page)
+        view.settings.mediaPlaybackRequiresUserGesture = !ContentPolicyResolver.allowsPlaybackWithoutGesture(
+            snapshot, SiteKey.fromUrl(url))
+        view.settings.blockNetworkImage = view.context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .getBoolean("block_images", false)
+    }
+
+    override fun close() {
+        navigation?.cancel()
+        pendingUrl = null
+        browser?.let { view ->
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.destroy()
+        }
+        browser = null
+        root = null
+    }
+
+    companion object { const val ID = "browse" }
+}
