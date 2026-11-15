@@ -240,3 +240,11 @@ The second Thor run validated the µAh readout over 20 minutes. The displayed ba
 A third Thor run measured a 2.0-point drop and 100,352 µAh over 20 minutes. Both smoothed-current modes covered the full run and predicted 2.7 points and 196,596 µAh. In the separate forward comparison over the final 10 minutes, the charge counter reported 50,892 µAh of drain. Observed charge predicted 49,462 µAh, an underestimate of 1,430 µAh (2.8%). Both smoothed-current forecasts predicted 96,130 µAh, an overestimate of 45,238 µAh (88.9%). Observed charge was closer in that forward window. Positive-current acceptance again made no difference.
 
 Automatic starts with smoothed live current and prefers observed charge drop once it can estimate from at least 10 minutes of readings and a measurable drop. If the charge trend becomes unavailable, Automatic falls back to smoothed live current when possible, then reported average current or observed percentage drop. The estimate method is saved. Calibration readings are in memory and reset when the module host stops or the device is plugged in. Thor validation of the Automatic transition is pending.
+
+## OLED backgrounds and dedicated-screen idle mode
+
+In dark mode, the module and Settings backgrounds use pure black. **Settings → Appearance → Module display** groups the clock, battery, and idle preferences. Clock and battery long-press shortcuts edit the same preferences.
+
+Idle mode applies to the dedicated bottom screen and defaults to Off. The timeout choices are 5, 10, and 30 seconds, or 1, 2, 5, and 10 minutes. The idle screen can show a clock with optional seconds, battery percentage, both, or neither. The readouts start centered and shift together every 30 seconds with a 2.2-second transition. The interval gives the readouts time to sit still between moves.
+
+Thor testing confirmed that the lower screen goes idle during top-screen playback and that tapping it restores the same module. The idle overlay keeps the module host attached, so battery comparison sampling can continue through idle. A regression test verifies that the wake tap does not activate the control underneath.

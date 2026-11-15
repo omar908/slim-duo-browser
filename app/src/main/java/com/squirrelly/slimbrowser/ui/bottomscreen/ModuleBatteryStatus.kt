@@ -42,12 +42,15 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
 
     private val battery = context.getSystemService(BatteryManager::class.java)
     private val estimator = BatteryDischargeEstimate()
-    private val prefs = context.getSharedPreferences("module_battery", Context.MODE_PRIVATE)
-    private val refreshOptions = listOf(1, 5, 10, 30, 60)
-    private var refreshSeconds = prefs.getInt("refresh_seconds", 5).takeIf { it in refreshOptions } ?: 5
-    private var method = BatteryEstimateMethod.entries.firstOrNull { it.name == prefs.getString("method", null) }
-        ?: BatteryEstimateMethod.AUTO
-    private var acceptPositive = prefs.getBoolean("positive_current", false)
+    private val preferences = ModuleDisplayPreferences(context)
+    private val refreshOptions = ModuleDisplayPreferences.refreshOptions
+    private val refreshSeconds get() = preferences.refreshSeconds
+    private val method get() = preferences.method
+    private val acceptPositive get() = preferences.positiveCurrent
+    private val preferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        if (key == "positive_current") estimator.reset()
+        refreshStatus()
+    }
     private var selectedEstimate: BatteryEstimate? = null
     private var currentNow: Long? = null
     private var averageCurrent: Long? = null
@@ -130,6 +133,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
     fun start() {
         if (listening) return
         listening = true
+        preferences.battery.registerOnSharedPreferenceChangeListener(preferenceListener)
         batteryReading = ContextCompat.registerReceiver(context, batteryReceiver,
             IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         refreshStatus()
@@ -139,6 +143,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         handler.removeCallbacks(refresh)
         if (listening) {
             listening = false
+            preferences.battery.unregisterOnSharedPreferenceChangeListener(preferenceListener)
             context.unregisterReceiver(batteryReceiver)
         }
         batteryReading = null
@@ -156,16 +161,13 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         refreshMenu?.dismiss()
         refreshMenu = PopupMenu(context, this).apply {
             refreshOptions.forEach { seconds ->
-                val label = if (seconds == 1) context.getString(R.string.bottom_screen_battery_live)
-                    else context.getString(R.string.bottom_screen_battery_refresh_interval, seconds)
-                menu.add(0, seconds, 0, label)
-                    .isCheckable = true
+                menu.add(0, seconds, 0, context.batteryRefreshLabel(seconds)).isCheckable = true
             }
             menu.setGroupCheckable(0, true, true)
             menu.findItem(refreshSeconds).isChecked = true
             val methods = menu.addSubMenu(1, METHOD_MENU, 0, R.string.bottom_screen_battery_method)
             BatteryEstimateMethod.entries.forEach {
-                methods.add(2, METHOD_BASE + it.ordinal, 0, methodLabel(it)).isChecked = it == method
+                methods.add(2, METHOD_BASE + it.ordinal, 0, it.labelRes()).isChecked = it == method
             }
             methods.setGroupCheckable(2, true, true)
             menu.add(1, POSITIVE_CURRENT, 0, R.string.bottom_screen_battery_accept_positive).apply {
@@ -199,21 +201,15 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
                     }
                     SHOW_TRIAL -> showTrial()
                     POSITIVE_CURRENT -> {
-                        acceptPositive = !acceptPositive
-                        prefs.edit().putBoolean("positive_current", acceptPositive).apply()
-                        estimator.reset()
-                        refreshStatus()
+                        preferences.positiveCurrent = !acceptPositive
                     }
                     else -> {
                         val selectedMethod = BatteryEstimateMethod.entries.getOrNull(item.itemId - METHOD_BASE)
                         if (selectedMethod != null) {
-                            method = selectedMethod
-                            prefs.edit().putString("method", method.name).apply()
+                            preferences.method = selectedMethod
                         } else if (item.itemId in refreshOptions) {
-                            refreshSeconds = item.itemId
-                            prefs.edit().putInt("refresh_seconds", refreshSeconds).apply()
+                            preferences.refreshSeconds = item.itemId
                         } else return@setOnMenuItemClickListener false
-                        refreshStatus()
                     }
                 }
                 true
@@ -330,19 +326,11 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         showBatteryDialog(R.string.bottom_screen_battery_sample_results, report)
     }
 
-    private fun methodLabel(method: BatteryEstimateMethod): Int = when (method) {
-        BatteryEstimateMethod.AUTO -> R.string.bottom_screen_battery_method_auto
-        BatteryEstimateMethod.AVERAGE -> R.string.bottom_screen_battery_method_average
-        BatteryEstimateMethod.LIVE -> R.string.bottom_screen_battery_method_live
-        BatteryEstimateMethod.CHARGE -> R.string.bottom_screen_battery_method_charge
-        BatteryEstimateMethod.OBSERVED -> R.string.bottom_screen_battery_method_observed
-    }
-
     private fun showEstimateComparison() {
         val unavailable = context.getString(R.string.bottom_screen_battery_sample_unavailable)
         val report = buildString {
             appendLine(context.getString(R.string.bottom_screen_battery_compare_settings,
-                context.getString(methodLabel(method)), refreshSeconds))
+                context.getString(method.labelRes()), refreshSeconds))
             appendLine(context.getString(R.string.bottom_screen_battery_compare_inputs,
                 remainingCharge?.toString() ?: unavailable, currentNow?.toString() ?: unavailable,
                 averageCurrent?.toString() ?: unavailable))
@@ -356,7 +344,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
                     } ?: time
                 } ?: unavailable
                 appendLine(context.getString(R.string.bottom_screen_battery_compare_row,
-                    context.getString(methodLabel(candidate)), value,
+                    context.getString(candidate.labelRes()), value,
                     if (estimate != null && estimate == selectedEstimate) " ✓" else ""))
             }
         }.trimEnd()

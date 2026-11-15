@@ -357,6 +357,12 @@
                             android:textColor="?android:attr/textColorPrimary"
                             android:minHeight="48dp" />
                     </RadioGroup>
+                    <Button
+                        android:id="@+id/btnModuleDisplay"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/settings_module_display" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

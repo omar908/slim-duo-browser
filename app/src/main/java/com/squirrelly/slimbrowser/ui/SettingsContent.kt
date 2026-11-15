@@ -16,6 +16,10 @@ import android.net.Uri
 import android.widget.Toast
 import com.squirrelly.slimbrowser.privacy.*
 import com.squirrelly.slimbrowser.ui.bottomscreen.SiteControlsView
+import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleDisplayPreferences
+import com.squirrelly.slimbrowser.ui.bottomscreen.BatteryEstimateMethod
+import com.squirrelly.slimbrowser.ui.bottomscreen.batteryRefreshLabel
+import com.squirrelly.slimbrowser.ui.bottomscreen.labelRes
 
 /** Shared settings behavior, independent of Activity, sheet or secondary-display placement. */
 class SettingsContent(
@@ -51,6 +55,7 @@ class SettingsContent(
     init {
         val isIncognito = privacyProfile.incognito
         configureSections()
+        findViewById<View>(R.id.btnModuleDisplay).setOnClickListener { showModuleDisplaySettings() }
         configurePlaybackPolicy()
         owner.lifecycle.addObserver(observer)
         tvStatus = findViewById(R.id.tvStatus)
@@ -697,6 +702,83 @@ class SettingsContent(
             }
             privacyProfile.state.observe(owner) { isChecked = it.global.allowPlaybackWithoutGesture }
         }
+    }
+
+    private fun showModuleDisplaySettings() {
+        val preferences = ModuleDisplayPreferences(this)
+        val column = android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            val padding = (16 * resources.displayMetrics.density).toInt()
+            setPadding(padding, 0, padding, padding)
+        }
+        fun heading(label: Int) {
+            column.addView(TextView(this).apply {
+                setText(label)
+                textSize = 18f
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
+                androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+            })
+        }
+        fun toggle(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) =
+            com.google.android.material.switchmaterial.SwitchMaterial(this).apply {
+                setText(label)
+                minHeight = (48 * resources.displayMetrics.density).toInt()
+                isChecked = checked
+                setOnCheckedChangeListener { _, enabled -> onChange(enabled) }
+                column.addView(this)
+            }
+        fun <T> choices(label: Int, options: List<T>, current: () -> T, set: (T) -> Unit, format: (T) -> String) {
+            column.addView(TextView(this).apply { setText(label) })
+            column.addView(android.widget.Spinner(this).apply {
+                contentDescription = getString(label)
+                minimumHeight = (48 * resources.displayMetrics.density).toInt()
+                adapter = android.widget.ArrayAdapter(this@SettingsContent,
+                    android.R.layout.simple_spinner_dropdown_item, options.map(format))
+                setSelection(options.indexOf(current()))
+                onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
+                    override fun onItemSelected(parent: android.widget.AdapterView<*>?, view: View?, position: Int, id: Long) {
+                        val choice = options[position]
+                        if (choice != current()) set(choice)
+                    }
+                    override fun onNothingSelected(parent: android.widget.AdapterView<*>?) = Unit
+                }
+            })
+        }
+        heading(R.string.settings_module_clock)
+        toggle(R.string.bottom_screen_clock_seconds, preferences.clockSeconds) { preferences.clockSeconds = it }
+        heading(R.string.settings_module_battery)
+        choices(R.string.settings_module_battery_refresh, ModuleDisplayPreferences.refreshOptions,
+            { preferences.refreshSeconds }, { preferences.refreshSeconds = it }, { batteryRefreshLabel(it) })
+        choices(R.string.bottom_screen_battery_method, BatteryEstimateMethod.entries,
+            { preferences.method }, { preferences.method = it }, { getString(it.labelRes()) })
+        toggle(R.string.bottom_screen_battery_accept_positive, preferences.positiveCurrent) { preferences.positiveCurrent = it }
+        heading(R.string.settings_module_idle)
+        column.addView(TextView(this).apply { setText(R.string.settings_module_idle_help) })
+        choices(R.string.settings_module_idle_after, ModuleDisplayPreferences.idleOptions,
+            { preferences.idleSeconds }, { preferences.idleSeconds = it }) {
+            when {
+                it == 0 -> getString(R.string.privacy_off)
+                it < 60 -> resources.getQuantityString(R.plurals.settings_module_seconds, it, it)
+                else -> resources.getQuantityString(R.plurals.settings_module_minutes, it / 60, it / 60)
+            }
+        }
+        val idleSeconds = toggle(R.string.settings_module_idle_seconds, preferences.idleClockSeconds) {
+            preferences.idleClockSeconds = it
+        }
+        idleSeconds.isEnabled = preferences.idleClock
+        // Insert the clock toggle before its seconds option.
+        val idleClock = toggle(R.string.settings_module_idle_clock, preferences.idleClock) {
+            preferences.idleClock = it
+            idleSeconds.isEnabled = it
+        }
+        column.removeView(idleClock)
+        column.addView(idleClock, column.indexOfChild(idleSeconds))
+        toggle(R.string.settings_module_idle_battery, preferences.idleBattery) { preferences.idleBattery = it }
+        androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.settings_module_display)
+            .setView(androidx.core.widget.NestedScrollView(this).apply { addView(column) })
+            .setPositiveButton(android.R.string.ok, null)
+            .showOwned()
     }
 
     private fun configureSections() {

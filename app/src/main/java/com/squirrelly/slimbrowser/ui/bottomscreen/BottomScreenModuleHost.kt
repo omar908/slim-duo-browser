@@ -28,6 +28,11 @@ class BottomScreenModuleHost(
 
     private val content = FrameLayout(context)
     private val toolbar = LinearLayout(context)
+    private val displayPreferences = ModuleDisplayPreferences(context)
+    private val clock = android.widget.TextClock(context)
+    private val clockPreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
+        clock.showSeconds(displayPreferences.clockSeconds)
+    }
     private val batteryStatus = ModuleBatteryStatus(context)
     private var closeButton: android.widget.ImageButton? = null
     private val selector: Spinner
@@ -39,10 +44,13 @@ class BottomScreenModuleHost(
     private val observer = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             batteryStatus.start()
+            clock.showSeconds(displayPreferences.clockSeconds)
+            displayPreferences.clock.registerOnSharedPreferenceChangeListener(clockPreferenceListener)
             mount?.registry?.currentState = Lifecycle.State.STARTED
         }
         override fun onStop(owner: LifecycleOwner) {
             batteryStatus.stop()
+            displayPreferences.clock.unregisterOnSharedPreferenceChangeListener(clockPreferenceListener)
             mount?.registry?.currentState = Lifecycle.State.CREATED
         }
         override fun onDestroy(owner: LifecycleOwner) = close()
@@ -53,6 +61,7 @@ class BottomScreenModuleHost(
         require(modules.map { it.id }.distinct().size == modules.size) { "Module IDs must be unique" }
         require(modules.none { it.id.isBlank() }) { "Module IDs must not be blank" }
         orientation = VERTICAL
+        setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, com.squirrelly.slimbrowser.R.color.module_surface))
         val initial = modules.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: 0
         selector = Spinner(context).apply {
             contentDescription = context.getString(com.squirrelly.slimbrowser.R.string.bottom_screen_module_selector)
@@ -69,31 +78,22 @@ class BottomScreenModuleHost(
         }
         toolbar.addView(selector, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
         toolbar.gravity = android.view.Gravity.CENTER_VERTICAL
-        toolbar.addView(android.widget.TextClock(context).apply {
+        toolbar.addView(clock.apply {
             setTextColor(androidx.core.content.ContextCompat.getColor(context,
                 com.squirrelly.slimbrowser.R.color.settings_text))
             textSize = 16f
             val padding = (8 * resources.displayMetrics.density).toInt()
             setPaddingRelative(padding, 0, 0, 0)
-            val clockPrefs = context.getSharedPreferences("module_clock", Context.MODE_PRIVATE)
-            val default12 = format12Hour
-            val default24 = format24Hour
-            fun showSeconds(enabled: Boolean) {
-                val locale = resources.configuration.locales[0]
-                format12Hour = if (enabled) android.text.format.DateFormat.getBestDateTimePattern(locale, "hms") else default12
-                format24Hour = if (enabled) android.text.format.DateFormat.getBestDateTimePattern(locale, "Hms") else default24
-            }
-            showSeconds(clockPrefs.getBoolean("show_seconds", false))
+            showSeconds(displayPreferences.clockSeconds)
             setOnLongClickListener { anchor ->
                 androidx.appcompat.widget.PopupMenu(context, anchor).apply {
                     menu.add(com.squirrelly.slimbrowser.R.string.bottom_screen_clock_seconds).apply {
                         isCheckable = true
-                        isChecked = clockPrefs.getBoolean("show_seconds", false)
+                        isChecked = displayPreferences.clockSeconds
                     }
                     setOnMenuItemClickListener { item ->
                         val enabled = !item.isChecked
-                        clockPrefs.edit().putBoolean("show_seconds", enabled).apply()
-                        showSeconds(enabled)
+                        displayPreferences.clockSeconds = enabled
                         true
                     }
                     show()
