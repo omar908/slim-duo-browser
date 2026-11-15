@@ -24,6 +24,8 @@ data class BrowserPageState(
 interface BottomScreenServices {
     val page: LiveData<BrowserPageState>
     fun openUrl(url: String)
+    val supportsBottomBrowsing: Boolean get() = false
+    fun openOnBottom(url: String) = Unit
 }
 
 /** Register trusted, compiled-in modules with stable unique IDs. Called on the main thread. */

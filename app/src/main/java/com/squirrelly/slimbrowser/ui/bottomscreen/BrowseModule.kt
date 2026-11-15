@@ -36,6 +36,8 @@ internal class BrowseModule(
     private val scope: CoroutineScope,
     private val awaitFilters: suspend () -> Unit,
     private val linkActions: (String, String?, View, () -> Boolean) -> Unit = { _, _, _, _ -> },
+    private val visit: (String, String?) -> Unit = { _, _ -> },
+    private val cacheIcon: (String, android.graphics.Bitmap) -> Unit = { _, _ -> },
     private val intercept: (WebResourceRequest, BrowserPageContext) -> WebResourceResponse?
 ) : BottomScreenModule, AutoCloseable {
     override val id = ID
@@ -46,6 +48,12 @@ internal class BrowseModule(
     private var browser: WebView? = null
     private var pendingUrl: String? = null
     private var navigation: Job? = null
+
+    fun currentPage(): Pair<String, String>? {
+        val view = browser ?: return null
+        val url = view.url?.takeIf { it.toHttpUrlOrNull() != null } ?: return null
+        return view.title.orEmpty() to url
+    }
 
     fun open(url: String) {
         if (url.toHttpUrlOrNull() == null) return
@@ -176,11 +184,23 @@ internal class BrowseModule(
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (browser === view && !isReload && url.toHttpUrlOrNull() != null) visit(url, view.title)
                 sync(url)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 sync(url)
+            }
+        }
+        view.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                val url = view.url ?: return
+                if (browser === view && url == page.url && url.toHttpUrlOrNull() != null && !title.isNullOrBlank()) {
+                    visit(url, title)
+                }
+            }
+            override fun onReceivedIcon(view: WebView, icon: android.graphics.Bitmap) {
+                if (browser === view) view.url?.let { cacheIcon(it, icon) }
             }
         }
         view.onLinkLongPress { requestHref ->

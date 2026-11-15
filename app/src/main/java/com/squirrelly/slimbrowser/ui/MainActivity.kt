@@ -32,6 +32,8 @@ import com.squirrelly.slimbrowser.data.TabManager
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenPresentation
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowseModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutStore
+import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutsModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
@@ -99,6 +101,7 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
     private var bottomScreenPresentation: BottomScreenPresentation? = null
     private var browseModule: BrowseModule? = null
+    private val shortcutStore by lazy { ShortcutStore(applicationContext) }
     private var moduleSheet: com.google.android.material.bottomsheet.BottomSheetDialog? = null
     private var moduleSheetHost: com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost? = null
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
@@ -115,14 +118,20 @@ open class MainActivity : AppCompatActivity() {
             PlaybackModule(browserPlayback, this, { customView != null }, {
                 if (customView != null) webView.webChromeClient?.onHideCustomView()
             }, window), TabsModule(this, tabsChanged, ::selectModuleTab, ::closeModuleTab, ::createModuleTab),
-            HistoryModule({ historyManager }, this))
+            HistoryModule({ historyManager }, this),
+            ShortcutsModule({ shortcutStore }, isIncognito, {
+                webView.title.orEmpty() to webView.url.orEmpty()
+            }, { browseModule?.currentPage() }, this))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
             override val page = bottomScreenViewModel.page
+            override val supportsBottomBrowsing: Boolean
+                get() = currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY
             override fun openUrl(url: String) {
                 if (url.isNotBlank()) loadBrowserUrl(url)
             }
+            override fun openOnBottom(url: String) = openLinkOnBottomScreen(url)
         }
     }
 
@@ -816,6 +825,12 @@ open class MainActivity : AppCompatActivity() {
                     historyManager.logVisit(url, title)
                     TabManager.updateCurrentTab(url, title)
                     if (!isIncognito) TabManager.saveState(this@MainActivity)
+                }
+            }
+
+            override fun onReceivedIcon(view: WebView?, icon: android.graphics.Bitmap?) {
+                if (!isIncognito && !tearingDown && icon != null) {
+                    view?.url?.let { shortcutStore.cacheIcon(it, icon) }
                 }
             }
         }
@@ -1771,7 +1786,10 @@ open class MainActivity : AppCompatActivity() {
                     (bottomScreenPresentation?.isShowing != true || bottomScreenPresentation?.display != secondaryDisplay)) {
                     dismissBottomScreen()
                     val browse = BrowseModule(privacyProfile, browserUserAgent, activityScope, { filteringReady.await() },
-                        { url, text, view, current -> showLinkActions(url, text, view, current) }) { request, page ->
+                        linkActions = { url, text, view, current -> showLinkActions(url, text, view, current) },
+                        visit = { url, title -> if (!tearingDown) historyManager.logVisit(url, title) },
+                        cacheIcon = { url, icon -> if (!isIncognito && !tearingDown) shortcutStore.cacheIcon(url, icon) }
+                    ) { request, page ->
                         interceptBrowserRequest(request, page, primary = false)
                     }
                     browseModule = browse

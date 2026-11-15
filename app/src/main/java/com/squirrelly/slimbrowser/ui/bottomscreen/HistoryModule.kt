@@ -44,14 +44,14 @@ internal class HistoryModule(
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View =
         moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
-            HistoryContent(history(), services::openUrl)
+            HistoryContent(history(), services)
         }
 
     companion object { const val ID = "history" }
 }
 
 @Composable
-private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
+private fun HistoryContent(history: HistoryManager, services: BottomScreenServices) {
     var query by remember { mutableStateOf("") }
     var domain by remember { mutableStateOf<String?>(null) }
     var deleteDomain by remember { mutableStateOf<String?>(null) }
@@ -143,10 +143,16 @@ private fun HistoryContent(history: HistoryManager, openUrl: (String) -> Unit) {
                             headlineContent = { Text(page.title.ifBlank { page.url }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = { Text(page.url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             trailingContent = {
-                                Text(DateUtils.getRelativeTimeSpanString(page.timestamp, System.currentTimeMillis(),
-                                    DateUtils.MINUTE_IN_MILLIS).toString())
+                                if (services.supportsBottomBrowsing) {
+                                    ModuleButton(onClick = { services.openOnBottom(page.url) }) {
+                                        Text(androidx.compose.ui.res.stringResource(R.string.shortcut_open_below))
+                                    }
+                                } else {
+                                    Text(DateUtils.getRelativeTimeSpanString(page.timestamp, System.currentTimeMillis(),
+                                        DateUtils.MINUTE_IN_MILLIS).toString())
+                                }
                             },
-                            onClick = { openUrl(page.url) }
+                            onClick = { services.openUrl(page.url) }
                         )
                         }
                     }

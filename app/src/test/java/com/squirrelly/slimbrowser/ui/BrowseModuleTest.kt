@@ -35,7 +35,8 @@ class BrowseModuleTest {
             override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val browse = BrowseModule(profile, "Browser test", scope, {}) { _, _ -> null }
+        val visits = mutableListOf<String>()
+        val browse = BrowseModule(profile, "Browser test", scope, {}, visit = { url, _ -> visits.add(url) }) { _, _ -> null }
         val home = object : BottomScreenModule {
             override val id = "home"
             override val titleRes = R.string.bottom_screen_links
@@ -58,6 +59,9 @@ class BrowseModuleTest {
             fun webView(): WebView = browseLayout().getChildAt(2) as WebView
             val lower = webView()
             assertEquals(url, lower.url)
+            lower.webViewClient.doUpdateVisitedHistory(lower, url, false)
+            lower.webViewClient.doUpdateVisitedHistory(lower, url, true)
+            assertEquals(listOf(url), visits)
             lower.scrollTo(0, 180)
             assertTrue(host.selectModule(home.id))
             assertTrue(host.selectModule(browse.id))
