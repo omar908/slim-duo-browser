@@ -70,4 +70,37 @@ class MainActivitySessionRestoreTest {
         TabManager.restoreState(context)
         assertEquals("https://publisher.example/watch", TabManager.getCurrentTab()!!.url)
     }
+
+    @Test fun linkActionsKeepBackgroundTabUnloadedAndOpenForegroundTab() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val activity = controller.get()
+        val web = activity.findViewById<WebView>(R.id.webView)
+        fun selectAction(index: Int) {
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            dialog.listView.performItemClick(null, index, index.toLong())
+        }
+        try {
+            awaitMainCondition { web.url == "https://www.google.com" }
+            val original = TabManager.getCurrentTab()!!.id
+            activity.showLinkActions("https://example.com/background")
+            selectAction(1)
+            assertEquals(original, TabManager.getCurrentTab()!!.id)
+            assertEquals("https://www.google.com", web.url)
+            assertEquals("https://example.com/background", TabManager.getTabs().last().url)
+            assertEquals(2, activity.getSharedPreferences("slimbrowser_tabs", 0)
+                .getString("open_tabs", null)?.let { com.google.gson.JsonParser.parseString(it).asJsonArray.size() })
+
+            val foreground = "https://example.com/foreground?q=a%2Fb#section"
+            activity.showLinkActions(foreground)
+            selectAction(2)
+            val clipboard = activity.getSystemService(android.content.ClipboardManager::class.java)
+            assertEquals(foreground, clipboard?.primaryClip?.getItemAt(0)?.text)
+            assertEquals(2, TabManager.getTabs().size)
+            assertEquals(original, TabManager.getCurrentTab()!!.id)
+            activity.showLinkActions(foreground)
+            selectAction(0)
+            awaitMainCondition { web.url == foreground }
+            assertEquals(foreground, TabManager.getCurrentTab()!!.url)
+        } finally { controller.pause().stop().destroy() }
+    }
 }

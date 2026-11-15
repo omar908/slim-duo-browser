@@ -31,6 +31,7 @@ import kotlinx.coroutines.launch
 
 internal class TabsModule(
     private val savedStateOwner: SavedStateRegistryOwner,
+    private val tabsChanged: androidx.lifecycle.LiveData<Unit>,
     private val selectTab: (String) -> String?,
     private val closeTab: (String) -> (() -> Unit)?,
     private val newTab: () -> String?
@@ -47,6 +48,7 @@ internal class TabsModule(
             selected = TabManager.getCurrentTab()?.id
         }
         services.page.observe(lifecycleOwner) { refresh() }
+        tabsChanged.observe(lifecycleOwner) { refresh() }
         return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
             val snackbar = remember { SnackbarHostState() }
             val scope = rememberCoroutineScope()

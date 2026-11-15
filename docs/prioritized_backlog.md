@@ -25,7 +25,7 @@ in this table is marked implemented by this roadmap update.
 | ID | Priority | Status | Item | Scope / next decision |
 | --- | --- | --- | --- | --- |
 | NAV-04 | 7 | Validated on Thor | Tabs and History modules | Move Tabs and History into the shared module host on the Thor bottom screen and the Pixel bottom sheet. Preserve existing behavior and regular/incognito separation. History pilots Compose with Material 3. Tabs uses its existing list and actions in the shared host. Thor testing confirmed both modules and inline History deletion. Pixel device validation remains open. |
-| NAV-01 | 8 | Agreed scope | Long-press link actions | Offer Open in new tab (switch immediately), Open in background tab (remain on the current page), and Copy link URL. Reuse existing pseudo tabs. |
+| NAV-01 | 8 | Implemented and Thor-validated | Long-press link actions | Text links and linked images offer Open in a new tab, Open in a background tab, and Copy link. Background tabs appear immediately in Tabs and load when selected. Thor testing confirmed all three actions use the link destination. |
 | NAV-02 | 4 | Implemented; Pixel validated; long-term testing ongoing | One-handed Back and Forward gestures | Swipe from either edge and choose Back or Forward using the curved regions. The overlay highlights the selected action, and returning to the Cancel semicircle lets the user cancel or choose again before releasing. On-screen navigation controls remain available. |
 | NAV-03 | 14 | Optional idea | Tab UI quality of life | Existing pseudo tabs meet current expectations. Capture concrete improvements before defining a redesign; no explicit change requested yet. |
 | REDIR-01 | 9 | Investigation | Tap-associated unwanted page replacement | Investigate occasional unwanted destinations replacing the current page immediately after a tap. Preserve existing detection, intentional links opening in place, and the bottom banner allowing deliberately opening a suppressed destination. Use bounded diagnostics to identify escapes, including whether new-window requests are routed into the current page; do not assume that mechanism is responsible. Refine detection only with evidence and add targeted regression coverage for intentional links, unsolicited navigation and tap-triggered additional navigation. Preserve login/player flows; no tab/popup redesign, blanket cross-site prompts or deeper NoScript dependency. |
@@ -90,7 +90,7 @@ Use this agreed ranking to guide implementation, subject to dependencies and sta
 | Deferred (was 5) | MEDIA-01 | External media reliability | Revisit after the other priorities; MX Player device validation pending |
 | 6 | MEDIA-02 | Top-screen video playback controls module | Playback, ±10-second and ±1-second seek, timeline, speed, and module switching validated on Thor |
 | 7 | NAV-04 | Tabs and History modules | Shared host and Material 3 History pilot validated on Thor, including inline deletion |
-| 8 | NAV-01 | Long-press link actions | Agreed scope |
+| 8 | NAV-01 | Long-press link actions | Text links and linked images validated on Thor for foreground tabs, background tabs, and copying the destination |
 | 9 | REDIR-01 | Tap-associated unwanted page replacement | Evidence-led refinement of current behavior |
 | 10 | DUAL-01 | Independent bottom-screen browsing | Separate navigation with uninterrupted top-screen playback |
 | 11 | SETTINGS-02 | Friendly presets and Advanced options | Later; depends on module and organized Settings |

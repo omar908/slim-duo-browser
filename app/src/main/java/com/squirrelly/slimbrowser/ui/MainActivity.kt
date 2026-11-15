@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.async
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 open class MainActivity : AppCompatActivity() {
 
@@ -56,6 +57,8 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var filteringReady: kotlinx.coroutines.Deferred<Unit>
     private var navigationJob: kotlinx.coroutines.Job? = null
     private var tearingDown = false
+    private val tabsChanged = MutableLiveData<Unit>()
+    private var linkActionsDialog: androidx.appcompat.app.AlertDialog? = null
     private var filterWarningShown = false
     private val activityStartedAt = android.os.SystemClock.elapsedRealtime()
     private var firstNavigationLogged = false
@@ -109,7 +112,8 @@ open class MainActivity : AppCompatActivity() {
             }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }),
             PlaybackModule(browserPlayback, this, { customView != null }, {
                 if (customView != null) webView.webChromeClient?.onHideCustomView()
-            }, window), TabsModule(this, ::selectModuleTab, ::closeModuleTab, ::createModuleTab), HistoryModule({ historyManager }, this))
+            }, window), TabsModule(this, tabsChanged, ::selectModuleTab, ::closeModuleTab, ::createModuleTab),
+            HistoryModule({ historyManager }, this))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -509,6 +513,7 @@ open class MainActivity : AppCompatActivity() {
 
     private fun setupWebView(swipeRefresh: SwipeRefreshLayout? = null) {
         browserPlayback.install(webView)
+        setupLinkLongPress()
         val browserUserAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230805.019; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 Mobile Safari/537.36"
 
         webView.settings.apply {
@@ -946,10 +951,71 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun refreshTabsUI() {
+        tabsChanged.value = Unit
         val tvCount = findViewById<android.widget.TextView>(R.id.tvTabCount)
         if (tvCount != null) {
             tvCount.text = TabManager.getTabs().size.toString()
         }
+    }
+
+    private fun setupLinkLongPress() {
+        webView.setOnLongClickListener {
+            val type = webView.hitTestResult?.type
+            if (type != WebView.HitTestResult.SRC_ANCHOR_TYPE && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
+                return@setOnLongClickListener false
+            }
+            val page = requestPage
+            // Use the anchor href for image links too. Hit-test extra may be the image source.
+            val reply = android.os.Handler(mainLooper) { message ->
+                val url = message.data.getString("url")
+                if (url != null && page == requestPage && !tearingDown &&
+                    lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                    showLinkActions(url)
+                }
+                true
+            }
+            webView.requestFocusNodeHref(reply.obtainMessage())
+            true
+        }
+    }
+
+    internal fun showLinkActions(url: String) {
+        if (url.toHttpUrlOrNull() == null) return
+        val labels = intArrayOf(R.string.link_open_new_tab, R.string.link_open_background_tab, R.string.link_copy)
+        val page = requestPage
+        linkActionsDialog?.dismiss()
+        linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle(R.string.link_actions_title)
+            .setItems(labels.map { getString(it) }.toTypedArray()) { _, choice ->
+                if (page != requestPage || tearingDown) return@setItems
+                when (choice) {
+                    0, 1 -> {
+                        val foreground = choice == 0
+                        TabManager.addTab(url, select = foreground)
+                        if (!isIncognito) TabManager.saveState(this)
+                        refreshTabsUI()
+                        if (foreground) loadBrowserUrl(url)
+                        else android.widget.Toast.makeText(this, R.string.link_background_tab_added,
+                            android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                    2 -> {
+                        val clip = android.content.ClipData.newPlainText(getString(R.string.link_clipboard_label), url)
+                        if (isIncognito && android.os.Build.VERSION.SDK_INT >= 33) {
+                            clip.description.extras = android.os.PersistableBundle().apply {
+                                putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
+                            }
+                        }
+                        getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+                        if (android.os.Build.VERSION.SDK_INT < 33) {
+                            android.widget.Toast.makeText(this, R.string.link_copied, android.widget.Toast.LENGTH_SHORT).show()
+                        }
+                    }
+                }
+            }.create().also { dialog ->
+                if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+                dialog.setOnDismissListener { if (linkActionsDialog === dialog) linkActionsDialog = null }
+                dialog.show()
+            }
     }
 
     private fun selectModuleTab(id: String): String? {
@@ -1395,6 +1461,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        linkActionsDialog?.dismiss()
         resetEdgeTouch()
         super.onStop()
         moduleSheet?.dismiss()
