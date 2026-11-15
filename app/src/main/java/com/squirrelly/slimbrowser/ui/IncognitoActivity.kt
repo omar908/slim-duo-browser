@@ -3,6 +3,10 @@ package com.squirrelly.slimbrowser.ui
 import android.os.Bundle
 
 class IncognitoActivity : MainActivity() {
+    companion object {
+        internal const val ACTION_OPEN_PRIVATE_TAB = "com.squirrelly.slimbrowser.OPEN_PRIVATE_TAB"
+    }
+
     // Force isIncognito to always be true for this activity
     override var isIncognito: Boolean
         get() = true

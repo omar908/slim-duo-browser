@@ -31,6 +31,7 @@ import com.squirrelly.slimbrowser.data.PageMetadata
 import com.squirrelly.slimbrowser.data.TabManager
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenPresentation
+import com.squirrelly.slimbrowser.ui.bottomscreen.BrowseModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
@@ -97,6 +98,7 @@ open class MainActivity : AppCompatActivity() {
     private var navigatorBottomSheet: BottomSheetBehavior<View>? = null
     private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
     private var bottomScreenPresentation: BottomScreenPresentation? = null
+    private var browseModule: BrowseModule? = null
     private var moduleSheet: com.google.android.material.bottomsheet.BottomSheetDialog? = null
     private var moduleSheetHost: com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost? = null
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
@@ -249,8 +251,11 @@ open class MainActivity : AppCompatActivity() {
         }
         
         // Handle Intent (External Link or History) -> Open in New Tab
-        if (intent?.data != null) {
-            val url = intent.data.toString()
+        val incomingUrl = intent?.dataString
+        val privateLink = intent?.action == IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
+        if (incomingUrl != null && (!privateLink ||
+                (isIncognito && savedInstanceState == null && incomingUrl.toHttpUrlOrNull() != null))) {
+            val url = incomingUrl
             TabManager.addTab(url, "New Tab")
             if (!isIncognito) TabManager.saveState(this)
         }
@@ -511,10 +516,61 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    private val browserUserAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230805.019; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 Mobile Safari/537.36"
+
+    private fun interceptBrowserRequest(request: WebResourceRequest, page: BrowserPageContext, primary: Boolean): WebResourceResponse? {
+        val url = request.url.toString()
+
+        val classification = FilterRequestClassifier.describe(
+            url, request.isForMainFrame, request.requestHeaders)
+        val type = classification.type
+        val policy = privacyProfile.store.snapshot
+        var rule: com.squirrelly.slimbrowser.privacy.AdBlockRuleDecision? = null
+        val rules = NetworkManager.activeRules()
+        val filterRequest = com.squirrelly.slimbrowser.privacy.FilterRequest(url, page.url, type, request.method)
+        // One site-aware gate before either native networking or the DoH proxy.
+        val decision = BrowserAdBlockPolicy.evaluateScoped(policy, page,
+            url, request.isForMainFrame,
+            if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(filterRequest).also { rule = it }.blocked } } else null) {
+                rules.evaluate(filterRequest).also { rule = it }.blocked
+            }
+        val content = BrowserNoScriptPolicy.request(policy, page, url, type, request.isForMainFrame)
+        if (primary) {
+            privacyProfile.recordObservation(page, url, classification, decision, content, rule)
+            privacyProfile.adBlockDiagnostics.record(decision.reason)
+            val trace = privacyProfile.requestTrace
+            if (trace.isRecording()) {
+                // Shadow evaluation exposes exemption gaps without changing enforcement.
+                val observedRule = rule ?: if (decision.reason == com.squirrelly.slimbrowser.privacy.AdBlockRequestReason.FIRST_PARTY)
+                    rules.evaluate(filterRequest) else null
+                trace.record(com.squirrelly.slimbrowser.privacy.TraceAction.RESOURCE,
+                    page.url, url, type, decision.reason, observedRule, content)
+            }
+        }
+        if (decision.blocked || content.permission == ContentPermission.BLOCK) {
+            val reason = if (decision.blocked && content.permission == ContentPermission.BLOCK) "Blocked by AdBlock and NoScript"
+                else if (decision.blocked) "Blocked by AdBlock" else "Blocked by NoScript"
+            return WebResourceResponse("text/plain", "utf-8", 403, reason,
+                mapOf("Cache-Control" to "no-store"), java.io.ByteArrayInputStream(byteArrayOf()))
+        }
+        if (primary && isVideoUrl(url)) {
+            // Preserve the existing media-specific AdBlock eligibility check for
+            // the video queue, after both actual request gates have allowed it.
+            val media = filterRequest.copy(type = FilterResourceType.MEDIA, method = "GET")
+            val videoAd = BrowserAdBlockPolicy.evaluateScoped(policy, page, url, false,
+                if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(media).blocked } } else null) {
+                    rules.evaluate(media).blocked
+                }
+            if (!videoAd.blocked) addVideoToQueue(url, request.requestHeaders)
+        }
+
+        // 3. DNS Enforcement (Proxy via OkHttp with DoH)
+        return NetworkManager.proxyRequest(this, request, browserUserAgent)
+    }
+
     private fun setupWebView(swipeRefresh: SwipeRefreshLayout? = null) {
         browserPlayback.install(webView)
         setupLinkLongPress()
-        val browserUserAgent = "Mozilla/5.0 (Linux; Android 14; Pixel 8 Build/UD1A.230805.019; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/119.0.6045.163 Mobile Safari/537.36"
 
         webView.settings.apply {
             javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(privacyProfile.store.snapshot, requestPage)
@@ -547,60 +603,9 @@ open class MainActivity : AppCompatActivity() {
 
 
         webView.webViewClient = object : WebViewClient() {
-            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? {
-                if (request == null) return null
-                val url = request.url.toString()
-                
-                // Capture the page once for policy and filter scope on this request thread.
-                val page = requestPage
-                val classification = FilterRequestClassifier.describe(
-                    url, request.isForMainFrame, request.requestHeaders)
-                val type = classification.type
-                val policy = privacyProfile.store.snapshot
-                var rule: com.squirrelly.slimbrowser.privacy.AdBlockRuleDecision? = null
-                val rules = NetworkManager.activeRules()
-                val filterRequest = com.squirrelly.slimbrowser.privacy.FilterRequest(url, page.url, type, request.method)
-                // One site-aware gate before either native networking or the DoH proxy.
-                val decision = BrowserAdBlockPolicy.evaluateScoped(policy, page,
-                    url, request.isForMainFrame,
-                    if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(filterRequest).also { rule = it }.blocked } } else null) {
-                        rules.evaluate(filterRequest).also { rule = it }.blocked
-                    }
-                val content = BrowserNoScriptPolicy.request(policy, page, url, type, request.isForMainFrame)
-                privacyProfile.recordObservation(page, url, classification, decision, content, rule)
-                privacyProfile.adBlockDiagnostics.record(decision.reason)
-                val trace = privacyProfile.requestTrace
-                if (trace.isRecording()) {
-                    // Shadow evaluation exposes exemption gaps without changing enforcement.
-                    val observedRule = rule ?: if (decision.reason == com.squirrelly.slimbrowser.privacy.AdBlockRequestReason.FIRST_PARTY)
-                        rules.evaluate(filterRequest) else null
-                    trace.record(com.squirrelly.slimbrowser.privacy.TraceAction.RESOURCE,
-                        page.url, url, type, decision.reason, observedRule, content)
-                }
-                if (decision.blocked || content.permission == ContentPermission.BLOCK) {
-                    val reason = if (decision.blocked && content.permission == ContentPermission.BLOCK) "Blocked by AdBlock and NoScript"
-                        else if (decision.blocked) "Blocked by AdBlock" else "Blocked by NoScript"
-                    return WebResourceResponse("text/plain", "utf-8", 403, reason,
-                        mapOf("Cache-Control" to "no-store"), java.io.ByteArrayInputStream(byteArrayOf()))
-                }
-                if (isVideoUrl(url)) {
-                    // Preserve the existing media-specific AdBlock eligibility check for
-                    // the video queue, after both actual request gates have allowed it.
-                    val media = filterRequest.copy(type = FilterResourceType.MEDIA, method = "GET")
-                    val videoAd = BrowserAdBlockPolicy.evaluateScoped(policy, page, url, false,
-                        if (rules.hasScopedRules) { { _ -> rules.evaluateFirstParty(media).blocked } } else null) {
-                            rules.evaluate(media).blocked
-                        }
-                    if (!videoAd.blocked) addVideoToQueue(url, request.requestHeaders)
-                }
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
+                request?.let { interceptBrowserRequest(it, requestPage, primary = true) }
 
-                // 3. DNS Enforcement (Proxy via OkHttp with DoH)
-                val proxiedResponse = NetworkManager.proxyRequest(this@MainActivity, request, browserUserAgent)
-                if (proxiedResponse != null) return proxiedResponse
-
-                return super.shouldInterceptRequest(view, request)
-            }
-            
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tearingDown) return
                 super.onPageStarted(view, url, favicon)
@@ -959,38 +964,38 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun setupLinkLongPress() {
-        webView.setOnLongClickListener {
-            val type = webView.hitTestResult?.type
-            if (type != WebView.HitTestResult.SRC_ANCHOR_TYPE && type != WebView.HitTestResult.SRC_IMAGE_ANCHOR_TYPE) {
-                return@setOnLongClickListener false
-            }
+        webView.onLinkLongPress { requestHref ->
             val page = requestPage
-            // Use the anchor href for image links too. Hit-test extra may be the image source.
-            val reply = android.os.Handler(mainLooper) { message ->
-                val url = message.data.getString("url")
-                if (url != null && page == requestPage && !tearingDown &&
+            requestHref { url, text ->
+                if (page == requestPage && !tearingDown &&
                     lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
-                    showLinkActions(url)
+                    showLinkActions(url, text)
                 }
-                true
             }
-            webView.requestFocusNodeHref(reply.obtainMessage())
-            true
         }
     }
 
-    internal fun showLinkActions(url: String) {
+    internal fun showLinkActions(url: String, text: String? = null) = showLinkActions(url, text, null)
+
+    private fun showLinkActions(url: String, text: String?, lowerView: View?, lowerIsCurrent: () -> Boolean = { true }) {
         if (url.toHttpUrlOrNull() == null) return
-        val labels = intArrayOf(R.string.link_open_new_tab, R.string.link_open_background_tab, R.string.link_copy)
+        val labelText = text?.trim()?.takeIf { it.isNotEmpty() }
+        val labels = mutableListOf(R.string.link_open_new_tab, R.string.link_open_background_tab, R.string.link_copy)
+        if (browseModule != null && bottomScreenPresentation?.isShowing == true) {
+            labels.add(R.string.link_open_bottom_screen)
+        }
+        if (labelText != null) labels.add(R.string.link_copy_text)
+        if (!isIncognito) labels.add(R.string.link_open_incognito)
         val page = requestPage
         linkActionsDialog?.dismiss()
-        linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(this)
+        linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(lowerView?.context ?: this)
             .setTitle(R.string.link_actions_title)
             .setItems(labels.map { getString(it) }.toTypedArray()) { _, choice ->
-                if (page != requestPage || tearingDown) return@setItems
-                when (choice) {
-                    0, 1 -> {
-                        val foreground = choice == 0
+                if (tearingDown || (lowerView == null && page != requestPage) ||
+                    (lowerView != null && !lowerIsCurrent())) return@setItems
+                when (labels[choice]) {
+                    R.string.link_open_new_tab, R.string.link_open_background_tab -> {
+                        val foreground = labels[choice] == R.string.link_open_new_tab
                         TabManager.addTab(url, select = foreground)
                         if (!isIncognito) TabManager.saveState(this)
                         refreshTabsUI()
@@ -998,8 +1003,10 @@ open class MainActivity : AppCompatActivity() {
                         else android.widget.Toast.makeText(this, R.string.link_background_tab_added,
                             android.widget.Toast.LENGTH_SHORT).show()
                     }
-                    2 -> {
-                        val clip = android.content.ClipData.newPlainText(getString(R.string.link_clipboard_label), url)
+                    R.string.link_copy, R.string.link_copy_text -> {
+                        val copyText = labels[choice] == R.string.link_copy_text
+                        val label = if (copyText) R.string.link_copy_text else R.string.link_clipboard_label
+                        val clip = android.content.ClipData.newPlainText(getString(label), if (copyText) labelText else url)
                         if (isIncognito && android.os.Build.VERSION.SDK_INT >= 33) {
                             clip.description.extras = android.os.PersistableBundle().apply {
                                 putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
@@ -1007,15 +1014,48 @@ open class MainActivity : AppCompatActivity() {
                         }
                         getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
                         if (android.os.Build.VERSION.SDK_INT < 33) {
-                            android.widget.Toast.makeText(this, R.string.link_copied, android.widget.Toast.LENGTH_SHORT).show()
+                            val notice = if (copyText) R.string.link_text_copied else R.string.link_copied
+                            android.widget.Toast.makeText(this, notice, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
+                    R.string.link_open_bottom_screen -> openLinkOnBottomScreen(url)
+                    R.string.link_open_incognito -> startActivity(Intent(this, IncognitoActivity::class.java).apply {
+                        action = IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
+                        data = android.net.Uri.parse(url)
+                    })
                 }
             }.create().also { dialog ->
+                val detachListener = object : View.OnAttachStateChangeListener {
+                    override fun onViewAttachedToWindow(view: View) = Unit
+                    override fun onViewDetachedFromWindow(view: View) { dialog.dismiss() }
+                }
+                if (lowerView != null) {
+                    dialog.window?.apply {
+                        setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+                        attributes = attributes.apply { token = lowerView.applicationWindowToken }
+                    }
+                    lowerView.addOnAttachStateChangeListener(detachListener)
+                }
                 if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
-                dialog.setOnDismissListener { if (linkActionsDialog === dialog) linkActionsDialog = null }
+                dialog.setOnDismissListener {
+                    lowerView?.removeOnAttachStateChangeListener(detachListener)
+                    if (linkActionsDialog === dialog) linkActionsDialog = null
+                }
                 dialog.show()
             }
+    }
+
+    private fun openLinkOnBottomScreen(url: String) {
+        val presentation = bottomScreenPresentation?.takeIf { it.isShowing } ?: return
+        val browse = browseModule ?: return
+        if (presentation.selectModule(BrowseModule.ID)) browse.open(url)
+    }
+
+    private fun dismissBottomScreen() {
+        bottomScreenPresentation?.dismiss()
+        bottomScreenPresentation = null
+        browseModule?.close()
+        browseModule = null
     }
 
     private fun selectModuleTab(id: String): String? {
@@ -1465,8 +1505,7 @@ open class MainActivity : AppCompatActivity() {
         resetEdgeTouch()
         super.onStop()
         moduleSheet?.dismiss()
-        bottomScreenPresentation?.dismiss()
-        bottomScreenPresentation = null
+        dismissBottomScreen()
         if (::displayModeHelper.isInitialized) {
             displayModeHelper.stopListening()
         }
@@ -1481,7 +1520,9 @@ open class MainActivity : AppCompatActivity() {
         if (intent == null) return
         setIntent(intent)
         
-        val newIsIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
+        val privateLink = intent.action == IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
+        val newIsIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false) ||
+            (privateLink && this is IncognitoActivity)
         
         // Process Isolation Enforcement:
         // If we are in the wrong activity type for the incognito request, relaunch the correct one.
@@ -1500,12 +1541,13 @@ open class MainActivity : AppCompatActivity() {
         }
 
         // If we are in the correct activity, just load the URL if present
-        if (intent.data != null) {
-            val url = intent.data.toString()
-            if (url.isNotEmpty()) {
-                loadBrowserUrl(url)
-            }
+        val url = intent.dataString?.takeIf { it.isNotEmpty() } ?: return
+        if (privateLink) {
+            if (this !is IncognitoActivity || url.toHttpUrlOrNull() == null) return
+            TabManager.addTab(url)
+            refreshTabsUI()
         }
+        loadBrowserUrl(url)
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
@@ -1727,12 +1769,17 @@ open class MainActivity : AppCompatActivity() {
                 val secondaryDisplay = displayModeHelper.getSecondaryDisplay()
                 if (secondaryDisplay != null &&
                     (bottomScreenPresentation?.isShowing != true || bottomScreenPresentation?.display != secondaryDisplay)) {
-                    bottomScreenPresentation?.dismiss()
+                    dismissBottomScreen()
+                    val browse = BrowseModule(privacyProfile, browserUserAgent, activityScope, { filteringReady.await() },
+                        { url, text, view, current -> showLinkActions(url, text, view, current) }) { request, page ->
+                        interceptBrowserRequest(request, page, primary = false)
+                    }
+                    browseModule = browse
                     bottomScreenPresentation = BottomScreenPresentation.createAndShow(
                         outerContext = this,
                         display = secondaryDisplay,
                         lifecycleOwner = this,
-                        modules = bottomScreenModules,
+                        modules = bottomScreenModules + browse,
                         services = bottomScreenServices,
                         selectedId = bottomScreenViewModel.selectedModuleId,
                         secure = isIncognito,
@@ -1741,8 +1788,7 @@ open class MainActivity : AppCompatActivity() {
                 }
             }
             DisplayModeHelper.Mode.FOLDABLE_DUAL_SCREEN -> {
-                bottomScreenPresentation?.dismiss()
-                bottomScreenPresentation = null
+                dismissBottomScreen()
                 coordinator?.visibility = View.VISIBLE
                 panel.visibility = View.VISIBLE
                 navigatorBottomSheet?.state = BottomSheetBehavior.STATE_EXPANDED
@@ -1750,8 +1796,7 @@ open class MainActivity : AppCompatActivity() {
                 dragHandle?.visibility = View.GONE
             }
             DisplayModeHelper.Mode.SINGLE_SCREEN -> {
-                bottomScreenPresentation?.dismiss()
-                bottomScreenPresentation = null
+                dismissBottomScreen()
                 navigatorBottomSheet?.isDraggable = true
                 navigatorBottomSheet?.peekHeight =
                     (resources.displayMetrics.heightPixels * 0.5).toInt()
@@ -1883,6 +1928,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         tearingDown = true
+        dismissBottomScreen()
         getSharedPreferences("app_prefs", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(settingsPreferenceListener)
         activityScope.cancel()
         if (isIncognito) {

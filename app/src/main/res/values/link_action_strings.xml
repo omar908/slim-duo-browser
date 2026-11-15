@@ -3,7 +3,11 @@
     <string name="link_open_new_tab">Open in a new tab</string>
     <string name="link_open_background_tab">Open in a background tab</string>
     <string name="link_copy">Copy link</string>
+    <string name="link_copy_text">Copy link text</string>
+    <string name="link_open_incognito">Open link in incognito</string>
+    <string name="link_text_copied">Link text copied</string>
     <string name="link_clipboard_label">Link</string>
     <string name="link_background_tab_added">Opened in a background tab</string>
     <string name="link_copied">Link copied</string>
+    <string name="link_open_bottom_screen">Open link on bottom screen</string>
 </resources>

@@ -97,10 +97,48 @@ class MainActivitySessionRestoreTest {
             assertEquals(foreground, clipboard?.primaryClip?.getItemAt(0)?.text)
             assertEquals(2, TabManager.getTabs().size)
             assertEquals(original, TabManager.getCurrentTab()!!.id)
+            val literalText = "Watch episode 2 & extras"
+            activity.showLinkActions(foreground, " \n  $literalText\t ")
+            selectAction(3)
+            assertEquals(literalText, clipboard?.primaryClip?.getItemAt(0)?.text)
+            assertEquals(original, TabManager.getCurrentTab()!!.id)
+            activity.showLinkActions(foreground)
+            selectAction(3)
+            val privateIntent = org.robolectric.Shadows.shadowOf(activity).nextStartedActivity
+            assertEquals(IncognitoActivity::class.java.name, privateIntent.component?.className)
+            assertEquals(IncognitoActivity.ACTION_OPEN_PRIVATE_TAB, privateIntent.action)
+            assertEquals(foreground, privateIntent.dataString)
+            assertNull(privateIntent.extras)
+            assertEquals(original, TabManager.getCurrentTab()!!.id)
             activity.showLinkActions(foreground)
             selectAction(0)
             awaitMainCondition { web.url == foreground }
             assertEquals(foreground, TabManager.getCurrentTab()!!.url)
         } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun privateLinkSelectsANewTabOnColdAndWarmLaunch() {
+        fun handoff(url: String) = android.content.Intent(context, IncognitoActivity::class.java).apply {
+            action = IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
+            data = android.net.Uri.parse(url)
+        }
+        val first = "https://example.com/private-first"
+        val second = "https://example.com/private-second"
+        val controller = Robolectric.buildActivity(IncognitoActivity::class.java, handoff(first)).setup()
+        try {
+            val web = controller.get().findViewById<WebView>(R.id.webView)
+            awaitMainCondition { web.url == first }
+            val firstTab = TabManager.getCurrentTab()!!.id
+            val count = TabManager.getTabs().size
+            controller.newIntent(handoff(second))
+            awaitMainCondition { web.url == second }
+            assertEquals(count + 1, TabManager.getTabs().size)
+            assertEquals(second, TabManager.getCurrentTab()!!.url)
+            assertEquals(first, TabManager.getTabs().single { it.id == firstTab }.url)
+            assertFalse(context.getSharedPreferences("slimbrowser_tabsincognito", 0).contains("open_tabs"))
+        } finally {
+            controller.pause().stop().destroy()
+            TabManager.setStorageSuffix("")
+        }
     }
 }
