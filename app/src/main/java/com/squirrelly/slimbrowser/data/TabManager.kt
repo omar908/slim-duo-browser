@@ -34,10 +34,10 @@ object TabManager {
         return null
     }
 
-    fun addTab(url: String, title: String = "New Tab") {
+    fun addTab(url: String, title: String = "New Tab", select: Boolean = true) {
         val newTab = Tab(url = url, title = title)
         tabs.add(newTab)
-        currentTabIndex = tabs.lastIndex
+        if (select || tabs.size == 1) currentTabIndex = tabs.lastIndex
     }
 
     fun insertTab(index: Int, tab: Tab) {
