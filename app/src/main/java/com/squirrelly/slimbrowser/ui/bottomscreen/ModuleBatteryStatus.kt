@@ -261,17 +261,26 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
 
     private fun showTrial() {
         val result = trial ?: return
+        fun formatCharge(charge: Long?): String = if (charge == null) {
+            context.getString(R.string.bottom_screen_battery_sample_unavailable)
+        } else context.getString(R.string.bottom_screen_battery_trial_charge_value, charge)
         val report = buildString {
             appendLine(context.getString(R.string.bottom_screen_battery_trial_summary,
                 result.elapsedMs / 60_000.0, result.measuredPoints))
+            appendLine(context.getString(R.string.bottom_screen_battery_trial_measured_charge,
+                formatCharge(result.measuredChargeDrop)))
             for ((label, estimate) in listOf(R.string.bottom_screen_battery_trial_off to result.strict,
                 R.string.bottom_screen_battery_trial_on to result.positive)) {
                 appendLine()
                 appendLine(context.getString(label))
                 if (estimate.coveredMs == 0L) appendLine(context.getString(R.string.bottom_screen_battery_sample_unavailable))
-                else appendLine(context.getString(R.string.bottom_screen_battery_trial_comparison,
-                    estimate.predictedPoints, estimate.measuredPoints,
-                    (100.0 * estimate.coveredMs / result.elapsedMs).roundToLong()))
+                else {
+                    appendLine(context.getString(R.string.bottom_screen_battery_trial_comparison,
+                        estimate.predictedPoints, estimate.measuredPoints,
+                        (100.0 * estimate.coveredMs / result.elapsedMs).roundToLong()))
+                    appendLine(context.getString(R.string.bottom_screen_battery_trial_charge_comparison,
+                        formatCharge(estimate.predictedChargeDrop.roundToLong()), formatCharge(estimate.measuredChargeDrop)))
+                }
             }
         }.trimEnd()
         showBatteryDialog(R.string.bottom_screen_battery_trial_results, report)

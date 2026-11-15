@@ -7,7 +7,9 @@ internal class BatteryPlaybackTrial {
     data class Result(
         val coveredMs: Long = 0,
         val predictedPoints: Double = 0.0,
-        val measuredPoints: Double = 0.0
+        val measuredPoints: Double = 0.0,
+        val predictedChargeDrop: Double = 0.0,
+        val measuredChargeDrop: Long? = 0L
     )
 
     private val estimators = List(2) { BatteryDischargeEstimate() }
@@ -18,6 +20,8 @@ internal class BatteryPlaybackTrial {
     val positive: Result get() = results[1]
     val elapsedMs: Long get() = (previous?.timeMs ?: 0) - (first?.timeMs ?: 0)
     val measuredPoints: Double get() = ((first?.fraction ?: 0.0) - (previous?.fraction ?: 0.0)) * 100
+    val measuredChargeDrop: Long?
+        get() = chargeDrop(first?.charge, previous?.charge)
 
     fun record(timeMs: Long, fraction: Double, charge: Long, current: Long, discharging: Boolean) {
         val estimates = estimators.mapIndexed { index, estimator ->
@@ -30,14 +34,22 @@ internal class BatteryPlaybackTrial {
             if (intervalMs in 1..10_000) last.predicted.forEachIndexed { index, estimate ->
                 val draw = estimate?.drawMicroamps ?: return@forEachIndexed
                 val result = results[index]
-                // Convert the previous sample's draw into percentage points over this interval.
-                val predicted = last.fraction * 100 * draw * intervalMs / (last.charge * 3_600_000.0)
-                results[index] = Result(result.coveredMs + intervalMs, result.predictedPoints + predicted,
-                    result.measuredPoints + (last.fraction - fraction) * 100)
+                val predictedCharge = draw.toDouble() * intervalMs / 3_600_000.0
+                val predictedPoints = last.fraction * 100 * predictedCharge / last.charge
+                val measuredCharge = chargeDrop(last.charge, charge)
+                results[index] = Result(
+                    coveredMs = result.coveredMs + intervalMs,
+                    predictedPoints = result.predictedPoints + predictedPoints,
+                    measuredPoints = result.measuredPoints + (last.fraction - fraction) * 100,
+                    predictedChargeDrop = result.predictedChargeDrop + predictedCharge,
+                    measuredChargeDrop = result.measuredChargeDrop?.let { sum -> measuredCharge?.let { sum + it } }
+                )
             }
         }
         if (first == null) first = reading
         previous = reading
     }
 
+    private fun chargeDrop(start: Long?, end: Long?): Long? =
+        if (start != null && start > 0 && end != null && end > 0) start - end else null
 }

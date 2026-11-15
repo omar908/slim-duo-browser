@@ -93,4 +93,7 @@
     <string name="bottom_screen_battery_trial_off">Smoothed live · Positive current off</string>
     <string name="bottom_screen_battery_trial_on">Smoothed live · Positive current on</string>
     <string name="bottom_screen_battery_trial_comparison">Predicted drop: %1$.1f points\nMeasured drop over covered intervals: %2$.1f points\nCoverage: %3$d%% of the run</string>
+    <string name="bottom_screen_battery_trial_charge_value">%1$,d µAh</string>
+    <string name="bottom_screen_battery_trial_measured_charge">Total measured charge drop: %1$s</string>
+    <string name="bottom_screen_battery_trial_charge_comparison">Predicted charge drop: %1$s\nMeasured charge drop over covered intervals: %2$s</string>
 </resources>

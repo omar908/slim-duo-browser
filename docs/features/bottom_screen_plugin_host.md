@@ -229,4 +229,8 @@ Opening the estimate-method submenu could mistakenly set a zero-second refresh i
 
 Thor testing confirmed the padded battery time format. Hours and minutes both use two digits, such as `01h 05m`, and the header uses equal-width digits to reduce layout shifts.
 
-The battery long-press menu offers a 20-minute comparison while unplugged. It samples current and charge every five seconds and feeds the same readings to both smoothed live estimates, with positive current allowed or rejected. The report shows predicted and measured percentage drop over the intervals each method covered, plus coverage for the run. The comparison can be finished early from the menu. Thor validation of the comparison results is pending.
+The battery long-press menu offers a 20-minute comparison while unplugged. It samples current and charge every five seconds and feeds the same readings to both smoothed live estimates, with positive current allowed or rejected. The report shows predicted and measured percentage drop over the intervals each method covered, plus coverage for the run. The comparison can be finished early from the menu.
+
+The first Thor comparison ran for 20 minutes and measured a one-percentage-point drop. Both modes predicted a 2.7-point drop with 100% coverage. Accepting positive current made no measurable difference in this run. The predicted drop exceeded the displayed drop by 1.7 points, and a single one-point battery reading change provides limited evidence about longer-run accuracy.
+
+The report also shows the total drop in Android's remaining-charge reading in µAh. For each mode, it compares charge predicted from smoothed current with the device-reported charge drop over the same covered intervals. Missing charge readings appear as **Unavailable**. A new Thor run is pending to validate the µAh results.
