@@ -29,7 +29,7 @@ class SettingsOrganizationTest {
                 Triple(R.id.settings_adblock_header, R.id.settings_adblock_body, R.id.switchEnableAdBlock),
                 Triple(R.id.settings_scripts_header, R.id.settings_scripts_body, R.id.btnNoScriptDefaults),
                 Triple(R.id.settings_sites_header, R.id.settings_sites_body, R.id.btnSavedSitePolicies),
-                Triple(R.id.settings_appearance_header, R.id.settings_appearance_body, R.id.radioGroupTheme),
+                Triple(R.id.settings_appearance_header, R.id.settings_appearance_body, R.id.btnTheme),
                 Triple(R.id.settings_dns_header, R.id.settings_dns_body, R.id.btnChangeDns),
                 Triple(R.id.settings_storage_header, R.id.settings_storage_body, R.id.btnClearHistory),
                 Triple(R.id.settings_diagnostics_header, R.id.settings_diagnostics_body, R.id.tvRequestDiagnostics)

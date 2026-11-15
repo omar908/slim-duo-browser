@@ -181,24 +181,40 @@ class SettingsContent(
             }
         }
 
-        // Theme Logic
-        val currentMode = prefs.getInt("theme_mode", androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
-        val groupTheme = findViewById<android.widget.RadioGroup>(R.id.radioGroupTheme)
-
-        when (currentMode) {
-            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO -> groupTheme.check(R.id.rbThemeLight)
-            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES -> groupTheme.check(R.id.rbThemeDark)
-            else -> groupTheme.check(R.id.rbThemeSystem)
-        }
-
-        groupTheme.setOnCheckedChangeListener { _, checkedId ->
-            val mode = when (checkedId) {
-                R.id.rbThemeLight -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO
-                R.id.rbThemeDark -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES
-                else -> androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        val themeChoices = linkedMapOf(
+            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM to R.string.settings_theme_system,
+            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO to R.string.settings_theme_light,
+            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES to R.string.settings_theme_dark
+        )
+        val systemTheme = androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
+        var themeMode = prefs.getInt("theme_mode", systemTheme).takeIf { it in themeChoices } ?: systemTheme
+        findViewById<Button>(R.id.btnTheme).apply {
+            fun updateLabel() {
+                text = getString(R.string.settings_theme_selected, getString(themeChoices.getValue(themeMode)))
             }
-            prefs.edit().putInt("theme_mode", mode).apply()
-            androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(mode)
+            updateLabel()
+            setOnClickListener { anchor ->
+                androidx.appcompat.widget.PopupMenu(this@SettingsContent, anchor).apply {
+                    themeChoices.entries.forEachIndexed { index, (mode, label) ->
+                        menu.add(0, index, index, label).apply {
+                            isCheckable = true
+                            isChecked = mode == themeMode
+                        }
+                    }
+                    menu.setGroupCheckable(0, true, true)
+                    setOnMenuItemClickListener { item ->
+                        val mode = themeChoices.keys.elementAt(item.itemId)
+                        if (mode != themeMode) {
+                            themeMode = mode
+                            prefs.edit().putInt("theme_mode", mode).apply()
+                            updateLabel()
+                            androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(mode)
+                        }
+                        true
+                    }
+                    show()
+                }
+            }
         }
 
         // Privacy Controls
