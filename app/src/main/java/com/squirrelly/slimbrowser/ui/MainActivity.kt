@@ -251,8 +251,11 @@ open class MainActivity : AppCompatActivity() {
         }
         
         // Handle Intent (External Link or History) -> Open in New Tab
-        if (intent?.data != null) {
-            val url = intent.data.toString()
+        val incomingUrl = intent?.dataString
+        val privateLink = intent?.action == IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
+        if (incomingUrl != null && (!privateLink ||
+                (isIncognito && savedInstanceState == null && incomingUrl.toHttpUrlOrNull() != null))) {
+            val url = incomingUrl
             TabManager.addTab(url, "New Tab")
             if (!isIncognito) TabManager.saveState(this)
         }
@@ -976,11 +979,13 @@ open class MainActivity : AppCompatActivity() {
 
     private fun showLinkActions(url: String, text: String?, lowerView: View?, lowerIsCurrent: () -> Boolean = { true }) {
         if (url.toHttpUrlOrNull() == null) return
+        val labelText = text?.trim()?.takeIf { it.isNotEmpty() }
         val labels = mutableListOf(R.string.link_open_new_tab, R.string.link_open_background_tab, R.string.link_copy)
         if (browseModule != null && bottomScreenPresentation?.isShowing == true) {
             labels.add(R.string.link_open_bottom_screen)
         }
-        if (!text.isNullOrBlank()) labels.add(R.string.link_copy_text)
+        if (labelText != null) labels.add(R.string.link_copy_text)
+        if (!isIncognito) labels.add(R.string.link_open_incognito)
         val page = requestPage
         linkActionsDialog?.dismiss()
         linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(lowerView?.context ?: this)
@@ -1001,7 +1006,7 @@ open class MainActivity : AppCompatActivity() {
                     R.string.link_copy, R.string.link_copy_text -> {
                         val copyText = labels[choice] == R.string.link_copy_text
                         val label = if (copyText) R.string.link_copy_text else R.string.link_clipboard_label
-                        val clip = android.content.ClipData.newPlainText(getString(label), if (copyText) text else url)
+                        val clip = android.content.ClipData.newPlainText(getString(label), if (copyText) labelText else url)
                         if (isIncognito && android.os.Build.VERSION.SDK_INT >= 33) {
                             clip.description.extras = android.os.PersistableBundle().apply {
                                 putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
@@ -1014,6 +1019,10 @@ open class MainActivity : AppCompatActivity() {
                         }
                     }
                     R.string.link_open_bottom_screen -> openLinkOnBottomScreen(url)
+                    R.string.link_open_incognito -> startActivity(Intent(this, IncognitoActivity::class.java).apply {
+                        action = IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
+                        data = android.net.Uri.parse(url)
+                    })
                 }
             }.create().also { dialog ->
                 val detachListener = object : View.OnAttachStateChangeListener {
@@ -1511,7 +1520,9 @@ open class MainActivity : AppCompatActivity() {
         if (intent == null) return
         setIntent(intent)
         
-        val newIsIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
+        val privateLink = intent.action == IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
+        val newIsIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false) ||
+            (privateLink && this is IncognitoActivity)
         
         // Process Isolation Enforcement:
         // If we are in the wrong activity type for the incognito request, relaunch the correct one.
@@ -1530,12 +1541,13 @@ open class MainActivity : AppCompatActivity() {
         }
 
         // If we are in the correct activity, just load the URL if present
-        if (intent.data != null) {
-            val url = intent.data.toString()
-            if (url.isNotEmpty()) {
-                loadBrowserUrl(url)
-            }
+        val url = intent.dataString?.takeIf { it.isNotEmpty() } ?: return
+        if (privateLink) {
+            if (this !is IncognitoActivity || url.toHttpUrlOrNull() == null) return
+            TabManager.addTab(url)
+            refreshTabsUI()
         }
+        loadBrowserUrl(url)
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
