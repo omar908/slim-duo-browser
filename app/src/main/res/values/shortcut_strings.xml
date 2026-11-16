@@ -27,8 +27,9 @@
     <string name="shortcut_tracker_episodes">Episodes watched</string>
     <string name="shortcut_tracker_progress">%1$d watched</string>
     <string name="shortcut_tracker_progress_total">%1$d of %2$d watched</string>
-    <string name="shortcut_tracker_refresh">Refresh Watching</string>
-    <string name="shortcut_tracker_empty">Your Watching list is empty.</string>
+    <string name="tracker_list_tab">%1$s ▾</string>
+    <string name="tracker_refresh_list">Refresh list</string>
+    <string name="tracker_empty_list">No entries in this list.</string>
     <string name="shortcut_tracker_no_matches">No matching anime.</string>
     <string name="shortcut_tracker_add">Add as Watching</string>
     <string name="shortcut_tracker_update">Update episodes</string>

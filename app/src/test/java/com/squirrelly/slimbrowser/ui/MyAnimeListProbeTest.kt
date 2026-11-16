@@ -20,6 +20,31 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class MyAnimeListProbeTest {
+    @Test fun listFiltersKeepTheirStatusAndOffsetWhenLoadingMore() {
+        val statuses = listOf("watching", "completed", "on_hold", "dropped", "plan_to_watch")
+        val requests = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val status = request.url.queryParameter("status")
+            val data = """{"data":[{"node":{"id":42,"title":"Example"},"list_status":{"status":"$status"}}],"paging":{"next":"more"}}"""
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(data.toResponseBody()).build()
+        }.build()
+        val api = MyAnimeListApi(client)
+        statuses.forEach { status ->
+            val page = api.listEntries("access", status, 25)
+            assertEquals(status, page.entries.single().status)
+            assertEquals(50, page.nextOffset)
+        }
+        assertEquals(statuses, requests.map { it.url.queryParameter("status") })
+        requests.forEach {
+            assertEquals("/v2/users/@me/animelist", it.url.encodedPath)
+            assertEquals("25", it.url.queryParameter("offset"))
+            assertEquals("list_updated_at", it.url.queryParameter("sort"))
+        }
+    }
+
     @Test fun removalUsesAuthenticatedDeleteAndAcceptsEmptySuccessResponses() {
         val requests = mutableListOf<Request>()
         val codes = listOf(200, 204, 403)
@@ -95,7 +120,7 @@ class MyAnimeListProbeTest {
                 .code(200).message("OK").body(responses[requests.lastIndex].toResponseBody()).build()
         }.build()
         val api = MyAnimeListApi(client)
-        val watching = api.watching("access", 0)
+        val watching = api.listEntries("access", "watching", 0)
         assertEquals(2, watching.entries.single().watched)
         assertEquals(25, watching.nextOffset)
         assertEquals("watching", requests[0].url.queryParameter("status"))
