@@ -25,6 +25,7 @@ class BottomScreenModuleHost(
     private val modules: List<BottomScreenModule>,
     private val services: BottomScreenServices,
     selectedId: String,
+    private val oledChrome: Boolean = false,
     private val onSelected: (String) -> Unit
 ) : LinearLayout(context), AutoCloseable {
     private class MountOwner : LifecycleOwner {
@@ -33,8 +34,9 @@ class BottomScreenModuleHost(
     }
 
     private val content = FrameLayout(context)
-    private val header = LinearLayout(context).apply { orientation = VERTICAL }
     private val toolbar = LinearLayout(context)
+    private val chromeTextColor = if (oledChrome) android.graphics.Color.WHITE
+        else androidx.core.content.ContextCompat.getColor(context, R.color.settings_text)
     private val statusBar = LinearLayout(context).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
     private val displayPreferences = ModuleDisplayPreferences(context)
     private val clock = android.widget.TextClock(context)
@@ -71,6 +73,7 @@ class BottomScreenModuleHost(
         require(modules.none { it.id.isBlank() }) { "Module IDs must not be blank" }
         orientation = VERTICAL
         setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, com.squirrelly.slimbrowser.R.color.module_surface))
+        if (oledChrome) toolbar.setBackgroundColor(android.graphics.Color.BLACK)
         val initial = modules.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: 0
         selector.apply {
             isAllCaps = false
@@ -79,23 +82,24 @@ class BottomScreenModuleHost(
             gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
             minWidth = 0
             minimumWidth = 0
-            maxWidth = dp(152)
-            setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_text))
-            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_modules, 0, 0, 0)
+            setTextColor(chromeTextColor)
+            val background = android.util.TypedValue()
+            context.theme.resolveAttribute(androidx.appcompat.R.attr.selectableItemBackground, background, true)
+            setBackgroundResource(background.resourceId)
+            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, R.drawable.ic_module_dropdown, 0)
             androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(this,
-                androidx.core.content.ContextCompat.getColorStateList(context, R.color.settings_text))
+                android.content.res.ColorStateList.valueOf(chromeTextColor))
             val padding = dp(8)
             compoundDrawablePadding = padding
             setPaddingRelative(padding, 0, padding, 0)
             visibility = if (modules.size > 1) View.VISIBLE else View.GONE
             setOnClickListener { if (launcher == null) openLauncher() else closeLauncher() }
         }
-        toolbar.addView(selector, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+        toolbar.addView(selector, LayoutParams(dp(132), dp(48)))
         toolbar.addView(View(context), LayoutParams(0, 0, 1f))
         toolbar.gravity = android.view.Gravity.CENTER_VERTICAL
         statusBar.addView(clock.apply {
-            setTextColor(androidx.core.content.ContextCompat.getColor(context,
-                com.squirrelly.slimbrowser.R.color.settings_text))
+            setTextColor(chromeTextColor)
             textSize = 16f
             val padding = (8 * resources.displayMetrics.density).toInt()
             setPaddingRelative(padding, 0, 0, 0)
@@ -118,8 +122,7 @@ class BottomScreenModuleHost(
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addToolbarSeparator()
         statusBar.addView(batteryStatus.apply {
-            setTextColor(androidx.core.content.ContextCompat.getColor(context,
-                com.squirrelly.slimbrowser.R.color.settings_text))
+            setTextColor(chromeTextColor)
             textSize = 16f
             gravity = android.view.Gravity.CENTER
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
@@ -134,8 +137,7 @@ class BottomScreenModuleHost(
             val padding = (8 * resources.displayMetrics.density).toInt()
             setPaddingRelative(0, 0, padding, 0)
             compoundDrawablePadding = padding
-            setTextColor(androidx.core.content.ContextCompat.getColor(context,
-                com.squirrelly.slimbrowser.R.color.settings_text))
+            setTextColor(chromeTextColor)
             val background = android.util.TypedValue()
             context.theme.resolveAttribute(androidx.appcompat.R.attr.selectableItemBackgroundBorderless, background, true)
             setBackgroundResource(background.resourceId)
@@ -149,9 +151,8 @@ class BottomScreenModuleHost(
         val buttonSize = (48 * resources.displayMetrics.density).toInt()
         statusBar.addView(defaultButton, LayoutParams(LayoutParams.WRAP_CONTENT, buttonSize))
         toolbar.addView(statusBar, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
-        header.addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        header.visibility = selector.visibility
-        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        toolbar.visibility = selector.visibility
+        addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         selectModule(modules[initial].id)
         owner.lifecycle.addObserver(observer)
@@ -163,15 +164,14 @@ class BottomScreenModuleHost(
             textSize = 16f
             val padding = (8 * resources.displayMetrics.density).toInt()
             setPaddingRelative(padding, 0, padding, 0)
-            setTextColor(androidx.core.content.ContextCompat.getColor(context,
-                com.squirrelly.slimbrowser.R.color.settings_text))
+            setTextColor(chromeTextColor)
             importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         })
     }
 
     /** Optional sheet close affordance; dedicated-display hosts retain just the selector. */
     fun setCloseAction(action: () -> Unit) {
-        header.visibility = View.VISIBLE
+        toolbar.visibility = View.VISIBLE
         val button = closeButton ?: android.widget.ImageButton(context).apply {
             setImageResource(com.squirrelly.slimbrowser.R.drawable.ic_close)
             contentDescription = context.getString(com.squirrelly.slimbrowser.R.string.bottom_screen_close_tools)
@@ -232,7 +232,11 @@ class BottomScreenModuleHost(
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 ModuleMaterialTheme {
-                    Surface { ModuleLauncherGrid(modules, active, preferences) { selectModule(it) } }
+                    val colors = androidx.compose.material3.MaterialTheme.colorScheme
+                    Surface(
+                        color = if (oledChrome) androidx.compose.ui.graphics.Color.Black else colors.surface,
+                        contentColor = if (oledChrome) androidx.compose.ui.graphics.Color.White else colors.onSurface
+                    ) { ModuleLauncherGrid(modules, active, preferences) { selectModule(it) } }
                 }
             }
             content.addView(this, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -277,6 +281,15 @@ class BottomScreenModuleHost(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val bounded = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
+        val narrow = bounded && width < dp(380)
+        val defaultLabel = if (narrow) "" else context.getString(R.string.bottom_screen_default_label)
+        if (!TextUtils.equals(defaultButton.text, defaultLabel)) defaultButton.text = defaultLabel
+        val spacing = dp(if (narrow) 4 else 8)
+        if (clock.paddingStart != spacing) clock.setPaddingRelative(spacing, 0, 0, 0)
+        for (index in listOf(1, 3)) {
+            val separator = statusBar.getChildAt(index)
+            if (separator.paddingStart != spacing) separator.setPaddingRelative(spacing, 0, spacing, 0)
+        }
         val unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         val statusWidth = (0 until statusBar.childCount).sumOf {
             val child = statusBar.getChildAt(it)
@@ -285,19 +298,14 @@ class BottomScreenModuleHost(
                 child.measuredWidth
             }
         }
-        selector.measure(unbounded, MeasureSpec.makeMeasureSpec(dp(48), MeasureSpec.EXACTLY))
-        val controlsWidth = selector.measuredWidth + if (closeButton != null) dp(48) else 0
-        // Give the battery both values on one line whenever they fit in either header layout.
-        val idealWidth = controlsWidth + statusWidth + batteryStatus.preferredWidth()
-        val compact = bounded && width < maxOf(dp(380), idealWidth)
-        val statusParent = if (compact) header else toolbar
-        if (statusBar.parent !== statusParent) {
-            (statusBar.parent as LinearLayout).removeView(statusBar)
-            val index = if (compact) 1 else 2
-            statusParent.addView(statusBar, index, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        val available = width - statusWidth - if (closeButton != null) dp(48) else 0
+        val selectorWidth = when {
+            selector.visibility == View.GONE -> 0
+            !bounded -> dp(132)
+            else -> (available - batteryStatus.percentageWidth()).coerceIn(0, dp(132))
         }
-        val reserved = statusWidth + if (compact) 0 else controlsWidth
-        batteryStatus.widthBudget = if (bounded) (width - reserved).coerceAtLeast(0) else Int.MAX_VALUE
+        selector.layoutParams.width = selectorWidth
+        batteryStatus.widthBudget = if (bounded) (available - selectorWidth).coerceAtLeast(0) else Int.MAX_VALUE
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 

@@ -122,14 +122,30 @@ class BottomScreenModuleHostTest {
             Services(), first.id) {}
         try {
             host.setCloseAction {}
-            val width = (320 * context.resources.displayMetrics.density).toInt()
-            host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
-                View.MeasureSpec.makeMeasureSpec(width * 2, View.MeasureSpec.EXACTLY))
-            val header = host.getChildAt(0) as ViewGroup
-            val toolbar = header.getChildAt(0) as ViewGroup
+            val density = context.resources.displayMetrics.density
+            val width = (320 * density).toInt()
+            val toolbar = host.getChildAt(0) as ViewGroup
+            val battery = (toolbar.getChildAt(2) as ViewGroup).getChildAt(2) as ModuleBatteryStatus
+            fun measureHost(pixels: Int) {
+                host.measure(View.MeasureSpec.makeMeasureSpec(pixels, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(pixels * 2, View.MeasureSpec.EXACTLY))
+                battery.measure(View.MeasureSpec.makeMeasureSpec(battery.widthBudget, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            }
+            fun batteryLabel(field: String, value: String) {
+                ModuleBatteryStatus::class.java.getDeclaredField(field).apply { isAccessible = true }.set(battery, value)
+            }
+            // Robolectric's legacy paint measures glyphs more narrowly than the device.
+            val estimate = "~11h 29m left (observed) ".repeat(6).trim()
+            batteryLabel("percent", "72%")
+            batteryLabel("estimateLabel", estimate)
+            battery.requestLayout()
+            measureHost(width)
             val selector = toolbar.getChildAt(0)
-            assertEquals(2, header.childCount)
-            assertTrue(selector.measuredWidth in 1 until width / 2)
+            val selectorWidth = selector.measuredWidth
+            assertTrue(selectorWidth in 1 until width / 2)
+            assertNotNull((selector as TextView).compoundDrawablesRelative[2])
+            assertEquals("72%", battery.text.toString())
             assertEquals(context.getString(R.string.bottom_screen_module_selector, "Links"), selector.contentDescription)
             val content = host.getChildAt(1) as ViewGroup
             val mounted = content.getChildAt(0)
@@ -144,6 +160,11 @@ class BottomScreenModuleHostTest {
             assertTrue(host.selectModule(BrowseModule.ID))
             assertEquals(context.getString(R.string.bottom_screen_browse_requires_secondary),
                 (content.getChildAt(0) as TextView).text.toString())
+            measureHost(width)
+            assertEquals(selectorWidth, selector.measuredWidth)
+            assertEquals("72%", battery.text.toString())
+            measureHost((680 * density).toInt())
+            assertEquals(context.getString(R.string.bottom_screen_battery_combined, "72%", estimate), battery.text.toString())
         } finally {
             host.close()
             controller.pause().stop().destroy()

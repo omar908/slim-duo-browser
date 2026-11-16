@@ -100,8 +100,8 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         }
     }
 
-    fun preferredWidth(): Int =
-        kotlin.math.ceil(paint.measureText(combinedLabel() ?: percent)).toInt() + paddingStart + paddingEnd
+    fun percentageWidth(): Int =
+        kotlin.math.ceil(paint.measureText("100%")).toInt() + paddingStart + paddingEnd
 
     private fun combinedLabel(): String? = estimateLabel?.let {
         context.getString(R.string.bottom_screen_battery_combined, percent, it)
