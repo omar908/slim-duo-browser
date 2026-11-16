@@ -1,6 +1,7 @@
 package com.squirrelly.slimbrowser.ui.bottomscreen
 
 import android.content.Context
+import android.content.MutableContextWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.view.inputmethod.EditorInfo
@@ -36,6 +37,9 @@ internal class BrowseModule(
     private val scope: CoroutineScope,
     private val awaitFilters: suspend () -> Unit,
     private val linkActions: (String, String?, View, () -> Boolean) -> Unit = { _, _, _, _ -> },
+    private val visit: (String, String?) -> Unit = { _, _ -> },
+    private val cacheIcon: (String, android.graphics.Bitmap) -> Unit = { _, _ -> },
+    private val openShortcuts: () -> Unit = {},
     private val intercept: (WebResourceRequest, BrowserPageContext) -> WebResourceResponse?
 ) : BottomScreenModule, AutoCloseable {
     override val id = ID
@@ -43,9 +47,16 @@ internal class BrowseModule(
 
     @Volatile private var page = BrowserPageContext(null, null)
     private var root: FrameLayout? = null
+    private var displayContext: MutableContextWrapper? = null
     private var browser: WebView? = null
     private var pendingUrl: String? = null
     private var navigation: Job? = null
+
+    fun currentPage(): Pair<String, String>? {
+        val view = browser ?: return null
+        val url = view.url?.takeIf { it.toHttpUrlOrNull() != null } ?: return null
+        return view.title.orEmpty() to url
+    }
 
     fun open(url: String) {
         if (url.toHttpUrlOrNull() == null) return
@@ -64,8 +75,10 @@ internal class BrowseModule(
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View {
-        val content = root ?: FrameLayout(context).also {
-            it.addView(createBrowser(context), FrameLayout.LayoutParams(
+        val retainedContext = displayContext ?: MutableContextWrapper(context).also { displayContext = it }
+        retainedContext.baseContext = context
+        val content = root ?: FrameLayout(retainedContext).also {
+            it.addView(createBrowser(retainedContext), FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT))
             root = it
         }
@@ -138,11 +151,28 @@ internal class BrowseModule(
         val queued = button(R.string.bottom_screen_browse_queued) { queuedUrl?.let(::open) }.apply {
             visibility = View.GONE
         }
+        val landing = FrameLayout(themed).apply {
+            setBackgroundColor(android.graphics.Color.BLACK)
+            val shortcuts = button(R.string.bottom_screen_browse_open_shortcuts, openShortcuts).apply {
+                setTextColor(android.graphics.Color.WHITE)
+                strokeColor = android.content.res.ColorStateList.valueOf(android.graphics.Color.LTGRAY)
+            }
+            addView(shortcuts, FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, android.view.Gravity.CENTER))
+        }
         fun sync(url: String?) {
             if (!address.hasFocus()) address.setText(url.orEmpty())
             back.isEnabled = view.canGoBack()
             forward.isEnabled = view.canGoForward()
-            close.isEnabled = url?.toHttpUrlOrNull() != null
+            val hasPage = url?.toHttpUrlOrNull() != null
+            close.isEnabled = hasPage
+            view.visibility = if (hasPage) View.VISIBLE else View.GONE
+            landing.visibility = if (hasPage) View.GONE else View.VISIBLE
+        }
+        fun cacheCurrentIcon(url: String, icon: android.graphics.Bitmap?) {
+            if (browser === view && url == view.url && url.toHttpUrlOrNull() != null && icon != null) {
+                cacheIcon(url, icon)
+            }
         }
         view.settings.apply {
             domStorageEnabled = true
@@ -173,14 +203,28 @@ internal class BrowseModule(
                 queuedUrl = null
                 queued.visibility = View.GONE
                 sync(url)
+                cacheCurrentIcon(url, favicon)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
+                if (browser === view && !isReload && url.toHttpUrlOrNull() != null) visit(url, view.title)
                 sync(url)
             }
 
             override fun onPageFinished(view: WebView, url: String) {
                 sync(url)
+                cacheCurrentIcon(url, view.favicon)
+            }
+        }
+        view.webChromeClient = object : android.webkit.WebChromeClient() {
+            override fun onReceivedTitle(view: WebView, title: String?) {
+                val url = view.url ?: return
+                if (browser === view && url == page.url && url.toHttpUrlOrNull() != null && !title.isNullOrBlank()) {
+                    visit(url, title)
+                }
+            }
+            override fun onReceivedIcon(view: WebView, icon: android.graphics.Bitmap) {
+                view.url?.let { cacheCurrentIcon(it, icon) }
             }
         }
         view.onLinkLongPress { requestHref ->
@@ -202,6 +246,7 @@ internal class BrowseModule(
             })
             addView(queued)
             addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+            addView(landing, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
     }
 
@@ -237,6 +282,7 @@ internal class BrowseModule(
     override fun close() {
         destroyBrowser()
         root = null
+        displayContext = null
     }
 
     companion object { const val ID = "browse" }

@@ -262,3 +262,8 @@ Long-pressing a link in Browse offers the same four actions as the top browser. 
 Both screens also offer **Copy link text** when WebView supplies a nonblank label. Thor testing confirmed that it copies the label on both screens. The clipboard regression test checks that copying the text and copying the destination produce distinct results.
 
 **Open link in incognito** is available from regular browsing on both screens. It foregrounds the private activity and opens the destination in a new active private tab on both cold and warm launches. The handoff supplies only the destination URL as page data. **Copy link text** trims leading and trailing whitespace while preserving the text between them. Targeted regression tests cover the URL-only handoff, private tab selection, and trimmed clipboard text. Thor testing confirmed that the handoff opens a new active private tab and that copied link text has its extra whitespace trimmed.
+## Shared History and saved-page Shortcuts
+
+Both regular browser screens record visits in the same History list and retain separate Back and Forward stacks. Incognito uses its existing private History. On the dedicated display, **Open below** on a History entry opens it in Browse.
+
+Thor testing confirmed shared History and the saved-page Shortcuts grid. Tap a tile to open below, or long-press for Open above, Edit, Pin or Unpin, and Delete. Saved labels and URLs persist. The icon cache reuses favicons supplied by either regular WebView during browsing and uses a generic fallback when an icon is missing. Incognito displays an unavailable message and does not load saved shortcuts.

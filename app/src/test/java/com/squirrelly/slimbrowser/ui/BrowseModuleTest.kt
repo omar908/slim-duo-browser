@@ -2,6 +2,7 @@ package com.squirrelly.slimbrowser.ui
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -35,17 +36,26 @@ class BrowseModuleTest {
             override val lifecycle = LifecycleRegistry(this).apply { currentState = Lifecycle.State.STARTED }
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
-        val browse = BrowseModule(profile, "Browser test", scope, {}) { _, _ -> null }
+        val visits = mutableListOf<String>()
+        val icons = ShortcutStore(context)
+        var openedShortcuts = 0
+        val browse = BrowseModule(profile, "Browser test", scope, {},
+            visit = { url, _ -> visits.add(url) },
+            cacheIcon = icons::cacheIcon,
+            openShortcuts = { openedShortcuts++ }
+        ) { _, _ -> null }
         val home = object : BottomScreenModule {
             override val id = "home"
             override val titleRes = R.string.bottom_screen_links
             override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                                     services: BottomScreenServices): View = View(context)
         }
-        val host = BottomScreenModuleHost(context, owner, listOf(home, browse), object : BottomScreenServices {
+        val services = object : BottomScreenServices {
             override val page = MutableLiveData(BrowserPageState())
             override fun openUrl(url: String) = error("Browse must not navigate the top screen")
-        }, home.id) {}
+        }
+        fun newHost(selected: String) = BottomScreenModuleHost(context, owner, listOf(home, browse), services, selected) {}
+        var host = newHost(home.id)
         try {
             val url = "https://example.com/lower"
             browse.open(url)
@@ -58,9 +68,20 @@ class BrowseModuleTest {
             fun webView(): WebView = browseLayout().getChildAt(2) as WebView
             val lower = webView()
             assertEquals(url, lower.url)
+            val favicon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+            lower.webViewClient.onPageStarted(lower, url, favicon)
+            assertSame(favicon, icons.memoryIcon(url))
+            lower.webViewClient.doUpdateVisitedHistory(lower, url, false)
+            lower.webViewClient.doUpdateVisitedHistory(lower, url, true)
+            assertEquals(listOf(url), visits)
             lower.scrollTo(0, 180)
             assertTrue(host.selectModule(home.id))
             assertTrue(host.selectModule(browse.id))
+            assertSame(lower, webView())
+            assertEquals(url, lower.url)
+            assertEquals(180, lower.scrollY)
+            host.close()
+            host = newHost(browse.id)
             assertSame(lower, webView())
             assertEquals(url, lower.url)
             assertEquals(180, lower.scrollY)
@@ -72,6 +93,11 @@ class BrowseModuleTest {
             assertNotSame(lower, webView())
             assertNull(webView().url)
             assertFalse(webView().canGoBack())
+            val landing = browseLayout().getChildAt(3) as ViewGroup
+            assertEquals(android.graphics.Color.BLACK,
+                (landing.background as android.graphics.drawable.ColorDrawable).color)
+            landing.getChildAt(0).performClick()
+            assertEquals(1, openedShortcuts)
             assertTrue(host.selectModule(home.id))
             assertTrue(host.selectModule(browse.id))
             assertNull(webView().url)
