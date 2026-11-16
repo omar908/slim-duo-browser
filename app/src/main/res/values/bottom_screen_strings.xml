@@ -108,4 +108,5 @@
     <string name="bottom_screen_browse_queued">Open queued redirect</string>
     <string name="bottom_screen_browse_close_icon">×</string>
     <string name="bottom_screen_browse_close">Close lower page</string>
+    <string name="bottom_screen_browse_open_shortcuts">Open Shortcuts</string>
 </resources>

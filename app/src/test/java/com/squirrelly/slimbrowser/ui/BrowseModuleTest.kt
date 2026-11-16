@@ -36,17 +36,23 @@ class BrowseModuleTest {
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val visits = mutableListOf<String>()
-        val browse = BrowseModule(profile, "Browser test", scope, {}, visit = { url, _ -> visits.add(url) }) { _, _ -> null }
+        var openedShortcuts = 0
+        val browse = BrowseModule(profile, "Browser test", scope, {},
+            visit = { url, _ -> visits.add(url) },
+            openShortcuts = { openedShortcuts++ }
+        ) { _, _ -> null }
         val home = object : BottomScreenModule {
             override val id = "home"
             override val titleRes = R.string.bottom_screen_links
             override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                                     services: BottomScreenServices): View = View(context)
         }
-        val host = BottomScreenModuleHost(context, owner, listOf(home, browse), object : BottomScreenServices {
+        val services = object : BottomScreenServices {
             override val page = MutableLiveData(BrowserPageState())
             override fun openUrl(url: String) = error("Browse must not navigate the top screen")
-        }, home.id) {}
+        }
+        fun newHost(selected: String) = BottomScreenModuleHost(context, owner, listOf(home, browse), services, selected) {}
+        var host = newHost(home.id)
         try {
             val url = "https://example.com/lower"
             browse.open(url)
@@ -68,6 +74,11 @@ class BrowseModuleTest {
             assertSame(lower, webView())
             assertEquals(url, lower.url)
             assertEquals(180, lower.scrollY)
+            host.close()
+            host = newHost(browse.id)
+            assertSame(lower, webView())
+            assertEquals(url, lower.url)
+            assertEquals(180, lower.scrollY)
             val toolbar = browseLayout().getChildAt(0) as ViewGroup
             val close = toolbar.getChildAt(4)
             lower.webViewClient.onPageFinished(lower, url)
@@ -76,6 +87,11 @@ class BrowseModuleTest {
             assertNotSame(lower, webView())
             assertNull(webView().url)
             assertFalse(webView().canGoBack())
+            val landing = browseLayout().getChildAt(3) as ViewGroup
+            assertEquals(android.graphics.Color.BLACK,
+                (landing.background as android.graphics.drawable.ColorDrawable).color)
+            landing.getChildAt(0).performClick()
+            assertEquals(1, openedShortcuts)
             assertTrue(host.selectModule(home.id))
             assertTrue(host.selectModule(browse.id))
             assertNull(webView().url)

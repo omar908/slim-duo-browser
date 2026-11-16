@@ -14,4 +14,14 @@
     <string name="shortcut_pin">Pin</string>
     <string name="shortcut_unpin">Unpin</string>
     <string name="shortcut_delete">Delete</string>
+    <string name="shortcut_pages_tab">Pages</string>
+    <string name="shortcut_search_tab">Search</string>
+    <string name="shortcut_template">Search URL template</string>
+    <string name="shortcut_template_help">Use an HTTP or HTTPS search URL with {query} in a query parameter value.</string>
+    <string name="shortcut_query">Search text</string>
+    <string name="shortcut_search_empty">No search shortcuts yet.</string>
+    <string name="shortcut_my_anime_list">MyAnimeList preset</string>
+    <string name="shortcut_delete_confirm">Delete shortcut?</string>
+    <string name="shortcut_delete_pinned_confirm">Delete pinned shortcut?</string>
+    <string name="shortcut_delete_pinned">Delete pinned shortcut</string>
 </resources>
