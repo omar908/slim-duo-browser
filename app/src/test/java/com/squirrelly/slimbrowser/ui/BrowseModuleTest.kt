@@ -2,6 +2,7 @@ package com.squirrelly.slimbrowser.ui
 
 import android.app.Activity
 import android.content.Context
+import android.graphics.Bitmap
 import android.view.View
 import android.view.ViewGroup
 import android.webkit.WebView
@@ -36,9 +37,11 @@ class BrowseModuleTest {
         }
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Unconfined)
         val visits = mutableListOf<String>()
+        val icons = ShortcutStore(context)
         var openedShortcuts = 0
         val browse = BrowseModule(profile, "Browser test", scope, {},
             visit = { url, _ -> visits.add(url) },
+            cacheIcon = icons::cacheIcon,
             openShortcuts = { openedShortcuts++ }
         ) { _, _ -> null }
         val home = object : BottomScreenModule {
@@ -65,6 +68,9 @@ class BrowseModuleTest {
             fun webView(): WebView = browseLayout().getChildAt(2) as WebView
             val lower = webView()
             assertEquals(url, lower.url)
+            val favicon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
+            lower.webViewClient.onPageStarted(lower, url, favicon)
+            assertSame(favicon, icons.memoryIcon(url))
             lower.webViewClient.doUpdateVisitedHistory(lower, url, false)
             lower.webViewClient.doUpdateVisitedHistory(lower, url, true)
             assertEquals(listOf(url), visits)

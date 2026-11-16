@@ -169,6 +169,11 @@ internal class BrowseModule(
             view.visibility = if (hasPage) View.VISIBLE else View.GONE
             landing.visibility = if (hasPage) View.GONE else View.VISIBLE
         }
+        fun cacheCurrentIcon(url: String, icon: android.graphics.Bitmap?) {
+            if (browser === view && url == view.url && url.toHttpUrlOrNull() != null && icon != null) {
+                cacheIcon(url, icon)
+            }
+        }
         view.settings.apply {
             domStorageEnabled = true
             userAgentString = userAgent
@@ -198,6 +203,7 @@ internal class BrowseModule(
                 queuedUrl = null
                 queued.visibility = View.GONE
                 sync(url)
+                cacheCurrentIcon(url, favicon)
             }
 
             override fun doUpdateVisitedHistory(view: WebView, url: String, isReload: Boolean) {
@@ -207,6 +213,7 @@ internal class BrowseModule(
 
             override fun onPageFinished(view: WebView, url: String) {
                 sync(url)
+                cacheCurrentIcon(url, view.favicon)
             }
         }
         view.webChromeClient = object : android.webkit.WebChromeClient() {
@@ -217,7 +224,7 @@ internal class BrowseModule(
                 }
             }
             override fun onReceivedIcon(view: WebView, icon: android.graphics.Bitmap) {
-                if (browser === view) view.url?.let { cacheIcon(it, icon) }
+                view.url?.let { cacheCurrentIcon(it, icon) }
             }
         }
         view.onLinkLongPress { requestHref ->

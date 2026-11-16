@@ -1,5 +1,6 @@
 package com.squirrelly.slimbrowser.ui.bottomscreen
 
+import android.content.ClipboardManager
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
@@ -10,6 +11,8 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.grid.GridCells
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -17,9 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -48,13 +53,19 @@ internal class ShortcutsModule(
 }
 
 private data class ShortcutDraft(val id: String?, val title: String, val url: String, val kind: ShortcutKind)
-private data class ShortcutSearch(val shortcut: SavedShortcut, val above: Boolean, val query: String = "")
+private data class ShortcutSearch(
+    val shortcut: SavedShortcut,
+    val above: Boolean,
+    val query: String = "",
+    val clipboardEmpty: Boolean = false
+)
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, String>,
                          lowerPage: () -> Pair<String, String>?, services: BottomScreenServices) {
     val shortcuts by store.shortcuts.collectAsState()
+    val context = LocalContext.current
     val icons by store.iconRevision.collectAsState()
     var draft by remember { mutableStateOf<ShortcutDraft?>(null) }
     var kind by remember { mutableStateOf(ShortcutKind.PAGE) }
@@ -89,17 +100,38 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
         } else if (query != null) {
             Text(query.shortcut.title, style = MaterialTheme.typography.titleMedium)
             val target = shortcutSearchUrl(query.shortcut.url, query.query)
-            OutlinedTextField(query.query, { search = query.copy(query = it) },
+            fun submit(url: String) {
+                search = null
+                open(url, query.above)
+            }
+            fun paste(submitImmediately: Boolean) {
+                val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
+                val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim()
+                if (text.isNullOrEmpty()) {
+                    search = query.copy(clipboardEmpty = true)
+                    return
+                }
+                val pastedTarget = if (submitImmediately) shortcutSearchUrl(query.shortcut.url, text) else null
+                if (pastedTarget != null) submit(pastedTarget)
+                else search = query.copy(query = text, clipboardEmpty = false)
+            }
+            OutlinedTextField(query.query, { search = query.copy(query = it, clipboardEmpty = false) },
                 label = { Text(stringResource(R.string.shortcut_query)) }, singleLine = true,
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+                keyboardActions = KeyboardActions(onSearch = { target?.let(::submit) }),
+                supportingText = if (query.clipboardEmpty) {
+                    { Text(stringResource(R.string.shortcut_clipboard_empty)) }
+                } else null,
                 modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModuleButton(onClick = { paste(false) }) { Text(stringResource(R.string.shortcut_paste)) }
+                ModuleButton(onClick = { paste(true) }) { Text(stringResource(R.string.shortcut_paste_and_search)) }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModuleButton(onClick = { search = null }) { Text(stringResource(android.R.string.cancel)) }
-                ModuleButton(enabled = target != null, onClick = {
-                    if (target != null) {
-                        search = null
-                        open(target, query.above)
-                    }
-                }) { Text(stringResource(R.string.shortcut_search_tab)) }
+                ModuleButton(enabled = target != null, onClick = { target?.let(::submit) }) {
+                    Text(stringResource(R.string.shortcut_search_tab))
+                }
             }
         } else if (edit != null) {
             val isSearch = edit.kind == ShortcutKind.SEARCH
