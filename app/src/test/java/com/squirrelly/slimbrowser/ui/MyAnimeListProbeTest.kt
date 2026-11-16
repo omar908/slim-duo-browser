@@ -1,6 +1,8 @@
 package com.squirrelly.slimbrowser.ui
 
 import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListApi
+import com.squirrelly.slimbrowser.ui.bottomscreen.AnimeSeason
+import com.squirrelly.slimbrowser.ui.bottomscreen.Season
 import okhttp3.FormBody
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
@@ -76,9 +78,9 @@ class MyAnimeListProbeTest {
         val result = api.search("access", "Example & Season").entries.single()
         assertEquals("Example & Season", requests[1].url.queryParameter("q"))
         assertEquals(2025, result.year)
-        val saved = api.update("access", result, watched = null, add = true)
+        val saved = api.update("access", result, watched = null, status = "watching")
         assertEquals("watching", saved.status)
-        assertEquals(3, api.update("access", saved, watched = 3, add = false).watched)
+        assertEquals(3, api.update("access", saved, watched = 3).watched)
         assertEquals(listOf("GET", "GET", "PATCH", "PATCH"), requests.map { it.method })
         assertEquals("/v2/anime/42/my_list_status", requests[2].url.encodedPath)
         assertEquals(mapOf("status" to "watching"), formFields(requests[2]))
@@ -88,5 +90,42 @@ class MyAnimeListProbeTest {
     private fun formFields(request: Request): Map<String, String> {
         val body = request.body as FormBody
         return (0 until body.size).associate { body.name(it) to body.value(it) }
+    }
+
+    @Test fun seasonalReadsAllPagesAndDetailsPreserveMetadataAndProgress() {
+        val requests = mutableListOf<Request>()
+        val first = """{"id":1,"title":"First","genres":[{"name":"Drama"}]}"""
+        val second = """{"id":2,"title":"Second","genres":[{"name":"Action"}]}"""
+        val responses = listOf(
+            """{"data":[{"node":$first}],"paging":{"next":"more"}}""",
+            """{"data":[{"node":$second}]}""",
+            """{"id":2,"title":"Second","synopsis":"Synopsis","status":"currently_airing",
+                "start_season":{"season":"winter","year":2026},"num_episodes":12,
+                "main_picture":{"medium":"https://cdn.myanimelist.net/poster.jpg"},
+                "my_list_status":{"status":"watching","num_episodes_watched":7}}""",
+            """{"status":"plan_to_watch","num_episodes_watched":0}"""
+        )
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(responses[requests.lastIndex].toResponseBody()).build()
+        }.build()
+        val api = MyAnimeListApi(client)
+        val season = AnimeSeason(2026, Season.WINTER)
+        val anime = api.seasonal("access", season)
+        assertEquals(listOf(1, 2), anime.map { it.id })
+        assertEquals(listOf("Drama", "Action"), anime.flatMap { it.genres })
+        assertEquals(AnimeSeason(2025, Season.FALL), season.previous())
+        assertEquals("/v2/anime/season/2026/winter", requests[0].url.encodedPath)
+        assertEquals("anime_num_list_users", requests[0].url.queryParameter("sort"))
+        assertEquals("100", requests[1].url.queryParameter("offset"))
+        val details = api.details("access", 2)
+        assertEquals("Synopsis", details.synopsis)
+        assertEquals("winter", details.season)
+        assertEquals(7, details.watched)
+        assertEquals("https://cdn.myanimelist.net/poster.jpg", details.poster)
+        assertEquals("plan_to_watch", api.update("access", anime[0], null, "plan_to_watch").status)
+        assertEquals(mapOf("status" to "plan_to_watch"), formFields(requests[3]))
     }
 }

@@ -112,9 +112,10 @@ internal fun moduleThemeContext(context: Context): Context =
 @Composable
 internal fun ModuleScrollableList(
     modifier: Modifier = Modifier,
+    state: androidx.compose.foundation.lazy.LazyListState = androidx.compose.foundation.lazy.rememberLazyListState(),
     content: LazyListScope.() -> Unit
 ) {
-    LazyColumn(modifier.nestedScroll(rememberNestedScrollInteropConnection()), content = content)
+    LazyColumn(modifier.nestedScroll(rememberNestedScrollInteropConnection()), state = state, content = content)
 }
 
 internal fun moduleComposeView(
