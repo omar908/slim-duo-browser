@@ -31,6 +31,8 @@ internal enum class TrackerTab(val label: Int) {
     WATCHING(R.string.shortcut_tracker_watching), SEARCH(R.string.shortcut_search_tab), DISCOVER(R.string.tracker_discover)
 }
 
+private val listStatuses = listOf("watching", "completed", "on_hold", "dropped", "plan_to_watch")
+
 internal data class EpisodeDraft(val baseline: Int, val input: TextFieldValue)
 
 // Owned by ShortcutsModule so closing a presentation or switching modules can dispose the view.
@@ -89,7 +91,7 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
     LaunchedEffect(Unit) { MyAnimeListTracker.restore(context) }
     LaunchedEffect(account) {
         navigation.bindAccount(account)
-        if (account != null && !state.loadedWatching) MyAnimeListTracker.refreshWatching()
+        if (account != null && !state.loadedList) MyAnimeListTracker.refreshList()
     }
     LaunchedEffect(tab, account, state.busy) {
         if (tab == TrackerTab.DISCOVER && account != null && state.season == null && !state.busy && state.error == null) {
@@ -166,16 +168,41 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
         return
     }
 
+    var listMenuOpen by remember { mutableStateOf(false) }
+    val listScroll = navigation.position(TrackerTab.WATCHING)
     TabRow(selectedTabIndex = tab.ordinal) {
         TrackerTab.entries.forEach { choice ->
-            Tab(selected = tab == choice, onClick = { tab = choice }, text = { Text(stringResource(choice.label)) })
+            if (choice == TrackerTab.WATCHING) {
+                Tab(selected = tab == choice, onClick = {
+                    tab = choice
+                    listMenuOpen = !state.busy
+                }, text = {
+                    Box {
+                        Text(stringResource(R.string.tracker_list_tab, animeStatusLabel(state.listStatus)), maxLines = 1,
+                            overflow = TextOverflow.Ellipsis)
+                        DropdownMenu(expanded = listMenuOpen, onDismissRequest = { listMenuOpen = false }) {
+                            listStatuses.forEach { status ->
+                                DropdownMenuItem(enabled = !state.busy, text = { Text(animeStatusLabel(status)) }, onClick = {
+                                    listMenuOpen = false
+                                    if (status != state.listStatus) {
+                                        uiScope.launch { listScroll.scrollToItem(0) }
+                                        MyAnimeListTracker.selectList(status)
+                                    }
+                                })
+                            }
+                        }
+                    }
+                })
+            } else {
+                Tab(selected = tab == choice, onClick = { tab = choice }, text = { Text(stringResource(choice.label)) })
+            }
         }
     }
 
     val season = state.season ?: AnimeSeason.current()
     val scroll = navigation.position(tab)
     val entries = when (tab) {
-        TrackerTab.WATCHING -> state.watching
+        TrackerTab.WATCHING -> state.listEntries
         TrackerTab.SEARCH -> state.searchResults.orEmpty()
         TrackerTab.DISCOVER -> state.seasonal.filter { genre == null || genre in it.genres }
     }
@@ -184,8 +211,8 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
     ModuleScrollableList(Modifier.fillMaxSize(), scroll) {
         item(key = "controls") {
             when (tab) {
-                TrackerTab.WATCHING -> ModuleButton(enabled = !state.busy, onClick = MyAnimeListTracker::refreshWatching) {
-                    Text(stringResource(R.string.shortcut_tracker_refresh))
+                TrackerTab.WATCHING -> ModuleButton(enabled = !state.busy, onClick = MyAnimeListTracker::refreshList) {
+                    Text(stringResource(R.string.tracker_refresh_list))
                 }
                 TrackerTab.SEARCH -> TrackerSearch(query, state.busy, { query = it }) {
                     uiScope.launch { scroll.scrollToItem(0) }
@@ -204,7 +231,7 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
         }
         if (entries.isEmpty() && !state.busy) item(key = "empty") {
             when (tab) {
-                TrackerTab.WATCHING -> if (state.loadedWatching) Text(stringResource(R.string.shortcut_tracker_empty))
+                TrackerTab.WATCHING -> if (state.loadedList) Text(stringResource(R.string.tracker_empty_list))
                 TrackerTab.SEARCH -> if (searchResults != null) Text(stringResource(R.string.shortcut_tracker_no_matches))
                 TrackerTab.DISCOVER -> if (state.season != null) Text(stringResource(R.string.shortcut_tracker_no_matches))
             }
@@ -253,7 +280,7 @@ private fun TrackerStatusEditor(anime: TrackedAnime, busy: Boolean) {
     Text(stringResource(R.string.tracker_list_status), style = MaterialTheme.typography.titleSmall)
     FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         TrackerMenu(animeStatusLabel(draft), enabled = !busy) { close ->
-            listOf("watching", "completed", "on_hold", "dropped", "plan_to_watch").forEach { status ->
+            listStatuses.forEach { status ->
                 DropdownMenuItem(text = { Text(animeStatusLabel(status)) }, onClick = { draft = status; close() })
             }
         }

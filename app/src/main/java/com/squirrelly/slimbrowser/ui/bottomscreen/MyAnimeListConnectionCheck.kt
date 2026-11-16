@@ -33,8 +33,9 @@ internal object MyAnimeListTracker {
         val signingIn: Boolean = false,
         val busy: Boolean = false,
         val error: String? = null,
-        val watching: List<TrackedAnime> = emptyList(),
-        val loadedWatching: Boolean = false,
+        val listStatus: String = "watching",
+        val listEntries: List<TrackedAnime> = emptyList(),
+        val loadedList: Boolean = false,
         val nextOffset: Int? = null,
         val searchResults: List<TrackedAnime>? = null,
         val season: AnimeSeason? = null,
@@ -118,11 +119,18 @@ internal object MyAnimeListTracker {
         return true
     }
 
-    fun refreshWatching() = runRequest { readWatching(it, 0) }
+    fun selectList(status: String) {
+        val state = updates.value
+        if (state.busy || state.listStatus == status) return
+        updates.value = state.copy(listStatus = status, listEntries = emptyList(), loadedList = false, nextOffset = null)
+        refreshList()
+    }
+
+    fun refreshList() = runRequest { readList(it, 0) }
 
     fun loadMore() {
         val offset = updates.value.nextOffset ?: return
-        runRequest { readWatching(it, offset) }
+        runRequest { readList(it, offset) }
     }
 
     fun search(query: String) {
@@ -154,10 +162,10 @@ internal object MyAnimeListTracker {
     private fun State.withListEntry(saved: TrackedAnime): State {
         fun TrackedAnime.withProgress() =
             if (id == saved.id) copy(watched = saved.watched, status = saved.status) else this
-        val remaining = watching.filterNot { it.id == saved.id }
-        val updated = if (saved.status == "watching") listOf(saved) + remaining else remaining
-        return copy(watching = updated,
-            nextOffset = nextOffset?.let { it + updated.size - watching.size },
+        val remaining = listEntries.filterNot { it.id == saved.id }
+        val updated = if (saved.status == listStatus) listOf(saved) + remaining else remaining
+        return copy(listEntries = updated,
+            nextOffset = nextOffset?.let { it + updated.size - listEntries.size },
             searchResults = searchResults?.map { it.withProgress() },
             seasonal = seasonal.map { it.withProgress() },
             details = details?.withProgress())
@@ -171,10 +179,10 @@ internal object MyAnimeListTracker {
         }
     }
 
-    private fun readWatching(state: State, offset: Int): State {
-        val page = authenticated { token -> api.watching(token, offset) }
-        val entries = if (offset == 0) page.entries else (state.watching + page.entries).distinctBy { it.id }
-        return state.copy(watching = entries, nextOffset = page.nextOffset, loadedWatching = true)
+    private fun readList(state: State, offset: Int): State {
+        val page = authenticated { token -> api.listEntries(token, state.listStatus, offset) }
+        val entries = if (offset == 0) page.entries else (state.listEntries + page.entries).distinctBy { it.id }
+        return state.copy(listEntries = entries, nextOffset = page.nextOffset, loadedList = true)
     }
 
     private fun <T> authenticated(call: (String) -> T): T {
@@ -274,9 +282,9 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
     fun profile(token: String): String =
         field(request("Account", authorized(token).url(PROFILE_URL).build()), "name", "Account")
 
-    fun watching(token: String, offset: Int): Page =
-        list(token, "Watching", "users/@me/animelist", offset, "list_status,$TITLE_FIELDS") {
-            addQueryParameter("status", "watching")
+    fun listEntries(token: String, status: String, offset: Int): Page =
+        list(token, "My List", "users/@me/animelist", offset, "list_status,$TITLE_FIELDS") {
+            addQueryParameter("status", status)
             addQueryParameter("sort", "list_updated_at")
         }
 

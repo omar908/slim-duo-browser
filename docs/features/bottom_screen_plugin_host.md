@@ -281,3 +281,5 @@ Tracker offers text-first **Minimal** and poster-based **Full** views with the s
 Thor testing confirmed that a staged episode count survives a switch between Minimal and Full, and that returning from details preserves the Discover genre filter and scroll position. The release build and targeted tests passed, including mocked seasonal pagination, show details, and list updates.
 
 Tracker retains its selected tab, open show, filters, scroll positions, and episode drafts across module switches and backgrounding within the same browser session. Thor testing confirmed that Tracker resumes where it was left and that prefilled text fields show edits while typing. Show details also supports list status changes and a separate **Remove from My List** action with confirmation.
+
+Thor testing confirmed that the **Watching** tab dropdown switches between Watching, Completed, On hold, Dropped, and Plan to Watch. Refresh and pagination use the selected status, and each list is sorted by its most recent updates.
