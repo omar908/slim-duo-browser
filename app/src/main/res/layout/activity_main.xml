@@ -250,15 +250,15 @@
                     android:layout_weight="1" />
 
 
-                <!-- Links Action -->
+                <!-- Modules Action -->
                 <ImageButton
                     android:id="@+id/btnPanelLinks"
                     android:layout_width="32dp"
                     android:layout_height="32dp"
-                    android:src="@drawable/ic_link"
+                    android:src="@drawable/ic_modules"
                     android:background="?attr/selectableItemBackgroundBorderless"
                     app:tint="@android:color/white"
-                    android:contentDescription="Page Links"
+                    android:contentDescription="@string/bottom_screen_open_modules"
                     android:layout_marginEnd="24dp" />
 
                 <!-- History Action -->

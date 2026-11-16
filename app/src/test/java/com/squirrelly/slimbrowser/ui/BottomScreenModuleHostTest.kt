@@ -98,8 +98,7 @@ class BottomScreenModuleHostTest {
             Services(), "first") {}
         try {
             assertTrue(host.selectModule("second"))
-            val toolbar = host.getChildAt(0) as ViewGroup
-            val star = toolbar.getChildAt(5)
+            val star = host.findViewWithText("Default")
             assertEquals("Default", (star as android.widget.TextView).text.toString())
             star.performClick()
             assertEquals("second", ModulePreferences(context).defaultModule)
@@ -112,6 +111,49 @@ class BottomScreenModuleHostTest {
             prefs.defaultModule = previous
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test fun narrowSheetKeepsTheLauncherVisibleAndCanReturnToTheSameMount() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
+        val context = ContextThemeWrapper(controller.get(), R.style.Theme_SlimBrowser)
+        val first = Module("first")
+        val host = BottomScreenModuleHost(context, owner, listOf(first, SingleDisplayBrowseModule),
+            Services(), first.id) {}
+        try {
+            host.setCloseAction {}
+            val width = (320 * context.resources.displayMetrics.density).toInt()
+            host.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(width * 2, View.MeasureSpec.EXACTLY))
+            val header = host.getChildAt(0) as ViewGroup
+            val toolbar = header.getChildAt(0) as ViewGroup
+            val selector = toolbar.getChildAt(0)
+            assertEquals(2, header.childCount)
+            assertTrue(selector.measuredWidth >= width / 2)
+            assertEquals(context.getString(R.string.bottom_screen_module_selector, "Links"), selector.contentDescription)
+            val content = host.getChildAt(1) as ViewGroup
+            val mounted = content.getChildAt(0)
+            selector.performClick()
+            assertEquals(2, content.childCount)
+            assertEquals(View.GONE, mounted.visibility)
+            assertEquals(Lifecycle.State.STARTED, first.owner.lifecycle.currentState)
+            assertTrue(host.selectModule(first.id))
+            assertEquals(1, content.childCount)
+            assertSame(mounted, content.getChildAt(0))
+            assertEquals(View.VISIBLE, mounted.visibility)
+            assertTrue(host.selectModule(BrowseModule.ID))
+            assertEquals(context.getString(R.string.bottom_screen_browse_requires_secondary),
+                (content.getChildAt(0) as TextView).text.toString())
+        } finally {
+            host.close()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    private fun View.findViewWithText(text: String): TextView {
+        val matches = arrayListOf<View>()
+        findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
+        return matches.filterIsInstance<TextView>().single { it.text.toString() == text }
     }
 
     @Test

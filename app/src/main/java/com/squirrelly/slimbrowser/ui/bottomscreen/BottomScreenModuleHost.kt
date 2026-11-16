@@ -2,15 +2,21 @@ package com.squirrelly.slimbrowser.ui.bottomscreen
 
 import android.content.Context
 import android.view.View
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
 import android.widget.FrameLayout
 import android.widget.LinearLayout
-import android.widget.Spinner
+import android.text.TextUtils
+import androidx.appcompat.widget.AppCompatButton
+import androidx.compose.material3.Surface
+import androidx.compose.ui.platform.ComposeView
+import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.setViewTreeLifecycleOwner
+import androidx.savedstate.SavedStateRegistryOwner
+import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.squirrelly.slimbrowser.R
 
 /** Generic module container. Display/window ownership stays outside individual modules. */
 class BottomScreenModuleHost(
@@ -27,7 +33,9 @@ class BottomScreenModuleHost(
     }
 
     private val content = FrameLayout(context)
+    private val header = LinearLayout(context).apply { orientation = VERTICAL }
     private val toolbar = LinearLayout(context)
+    private val statusBar = LinearLayout(context).apply { gravity = android.view.Gravity.CENTER_VERTICAL }
     private val displayPreferences = ModuleDisplayPreferences(context)
     private val clock = android.widget.TextClock(context)
     private val clockPreferenceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ ->
@@ -35,12 +43,13 @@ class BottomScreenModuleHost(
     }
     private val batteryStatus = ModuleBatteryStatus(context)
     private var closeButton: android.widget.ImageButton? = null
-    private val selector: Spinner
+    private val selector = AppCompatButton(context)
     private val preferences = ModulePreferences(context)
     private val defaultButton = androidx.appcompat.widget.AppCompatButton(context)
     private var mount: MountOwner? = null
     private var activeId: String? = null
     private var closed = false
+    private var launcher: ComposeView? = null
     private val observer = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             batteryStatus.start()
@@ -63,22 +72,26 @@ class BottomScreenModuleHost(
         orientation = VERTICAL
         setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, com.squirrelly.slimbrowser.R.color.module_surface))
         val initial = modules.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: 0
-        selector = Spinner(context).apply {
-            contentDescription = context.getString(com.squirrelly.slimbrowser.R.string.bottom_screen_module_selector)
-            adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
-                modules.map { context.getString(it.titleRes) })
+        selector.apply {
+            isAllCaps = false
+            setSingleLine()
+            ellipsize = TextUtils.TruncateAt.END
+            gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
+            minWidth = 0
+            minimumWidth = 0
+            setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_text))
+            setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_modules, 0, 0, 0)
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(this,
+                androidx.core.content.ContextCompat.getColorStateList(context, R.color.settings_text))
+            val padding = dp(8)
+            compoundDrawablePadding = padding
+            setPaddingRelative(padding, 0, padding, 0)
             visibility = if (modules.size > 1) View.VISIBLE else View.GONE
-            setSelection(initial)
-            onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) {
-                    selectModule(modules[position].id)
-                }
-                override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-            }
+            setOnClickListener { if (launcher == null) openLauncher() else closeLauncher() }
         }
-        toolbar.addView(selector, LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f))
+        toolbar.addView(selector, LayoutParams(0, dp(48), 1f))
         toolbar.gravity = android.view.Gravity.CENTER_VERTICAL
-        toolbar.addView(clock.apply {
+        statusBar.addView(clock.apply {
             setTextColor(androidx.core.content.ContextCompat.getColor(context,
                 com.squirrelly.slimbrowser.R.color.settings_text))
             textSize = 16f
@@ -102,7 +115,7 @@ class BottomScreenModuleHost(
             }
         }, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         addToolbarSeparator()
-        toolbar.addView(batteryStatus.apply {
+        statusBar.addView(batteryStatus.apply {
             setTextColor(androidx.core.content.ContextCompat.getColor(context,
                 com.squirrelly.slimbrowser.R.color.settings_text))
             textSize = 16f
@@ -132,16 +145,18 @@ class BottomScreenModuleHost(
             }
         }
         val buttonSize = (48 * resources.displayMetrics.density).toInt()
-        toolbar.addView(defaultButton, LayoutParams(LayoutParams.WRAP_CONTENT, buttonSize))
-        toolbar.visibility = selector.visibility
-        addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        statusBar.addView(defaultButton, LayoutParams(LayoutParams.WRAP_CONTENT, buttonSize))
+        toolbar.addView(statusBar, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        header.addView(toolbar, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        header.visibility = selector.visibility
+        addView(header, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
         selectModule(modules[initial].id)
         owner.lifecycle.addObserver(observer)
     }
 
     private fun addToolbarSeparator() {
-        toolbar.addView(android.widget.TextView(context).apply {
+        statusBar.addView(android.widget.TextView(context).apply {
             text = "|"
             textSize = 16f
             val padding = (8 * resources.displayMetrics.density).toInt()
@@ -154,7 +169,7 @@ class BottomScreenModuleHost(
 
     /** Optional sheet close affordance; dedicated-display hosts retain just the selector. */
     fun setCloseAction(action: () -> Unit) {
-        toolbar.visibility = View.VISIBLE
+        header.visibility = View.VISIBLE
         val button = closeButton ?: android.widget.ImageButton(context).apply {
             setImageResource(com.squirrelly.slimbrowser.R.drawable.ic_close)
             contentDescription = context.getString(com.squirrelly.slimbrowser.R.string.bottom_screen_close_tools)
@@ -174,6 +189,7 @@ class BottomScreenModuleHost(
     fun selectModule(id: String): Boolean {
         if (closed) return false
         val module = modules.firstOrNull { it.id == id } ?: return false
+        closeLauncher()
         if (activeId == id) return true
         unmount()
         val newOwner = MountOwner()
@@ -188,12 +204,52 @@ class BottomScreenModuleHost(
         }
         activeId = id
         updateDefaultButton()
-        selector.setSelection(modules.indexOf(module))
+        selector.setText(module.titleRes)
+        updateSelectorDescription()
         if (owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) {
             newOwner.registry.currentState = Lifecycle.State.STARTED
         }
         onSelected(id)
         return true
+    }
+
+    private fun openLauncher() {
+        if (closed || launcher != null || modules.size < 2) return
+        val active = activeId
+        content.getChildAt(0)?.let { view ->
+            view.findFocus()?.let { focused ->
+                context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                    ?.hideSoftInputFromWindow(focused.windowToken, 0)
+                focused.clearFocus()
+            }
+            view.visibility = View.GONE
+        }
+        launcher = ComposeView(context).apply {
+            setViewTreeLifecycleOwner(owner)
+            (owner as? SavedStateRegistryOwner)?.let { setViewTreeSavedStateRegistryOwner(it) }
+            setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
+            setContent {
+                ModuleMaterialTheme {
+                    Surface { ModuleLauncherGrid(modules, active) { selectModule(it) } }
+                }
+            }
+            content.addView(this, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+        updateSelectorDescription()
+    }
+
+    private fun closeLauncher() {
+        val view = launcher ?: return
+        launcher = null
+        content.removeView(view)
+        view.disposeComposition()
+        content.getChildAt(0)?.visibility = View.VISIBLE
+        updateSelectorDescription()
+    }
+
+    private fun updateSelectorDescription() {
+        selector.contentDescription = if (launcher != null) context.getString(R.string.bottom_screen_module_launcher_close)
+            else context.getString(R.string.bottom_screen_module_selector, selector.text)
     }
 
     private fun updateDefaultButton() {
@@ -217,17 +273,40 @@ class BottomScreenModuleHost(
     }
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        // Leave room for the module selector, clock, Default control and optional Close button.
-        batteryStatus.widthBudget = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED)
-            Int.MAX_VALUE else (MeasureSpec.getSize(widthMeasureSpec) * 0.44f).toInt()
+        val width = MeasureSpec.getSize(widthMeasureSpec)
+        val bounded = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
+        // The sheet has a Close button and less room. Keep the selector and Close on their own
+        // row at phone widths, independent of the current battery estimate and clock format.
+        val compact = bounded && width < dp(460)
+        val statusParent = if (compact) header else toolbar
+        if (statusBar.parent !== statusParent) {
+            (statusBar.parent as LinearLayout).removeView(statusBar)
+            val index = 1
+            statusParent.addView(statusBar, index, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
+        }
+        batteryStatus.widthBudget = if (!bounded) Int.MAX_VALUE else {
+            val measure = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            val fixedWidth = (0 until statusBar.childCount).sumOf {
+                val child = statusBar.getChildAt(it)
+                if (child === batteryStatus) 0 else {
+                    child.measure(measure, measure)
+                    child.measuredWidth
+                }
+            }
+            val selectorSpace = if (compact) 0 else dp(144) + if (closeButton != null) dp(48) else 0
+            (width - fixedWidth - selectorSpace).coerceAtLeast(0)
+        }
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun close() {
         batteryStatus.stop()
         if (closed) return
         closed = true
         owner.lifecycle.removeObserver(observer)
+        closeLauncher()
         unmount()
     }
 }

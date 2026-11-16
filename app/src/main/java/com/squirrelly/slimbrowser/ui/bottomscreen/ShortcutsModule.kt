@@ -43,6 +43,7 @@ internal class ShortcutsModule(
 ) : BottomScreenModule {
     override val id = ID
     override val titleRes = R.string.shortcut_title
+    override val iconRes = R.drawable.ic_module_shortcuts
     private val trackerNavigation by lazy { TrackerNavigationState() }
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,

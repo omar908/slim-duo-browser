@@ -73,7 +73,7 @@ class SettingsModuleIntegrationTest {
     private fun sheet(activity: MainActivity): BottomSheetDialog =
         MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }.get(activity) as BottomSheetDialog
 
-    @Test fun linksEntrySelectsLinksAfterClosingSettingsAndSettingsCanSelectBackInPlace() {
+    @Test fun modulesEntryResumesLastToolAndSettingsCanSelectBackInPlace() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         try {
             val activity = controller.get()
@@ -81,15 +81,18 @@ class SettingsModuleIntegrationTest {
             sheet(activity).dismiss()
             shadowOf(Looper.getMainLooper()).idle()
             activity.findViewById<View>(R.id.btnPanelLinks).performClick()
-            val links = sheet(activity)
-            assertTrue(links.isShowing)
-            assertNotNull("Links entry must mount Links, not the last Settings module", links.window!!.decorView.findViewWithTag<View>("links"))
-            assertNull(links.findViewById<View>(R.id.settings_global_content))
+            val modules = sheet(activity)
+            assertTrue(modules.isShowing)
+            assertNotNull(modules.findViewById<View>(R.id.settings_global_content))
+            val host = MainActivity::class.java.getDeclaredField("moduleSheetHost").apply { isAccessible = true }
+                .get(activity) as com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost
+            assertTrue(host.selectModule("links"))
+            assertNotNull(modules.window!!.decorView.findViewWithTag<View>("links"))
             activity.findViewById<View>(R.id.btnPanelSettings).performClick()
-            assertSame("Switching tools must reuse the open sheet", links, sheet(activity))
-            assertNotNull(links.findViewById<View>(R.id.settings_global_content))
-            assertNull(links.window!!.decorView.findViewWithTag<View>("links"))
-            links.dismiss()
+            assertSame("Switching tools must reuse the open sheet", modules, sheet(activity))
+            assertNotNull(modules.findViewById<View>(R.id.settings_global_content))
+            assertNull(modules.window!!.decorView.findViewWithTag<View>("links"))
+            modules.dismiss()
             shadowOf(Looper.getMainLooper()).idle()
         } finally { controller.pause().stop().destroy() }
     }

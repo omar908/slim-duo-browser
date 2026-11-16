@@ -7,7 +7,7 @@ registered in `MainActivity`. Adding another module does not require changing di
 detection, Presentation theming, or foreground restoration. The user verified saved site
 policy persistence and per-site AdBlock overrides in the updated release APK on Thor.
 
-This is an in-process extension interface, not an APK loader or a third-party plugin SDK. The existing exported Content Provider and page broadcasts are a separate companion-app interface; their permission model is unchanged by this refactor. Single-screen devices open the same module host in a manually opened bottom sheet through Links or Settings. The selector exposes Links and Settings, with Current site inside Settings; Close tools, Back or dismissal closes the host and its observers. Foldable in-window placement retains the existing Link Navigator UI. See the [shared Settings implementation](reusable_settings_module.md).
+The built-in modules run in process. The exported Content Provider and page broadcasts provide a separate companion-app interface with their own permission model. Single-screen devices open the shared module host in a bottom sheet through Modules or a dedicated tool shortcut. Current site is inside Settings. Close tools, Back or dismissal closes the host and its observers. Foldable in-window placement retains the existing Link Navigator UI. See the [shared Settings implementation](reusable_settings_module.md).
 
 ## Site controls window recovery
 
@@ -63,7 +63,9 @@ Source files live in `app/src/main/java/com/squirrelly/slimbrowser/ui/bottomscre
 | `SettingsModule` / `SettingsContent` | Shared browser-wide Settings, Current site section, updater and dialog ownership |
 | `SiteControlsView` | Existing independent engine controls, scoped policies and observed resources inside Settings |
 
-The selector is hidden with one registered module. With multiple modules, a spinner lists their localized titles. IDs must be nonblank and unique; an unknown saved ID falls back to the first registered module. Only the selected module is mounted.
+The selector is hidden with one registered module. With multiple modules, the toolbar shows the active title and opens a shared grid of icon-and-label tiles. Opening the grid retains the active module's mount. Selecting another tile closes the grid and replaces the mount. IDs must be nonblank and unique, and an unknown saved ID falls back to the first registered module. The Thor and single-screen sheet expose the same module IDs. Selecting Browse on one display explains that it requires a second display.
+
+Thor and Pixel testing confirmed that the shared grid opens and switches modules on both display configurations. The release build and targeted host, presentation, and sheet tests passed.
 
 Site controls receives an injected profile command facade, observable tab/page context, and
 a reload callback. It does not own the WebView. Its view has a per-mount lifecycle and is
@@ -195,7 +197,7 @@ Thor testing confirmed the wider Speed button and the filled states for open Spe
 
 Playback, Tabs, and History use the shared Compose `ModuleButton` for action-button pressed fills. Playback's custom Play/Pause and Mute controls reuse the same feedback state. Settings retains native buttons with pressed-fill colors in its shared action style. Persistent filled states still indicate open menus or active controls, while ordinary taps briefly show feedback.
 
-The shared module header includes a device-format clock and a Default button with a circled checkmark. Selecting Default saves the current module as the startup default for future browser sessions. Switching modules during a session keeps the existing selection behavior. Explicit module shortcuts, including Links on a single-screen device, continue to open the requested module. The preference is shared between regular and incognito windows and does not store browsing data.
+The shared module header includes a device-format clock, battery status, and a Default button with a circled checkmark. Narrow headers place the clock, battery, and Default on a separate row to keep the module selector visible. Selecting Default saves the current module as the startup default for future browser sessions. The top-bar Modules button opens the session's last active module, starting with the default on a fresh launch. Dedicated tool shortcuts continue to open the requested module. The preference is shared between regular and incognito windows.
 
 Thor testing confirmed the Quality selector and initial Playback button feedback. Quality choices are exposed for compatible JWPlayer instances in the selected video frame. Thor testing confirmed the expanded shared feedback, header clock, and startup-default preference. Debug and instrumentation APK compilation and targeted host, Settings, and lifecycle regression tests pass. The host regression verifies saving the default and retaining it when selecting another module.
 

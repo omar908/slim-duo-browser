@@ -44,6 +44,7 @@ internal class BrowseModule(
 ) : BottomScreenModule, AutoCloseable {
     override val id = ID
     override val titleRes = R.string.bottom_screen_browse
+    override val iconRes = R.drawable.ic_module_browse
 
     @Volatile private var page = BrowserPageContext(null, null)
     private var root: FrameLayout? = null
@@ -286,4 +287,20 @@ internal class BrowseModule(
     }
 
     companion object { const val ID = "browse" }
+}
+
+internal object SingleDisplayBrowseModule : BottomScreenModule {
+    override val id = BrowseModule.ID
+    override val titleRes = R.string.bottom_screen_browse
+    override val iconRes = R.drawable.ic_module_browse
+
+    override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
+                            services: BottomScreenServices): View = android.widget.TextView(context).apply {
+        setText(R.string.bottom_screen_browse_requires_secondary)
+        setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_text))
+        textSize = 16f
+        gravity = android.view.Gravity.CENTER
+        val padding = (16 * resources.displayMetrics.density).toInt()
+        setPadding(padding, padding, padding, padding)
+    }
 }

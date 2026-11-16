@@ -4,6 +4,7 @@ import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import androidx.annotation.StringRes
+import androidx.annotation.DrawableRes
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.MutableLiveData
@@ -32,6 +33,7 @@ interface BottomScreenServices {
 interface BottomScreenModule {
     val id: String
     @get:StringRes val titleRes: Int
+    @get:DrawableRes val iconRes: Int get() = com.squirrelly.slimbrowser.R.drawable.ic_modules
 
     /** Use the supplied display-themed context and observe only with this mount's owner. */
     fun createView(
