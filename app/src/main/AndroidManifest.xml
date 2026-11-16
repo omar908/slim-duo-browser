@@ -31,6 +31,18 @@
         </activity>
         
         <activity
+            android:name=".ui.bottomscreen.MyAnimeListCallbackActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="com.squirrelly.slimbrowser" android:host="myanimelist-auth" />
+            </intent-filter>
+        </activity>
+
+        <activity
             android:name=".ui.SettingsActivity"
             android:label="Settings"
             android:theme="@style/Theme.SlimBrowser" />

@@ -267,3 +267,17 @@ Both screens also offer **Copy link text** when WebView supplies a nonblank labe
 Both regular browser screens record visits in the same History list and retain separate Back and Forward stacks. Incognito uses its existing private History. On the dedicated display, **Open below** on a History entry opens it in Browse.
 
 Thor testing confirmed shared History and the saved-page Shortcuts grid. Tap a tile to open below, or long-press for Open above, Edit, Pin or Unpin, and Delete. Saved labels and URLs persist. The icon cache reuses favicons supplied by either regular WebView during browsing and uses a generic fallback when an icon is missing. Incognito displays an unavailable message and does not load saved shortcuts.
+
+## MyAnimeList Tracker
+
+**Shortcuts → Tracker** connects to MyAnimeList through a browser-owned Android Custom Tab. The registered Android client uses the authorization-code flow with PKCE and returns to SlimBrowser through `com.squirrelly.slimbrowser://myanimelist-auth`. The client ID identifies the app, and the token exchange and refresh use no client secret. Access and refresh tokens are encrypted with Android Keystore and kept in the regular browser's local app storage. **Disconnect** clears the local connection.
+
+**Watching** reads the account's Watching list. **Search & add** searches MyAnimeList by title and can add an entry as Watching. **Update episodes** saves the entered episode count for the selected title and displays the count returned by MyAnimeList. List reads begin when Tracker opens. Episode updates require an explicit save.
+
+Thor testing verified sign-in and immediate token refresh with the newly registered Android client. A second Thor test verified the Custom Tab handoff, Watching, title search, adding an entry, saving episode counts, and remaining connected after fully closing and reopening the app. Mocked API tests cover the token requests, Watching and search responses, and the distinct add and episode-update payloads. The release build and targeted tests passed.
+
+Tracker offers text-first **Minimal** and poster-based **Full** views with the same **Watching**, **Search**, and **Discover** actions. Watching sorts by the most recently updated entry. The episode controls stage a count and show the difference from the saved count before sending an explicit update. Discover starts with the current season by popularity and loads the season's pages before applying the selected genre. Search and Discover support **Add as Watching** and **Plan to Watch**, and opening a title shows its details.
+
+Thor testing confirmed that a staged episode count survives a switch between Minimal and Full, and that returning from details preserves the Discover genre filter and scroll position. The release build and targeted tests passed, including mocked seasonal pagination, show details, and list updates.
+
+Tracker retains its selected tab, open show, filters, scroll positions, and episode drafts across module switches and backgrounding within the same browser session. Thor testing confirmed that Tracker resumes where it was left and that prefilled text fields show edits while typing. Show details also supports list status changes and a separate **Remove from My List** action with confirmation.
