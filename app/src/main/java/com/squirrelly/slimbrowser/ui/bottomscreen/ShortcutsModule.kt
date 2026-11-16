@@ -24,7 +24,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -41,34 +43,37 @@ internal class ShortcutsModule(
 ) : BottomScreenModule {
     override val id = ID
     override val titleRes = R.string.shortcut_title
+    private val trackerNavigation by lazy { TrackerNavigationState() }
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View =
         moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
             if (incognito) Text(stringResource(R.string.shortcut_incognito), Modifier.padding(16.dp))
-            else ShortcutGrid(store(), currentPage, lowerPage, services)
+            else ShortcutGrid(store(), currentPage, lowerPage, services, trackerNavigation)
         }
 
     companion object { const val ID = "shortcuts" }
 }
 
-private data class ShortcutDraft(val id: String?, val title: String, val url: String, val kind: ShortcutKind)
+private data class ShortcutDraft(val id: String?, val title: TextFieldValue, val url: TextFieldValue, val kind: ShortcutKind) {
+    constructor(id: String?, title: String, url: String, kind: ShortcutKind) :
+        this(id, TextFieldValue(title), TextFieldValue(url), kind)
+}
 private data class ShortcutSearch(
     val shortcut: SavedShortcut,
     val above: Boolean,
-    val query: String = "",
+    val query: TextFieldValue = TextFieldValue(),
     val clipboardEmpty: Boolean = false
 )
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, String>,
-                         lowerPage: () -> Pair<String, String>?, services: BottomScreenServices) {
+                         lowerPage: () -> Pair<String, String>?, services: BottomScreenServices,
+                         trackerNavigation: TrackerNavigationState) {
     val shortcuts by store.shortcuts.collectAsState()
     val context = LocalContext.current
-    var tracker by remember {
-        mutableStateOf(MyAnimeListTracker.result.value.let { it.signingIn || it.busy || it.account != null || it.error != null })
-    }
+    var tracker by trackerNavigation::visible
     val icons by store.iconRevision.collectAsState()
     var draft by remember { mutableStateOf<ShortcutDraft?>(null) }
     var kind by remember { mutableStateOf(ShortcutKind.PAGE) }
@@ -102,7 +107,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
             }
         } else if (query != null) {
             Text(query.shortcut.title, style = MaterialTheme.typography.titleMedium)
-            val target = shortcutSearchUrl(query.shortcut.url, query.query)
+            val target = shortcutSearchUrl(query.shortcut.url, query.query.text)
             fun submit(url: String) {
                 search = null
                 open(url, query.above)
@@ -116,7 +121,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 }
                 val pastedTarget = if (submitImmediately) shortcutSearchUrl(query.shortcut.url, text) else null
                 if (pastedTarget != null) submit(pastedTarget)
-                else search = query.copy(query = text, clipboardEmpty = false)
+                else search = query.copy(query = TextFieldValue(text, TextRange(text.length)), clipboardEmpty = false)
             }
             OutlinedTextField(query.query, { search = query.copy(query = it, clipboardEmpty = false) },
                 label = { Text(stringResource(R.string.shortcut_query)) }, singleLine = true,
@@ -152,7 +157,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModuleButton(onClick = { draft = null; invalidUrl = false }) { Text(stringResource(android.R.string.cancel)) }
                 ModuleButton(onClick = {
-                    if (store.save(edit.id, edit.title, edit.url, edit.kind)) draft = null else invalidUrl = true
+                    if (store.save(edit.id, edit.title.text, edit.url.text, edit.kind)) draft = null else invalidUrl = true
                 }) { Text(stringResource(R.string.shortcut_save)) }
             }
         } else {
@@ -167,7 +172,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 })
             }
             if (tracker) {
-                MyAnimeListTrackerPanel()
+                MyAnimeListTrackerPanel(trackerNavigation)
                 return@Column
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

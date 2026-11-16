@@ -142,17 +142,25 @@ internal object MyAnimeListTracker {
     fun save(anime: TrackedAnime, watched: Int?, status: String? = null) {
         runRequest { state ->
             val saved = authenticated { token -> api.update(token, anime, watched, status) }
-            fun TrackedAnime.withProgress() =
-                if (id == saved.id) copy(watched = saved.watched, status = saved.status) else this
-            val watching = when {
-                saved.status != "watching" -> state.watching.filterNot { it.id == saved.id }
-                else -> listOf(saved) + state.watching.filterNot { it.id == saved.id }
-            }
-            state.copy(watching = watching,
-                searchResults = state.searchResults?.map { it.withProgress() },
-                seasonal = state.seasonal.map { it.withProgress() },
-                details = state.details?.withProgress())
+            state.withListEntry(saved)
         }
+    }
+
+    fun remove(anime: TrackedAnime) = runRequest { state ->
+        authenticated { token -> api.remove(token, anime.id) }
+        state.withListEntry(anime.copy(watched = 0, status = null))
+    }
+
+    private fun State.withListEntry(saved: TrackedAnime): State {
+        fun TrackedAnime.withProgress() =
+            if (id == saved.id) copy(watched = saved.watched, status = saved.status) else this
+        val remaining = watching.filterNot { it.id == saved.id }
+        val updated = if (saved.status == "watching") listOf(saved) + remaining else remaining
+        return copy(watching = updated,
+            nextOffset = nextOffset?.let { it + updated.size - watching.size },
+            searchResults = searchResults?.map { it.withProgress() },
+            seasonal = seasonal.map { it.withProgress() },
+            details = details?.withProgress())
     }
 
     fun disconnect() {
@@ -334,7 +342,7 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
             if (status != null) add("status", status)
             if (watched != null) add("num_watched_episodes", watched.toString())
         }.build()
-        val request = authorized(token).url("https://api.myanimelist.net/v2/anime/${anime.id}/my_list_status")
+        val request = listStatusRequest(token, anime.id)
             .patch(body).build()
         val data = request("Save progress", request)
         val saved = data.optInt("num_episodes_watched", -1)
@@ -343,16 +351,27 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
         return anime.copy(watched = saved, status = savedStatus)
     }
 
+    fun remove(token: String, id: Int) {
+        execute("Remove from My List", listStatusRequest(token, id).delete().build()) { }
+    }
+
+    private fun listStatusRequest(token: String, id: Int) =
+        authorized(token).url("https://api.myanimelist.net/v2/anime/$id/my_list_status")
+
     private fun authorized(token: String) = Request.Builder().header("Authorization", "Bearer $token")
 
     private fun field(data: JSONObject, key: String, step: String): String =
         data.optString(key).takeIf { it.isNotBlank() } ?: throw Failure("$step returned an incomplete response.")
 
-    private fun request(step: String, request: Request): JSONObject {
+    private fun request(step: String, request: Request): JSONObject = execute(step, request) {
+        JSONObject(it.body?.string().orEmpty())
+    }
+
+    private fun <T> execute(step: String, request: Request, read: (okhttp3.Response) -> T): T {
         try {
             http.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) throw Failure("$step failed (HTTP ${response.code}).", response.code)
-                return JSONObject(response.body?.string().orEmpty())
+                return read(response)
             }
         } catch (_: java.io.IOException) {
             throw Failure("$step could not reach MyAnimeList.")

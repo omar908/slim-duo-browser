@@ -6,7 +6,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -18,38 +18,77 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.squirrelly.slimbrowser.R
 import kotlinx.coroutines.launch
 
-private enum class TrackerTab(val label: Int) {
+internal enum class TrackerTab(val label: Int) {
     WATCHING(R.string.shortcut_tracker_watching), SEARCH(R.string.shortcut_search_tab), DISCOVER(R.string.tracker_discover)
 }
 
-private data class EpisodeDraft(val baseline: Int, val text: String)
+internal data class EpisodeDraft(val baseline: Int, val input: TextFieldValue)
+
+// Owned by ShortcutsModule so closing a presentation or switching modules can dispose the view.
+internal class TrackerNavigationState {
+    var visible by mutableStateOf(false)
+    var tab by mutableStateOf(TrackerTab.WATCHING)
+    var query by mutableStateOf(TextFieldValue())
+    var genre by mutableStateOf<String?>(null)
+    var selected by mutableStateOf<TrackedAnime?>(null)
+        private set
+    val drafts = mutableStateMapOf<Int, EpisodeDraft>()
+    private var listPositions = TrackerTab.entries.associateWith { LazyListState() }
+    var detailsPosition = LazyListState()
+        private set
+    private var account: String? = null
+
+    fun position(tab: TrackerTab): LazyListState = listPositions.getValue(tab)
+
+    fun openDetails(anime: TrackedAnime) {
+        detailsPosition = LazyListState()
+        selected = anime
+    }
+
+    fun closeDetails() {
+        selected = null
+    }
+
+    fun bindAccount(name: String?) {
+        if (account != null && account != name) {
+            tab = TrackerTab.WATCHING
+            query = TextFieldValue()
+            genre = null
+            closeDetails()
+            drafts.clear()
+            listPositions = TrackerTab.entries.associateWith { LazyListState() }
+            detailsPosition = LazyListState()
+        }
+        account = name
+    }
+}
 
 @Composable
-internal fun MyAnimeListTrackerPanel() {
+internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
     val context = LocalContext.current
     val state by MyAnimeListTracker.result.collectAsState()
     val preferences = remember(context) {
         context.applicationContext.getSharedPreferences("myanimelist_tracker", Context.MODE_PRIVATE)
     }
     var full by remember { mutableStateOf(preferences.getBoolean("full_view", false)) }
-    var tab by remember { mutableStateOf(TrackerTab.WATCHING) }
-    var query by remember { mutableStateOf("") }
-    var genre by remember { mutableStateOf<String?>(null) }
-    var selected by remember { mutableStateOf<TrackedAnime?>(null) }
-    val drafts = remember(state.account) { mutableStateMapOf<Int, EpisodeDraft>() }
-    val watchingScroll = rememberLazyListState()
-    val searchScroll = rememberLazyListState()
-    val discoverScroll = rememberLazyListState()
+    var tab by navigation::tab
+    var query by navigation::query
+    var genre by navigation::genre
+    val drafts = navigation.drafts
     val uiScope = rememberCoroutineScope()
     val account = state.account
     LaunchedEffect(Unit) { MyAnimeListTracker.restore(context) }
     LaunchedEffect(account) {
+        navigation.bindAccount(account)
         if (account != null && !state.loadedWatching) MyAnimeListTracker.refreshWatching()
     }
     LaunchedEffect(tab, account, state.busy) {
@@ -69,11 +108,19 @@ internal fun MyAnimeListTrackerPanel() {
         return
     }
 
-    val openDetails = selected
+    val openDetails = navigation.selected
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
-        if (openDetails == null) Text(account, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium)
-        else ModuleButton(onClick = { selected = null }) { Text(stringResource(R.string.tracker_back)) }
+        if (openDetails == null) {
+            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text(account, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ModuleButton(enabled = !state.busy, onClick = {
+                    MyAnimeListTracker.disconnect()
+                }) { Text(stringResource(R.string.shortcut_tracker_disconnect)) }
+            }
+        } else ModuleButton(onClick = navigation::closeDetails) { Text(stringResource(R.string.tracker_back)) }
         TrackerMenu(stringResource(if (full) R.string.tracker_full else R.string.tracker_minimal)) { close ->
             DropdownMenuItem(text = { Text(stringResource(R.string.tracker_minimal)) }, onClick = {
                 full = false
@@ -85,35 +132,29 @@ internal fun MyAnimeListTrackerPanel() {
                 preferences.edit().putBoolean("full_view", true).apply()
                 close()
             })
-            if (openDetails == null) DropdownMenuItem(
-                enabled = !state.busy,
-                text = { Text(stringResource(R.string.shortcut_tracker_disconnect)) },
-                onClick = {
-                    close()
-                    tab = TrackerTab.WATCHING
-                    query = ""
-                    genre = null
-                    MyAnimeListTracker.disconnect()
-                }
-            )
         }
     }
 
     if (openDetails != null) {
         val details = state.details?.takeIf { it.id == openDetails.id }
         val anime = details ?: openDetails
+        LaunchedEffect(details?.id, details?.status) {
+            if (details != null && details.status == null) drafts.remove(details.id)
+        }
         key(anime.id) {
-            ModuleScrollableList(Modifier.fillMaxSize()) {
+            ModuleScrollableList(Modifier.fillMaxSize(), navigation.detailsPosition) {
                 item {
                     TrackerEntry(anime, full, state.busy || details == null, drafts[anime.id], { drafts[anime.id] = it })
                 }
                 if (details != null) item {
                     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (details.status != null) TrackerStatusEditor(details, state.busy)
                         val season = details.season.replaceFirstChar { it.titlecase() }
                         if (season.isNotBlank() && details.year > 0) Text("$season ${details.year}")
                         if (details.airing.isNotBlank()) Text(animeStatusLabel(details.airing))
                         if (details.genres.isNotEmpty()) Text(details.genres.joinToString(" · "))
                         Text(details.synopsis.ifBlank { stringResource(R.string.tracker_no_synopsis) })
+                        if (details.status != null) TrackerRemoveEntry(details, state.busy)
                     }
                 } else if (!state.busy) item {
                     ModuleButton(onClick = { MyAnimeListTracker.details(anime.id) }) {
@@ -132,11 +173,7 @@ internal fun MyAnimeListTrackerPanel() {
     }
 
     val season = state.season ?: AnimeSeason.current()
-    val scroll = when (tab) {
-        TrackerTab.WATCHING -> watchingScroll
-        TrackerTab.SEARCH -> searchScroll
-        TrackerTab.DISCOVER -> discoverScroll
-    }
+    val scroll = navigation.position(tab)
     val entries = when (tab) {
         TrackerTab.WATCHING -> state.watching
         TrackerTab.SEARCH -> state.searchResults.orEmpty()
@@ -151,17 +188,17 @@ internal fun MyAnimeListTrackerPanel() {
                     Text(stringResource(R.string.shortcut_tracker_refresh))
                 }
                 TrackerTab.SEARCH -> TrackerSearch(query, state.busy, { query = it }) {
-                    uiScope.launch { searchScroll.scrollToItem(0) }
+                    uiScope.launch { scroll.scrollToItem(0) }
                     MyAnimeListTracker.search(it)
                 }
                 TrackerTab.DISCOVER -> DiscoverFilters(season, state.seasonal, genre, state.busy,
                     onSeason = {
                         genre = null
-                        uiScope.launch { discoverScroll.scrollToItem(0) }
+                        uiScope.launch { scroll.scrollToItem(0) }
                         MyAnimeListTracker.discover(it)
                     }, onGenre = {
                         genre = it
-                        uiScope.launch { discoverScroll.scrollToItem(0) }
+                        uiScope.launch { scroll.scrollToItem(0) }
                     })
             }
         }
@@ -174,7 +211,7 @@ internal fun MyAnimeListTrackerPanel() {
         }
         items(entries, key = { it.id }) { anime ->
             TrackerEntry(anime, full, state.busy, drafts[anime.id], { drafts[anime.id] = it }) {
-                selected = anime
+                navigation.openDetails(anime)
                 MyAnimeListTracker.details(anime.id)
             }
         }
@@ -188,7 +225,49 @@ internal fun MyAnimeListTrackerPanel() {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TrackerSearch(query: String, busy: Boolean, setQuery: (String) -> Unit, submit: (String) -> Unit) {
+private fun TrackerRemoveEntry(anime: TrackedAnime, busy: Boolean) {
+    var confirming by remember(anime.id) { mutableStateOf(false) }
+    if (confirming) {
+        Text(stringResource(R.string.tracker_remove_confirm_title, anime.title),
+            style = MaterialTheme.typography.titleSmall)
+        Text(stringResource(R.string.tracker_remove_confirm_message))
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            ModuleButton(onClick = { confirming = false }) { Text(stringResource(android.R.string.cancel)) }
+            ModuleButton(enabled = !busy, onClick = {
+                confirming = false
+                MyAnimeListTracker.remove(anime)
+            }) { Text(stringResource(R.string.tracker_remove)) }
+        }
+    } else {
+        ModuleButton(enabled = !busy, onClick = { confirming = true }) {
+            Text(stringResource(R.string.tracker_remove), color = MaterialTheme.colorScheme.error)
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TrackerStatusEditor(anime: TrackedAnime, busy: Boolean) {
+    val current = anime.status ?: return
+    var draft by remember(anime.id, current) { mutableStateOf(current) }
+    Text(stringResource(R.string.tracker_list_status), style = MaterialTheme.typography.titleSmall)
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        TrackerMenu(animeStatusLabel(draft), enabled = !busy) { close ->
+            listOf("watching", "completed", "on_hold", "dropped", "plan_to_watch").forEach { status ->
+                DropdownMenuItem(text = { Text(animeStatusLabel(status)) }, onClick = { draft = status; close() })
+            }
+        }
+        if (draft != current) {
+            ModuleButton(enabled = !busy, onClick = { MyAnimeListTracker.save(anime, null, draft) }) {
+                Text(stringResource(R.string.tracker_save_status))
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TrackerSearch(query: TextFieldValue, busy: Boolean, setQuery: (TextFieldValue) -> Unit, submit: (String) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     var emptyClipboard by remember { mutableStateOf(false) }
@@ -202,7 +281,7 @@ private fun TrackerSearch(query: String, busy: Boolean, setQuery: (String) -> Un
         val text = clip?.takeIf { it.itemCount > 0 }?.getItemAt(0)?.text?.toString()?.trim()
         emptyClipboard = text.isNullOrEmpty()
         if (!text.isNullOrEmpty()) {
-            setQuery(text)
+            setQuery(TextFieldValue(text, TextRange(text.length)))
             if (searchNow) search(text)
         }
     }
@@ -210,10 +289,10 @@ private fun TrackerSearch(query: String, busy: Boolean, setQuery: (String) -> Un
         OutlinedTextField(query, { setQuery(it); emptyClipboard = false }, modifier = Modifier.fillMaxWidth(),
             singleLine = true, label = { Text(stringResource(R.string.shortcut_tracker_title_query)) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { search(query) }))
+            keyboardActions = KeyboardActions(onSearch = { search(query.text) }))
         if (emptyClipboard) Text(stringResource(R.string.shortcut_clipboard_empty))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            ModuleButton(enabled = !busy && query.isNotBlank(), onClick = { search(query) }) {
+            ModuleButton(enabled = !busy && query.text.isNotBlank(), onClick = { search(query.text) }) {
                 Text(stringResource(R.string.shortcut_search_tab))
             }
             ModuleButton(enabled = !busy, onClick = { paste(false) }) { Text(stringResource(R.string.shortcut_paste)) }
@@ -270,21 +349,18 @@ private fun TrackerMenu(label: String, enabled: Boolean = true,
 @Composable
 private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draft: EpisodeDraft?,
                          setDraft: (EpisodeDraft) -> Unit, openDetails: (() -> Unit)? = null) {
-    val row: @Composable () -> Unit = {
+    val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = if (full) 10.dp else 0.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val titleClick = if (openDetails != null) Modifier.clickable(enabled = !busy, onClick = openDetails)
                 else Modifier
-            Row(Modifier.fillMaxWidth().then(titleClick).padding(vertical = 4.dp),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                if (full) TrackerPoster(anime.poster)
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(anime.title, style = if (full) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
-                    val metadata = listOfNotNull(anime.year.takeIf { it > 0 }?.toString(),
-                        anime.total.takeIf { it > 0 }?.let { stringResource(R.string.tracker_episode_total, it) },
-                        anime.status?.let { animeStatusLabel(it) })
-                    if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                }
+            Column(Modifier.fillMaxWidth().then(titleClick).padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(anime.title, style = if (full) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
+                val metadata = listOfNotNull(anime.year.takeIf { it > 0 }?.toString(),
+                    anime.total.takeIf { it > 0 }?.let { stringResource(R.string.tracker_episode_total, it) },
+                    anime.status?.let { animeStatusLabel(it) })
+                if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
             }
             if (anime.status == null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -298,9 +374,18 @@ private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draf
             } else EpisodeControls(anime, busy, draft, setDraft)
         }
     }
-    if (full) Card(Modifier.fillMaxWidth().padding(vertical = 4.dp), content = { row() })
-    else {
-        row()
+    if (full) Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        Box(Modifier.fillMaxWidth()) {
+            val posterWidth = 86.dp
+            Box(Modifier.fillMaxWidth().heightIn(min = 114.dp).padding(start = posterWidth)) { body() }
+            Box(Modifier.matchParentSize()) {
+                val posterClick = if (openDetails != null) Modifier.clickable(enabled = !busy, onClick = openDetails)
+                    else Modifier
+                TrackerPoster(anime.poster, Modifier.width(posterWidth).fillMaxHeight().then(posterClick))
+            }
+        }
+    } else {
+        body()
         Divider()
     }
 }
@@ -308,32 +393,38 @@ private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draf
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDraft?, setDraft: (EpisodeDraft) -> Unit) {
-    val text = draft?.takeIf { it.baseline == anime.watched }?.text ?: anime.watched.toString()
+    val saved = anime.watched.toString()
+    val input = draft?.takeIf { it.baseline == anime.watched }?.input ?: TextFieldValue(saved, TextRange(saved.length))
+    val text = input.text
     val count = text.toIntOrNull()
     val max = anime.total.takeIf { it > 0 } ?: Int.MAX_VALUE
     val diff = count?.minus(anime.watched)
     val focus = LocalFocusManager.current
-    fun stage(value: String) = setDraft(EpisodeDraft(anime.watched, value))
+    fun stage(value: TextFieldValue) = setDraft(EpisodeDraft(anime.watched, value))
+    fun stageCount(value: Int) {
+        val digits = value.toString()
+        stage(TextFieldValue(digits, TextRange(digits.length)))
+    }
     Text(if (anime.total > 0) stringResource(R.string.shortcut_tracker_progress_total, anime.watched, anime.total)
         else stringResource(R.string.shortcut_tracker_progress, anime.watched))
-    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-        ModuleButton(enabled = !busy && count != null && count > 0, onClick = { count?.let { stage((it - 1).toString()) } }) {
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        ModuleButton(enabled = !busy && count != null && count > 0, onClick = { count?.let { stageCount(it - 1) } }) {
             Text("−")
         }
-        OutlinedTextField(text, { value -> if (value.length <= 10 && value.all(Char::isDigit)) stage(value) },
+        OutlinedTextField(input, { value -> if (value.text.length <= 10 && value.text.all(Char::isDigit)) stage(value) },
             modifier = Modifier.width(82.dp), enabled = !busy, singleLine = true,
             label = { Text(stringResource(R.string.tracker_count)) },
             isError = count != null && count > max,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
-        ModuleButton(enabled = !busy && count != null && count < max, onClick = { count?.let { stage((it + 1).toString()) } }) {
+        ModuleButton(enabled = !busy && count != null && count < max, onClick = { count?.let { stageCount(it + 1) } }) {
             Text("+")
         }
         if (diff != null && diff != 0) {
             Text(if (diff > 0) "+$diff" else "−${-diff}", color = MaterialTheme.colorScheme.primary)
         }
     }
-    if (text != anime.watched.toString()) {
+    if (text != saved) {
         ModuleButton(enabled = !busy && count != null && count in 0..max && diff != 0, onClick = {
             focus.clearFocus()
             count?.let { MyAnimeListTracker.save(anime, it) }
@@ -357,12 +448,11 @@ private fun animeStatusLabel(status: String): String = when (status) {
 }
 
 @Composable
-private fun TrackerPoster(url: String?) {
+private fun TrackerPoster(url: String?, modifier: Modifier) {
     val bitmap by produceState(initialValue = null as android.graphics.Bitmap?, url) {
         value = url?.let { MyAnimeListPosters.load(it) }
     }
     val image = bitmap
-    val size = Modifier.width(52.dp).height(74.dp)
-    if (image != null) Image(image.asImageBitmap(), contentDescription = null, modifier = size, contentScale = ContentScale.Crop)
-    else Surface(size, shape = MaterialTheme.shapes.small, color = MaterialTheme.colorScheme.surfaceVariant) {}
+    if (image != null) Image(image.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
+    else Surface(modifier, color = MaterialTheme.colorScheme.surfaceVariant) {}
 }

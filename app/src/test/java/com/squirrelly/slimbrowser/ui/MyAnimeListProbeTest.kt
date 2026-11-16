@@ -11,6 +11,7 @@ import okhttp3.Response
 import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -19,6 +20,29 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class MyAnimeListProbeTest {
+    @Test fun removalUsesAuthenticatedDeleteAndAcceptsEmptySuccessResponses() {
+        val requests = mutableListOf<Request>()
+        val codes = listOf(200, 204, 403)
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val code = codes[requests.lastIndex]
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(code).message("Test response")
+                .body((if (code == 200) "[]" else "").toResponseBody()).build()
+        }.build()
+        val api = MyAnimeListApi(client)
+        api.remove("access", 42)
+        api.remove("access", 42)
+        val failure = assertThrows(MyAnimeListApi.Failure::class.java) { api.remove("access", 42) }
+        assertEquals(403, failure.httpCode)
+        requests.forEach {
+            assertEquals("DELETE", it.method)
+            assertEquals("/v2/anime/42/my_list_status", it.url.encodedPath)
+            assertEquals("Bearer access", it.header("Authorization"))
+        }
+    }
+
     @Test fun checksAccountBeforeAndAfterSecretlessRefresh() {
         val requests = mutableListOf<Request>()
         val responses = listOf(
@@ -103,7 +127,8 @@ class MyAnimeListProbeTest {
                 "start_season":{"season":"winter","year":2026},"num_episodes":12,
                 "main_picture":{"medium":"https://cdn.myanimelist.net/poster.jpg"},
                 "my_list_status":{"status":"watching","num_episodes_watched":7}}""",
-            """{"status":"plan_to_watch","num_episodes_watched":0}"""
+            """{"status":"plan_to_watch","num_episodes_watched":0}""",
+            """{"status":"dropped","num_episodes_watched":7}"""
         )
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
@@ -127,5 +152,9 @@ class MyAnimeListProbeTest {
         assertEquals("https://cdn.myanimelist.net/poster.jpg", details.poster)
         assertEquals("plan_to_watch", api.update("access", anime[0], null, "plan_to_watch").status)
         assertEquals(mapOf("status" to "plan_to_watch"), formFields(requests[3]))
+        val dropped = api.update("access", details, null, "dropped")
+        assertEquals("dropped", dropped.status)
+        assertEquals(7, dropped.watched)
+        assertEquals(mapOf("status" to "dropped"), formFields(requests[4]))
     }
 }
