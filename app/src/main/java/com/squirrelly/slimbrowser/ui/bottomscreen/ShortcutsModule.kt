@@ -44,13 +44,12 @@ internal class ShortcutsModule(
     override val id = ID
     override val titleRes = R.string.shortcut_title
     override val iconRes = R.drawable.ic_module_shortcuts
-    private val trackerNavigation by lazy { TrackerNavigationState() }
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View =
         moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
             if (incognito) Text(stringResource(R.string.shortcut_incognito), Modifier.padding(16.dp))
-            else ShortcutGrid(store(), currentPage, lowerPage, services, trackerNavigation)
+            else ShortcutGrid(store(), currentPage, lowerPage, services)
         }
 
     companion object { const val ID = "shortcuts" }
@@ -70,11 +69,9 @@ private data class ShortcutSearch(
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, String>,
-                         lowerPage: () -> Pair<String, String>?, services: BottomScreenServices,
-                         trackerNavigation: TrackerNavigationState) {
+                         lowerPage: () -> Pair<String, String>?, services: BottomScreenServices) {
     val shortcuts by store.shortcuts.collectAsState()
     val context = LocalContext.current
-    var tracker by trackerNavigation::visible
     val icons by store.iconRevision.collectAsState()
     var draft by remember { mutableStateOf<ShortcutDraft?>(null) }
     var kind by remember { mutableStateOf(ShortcutKind.PAGE) }
@@ -162,19 +159,12 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 }) { Text(stringResource(R.string.shortcut_save)) }
             }
         } else {
-            TabRow(selectedTabIndex = if (tracker) ShortcutKind.entries.size else kind.ordinal) {
+            TabRow(selectedTabIndex = kind.ordinal) {
                 ShortcutKind.entries.forEach { tab ->
-                    Tab(selected = !tracker && kind == tab, onClick = { tracker = false; kind = tab; menuId = null }, text = {
+                    Tab(selected = kind == tab, onClick = { kind = tab; menuId = null }, text = {
                         Text(stringResource(if (tab == ShortcutKind.PAGE) R.string.shortcut_pages_tab else R.string.shortcut_search_tab))
                     })
                 }
-                Tab(selected = tracker, onClick = { tracker = true; menuId = null }, text = {
-                    Text(stringResource(R.string.shortcut_tracker_tab))
-                })
-            }
-            if (tracker) {
-                MyAnimeListTrackerPanel(trackerNavigation)
-                return@Column
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModuleButton(onClick = {

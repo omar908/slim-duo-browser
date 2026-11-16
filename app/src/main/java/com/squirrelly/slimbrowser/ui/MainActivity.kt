@@ -35,6 +35,7 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.BrowseModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.SingleDisplayBrowseModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutStore
 import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutsModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTrackerModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
@@ -122,7 +123,8 @@ open class MainActivity : AppCompatActivity() {
             HistoryModule({ historyManager }, this),
             ShortcutsModule({ shortcutStore }, isIncognito, {
                 webView.title.orEmpty() to webView.url.orEmpty()
-            }, { browseModule?.currentPage() }, this))
+            }, { browseModule?.currentPage() }, this),
+            MyAnimeListTrackerModule(isIncognito, this))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -1515,6 +1517,14 @@ open class MainActivity : AppCompatActivity() {
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         } else {
             window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
+    override fun onPostResume() {
+        super.onPostResume()
+        if (!isIncognito && intent.action == MyAnimeListTrackerModule.ACTION_RETURN) {
+            intent.action = null
+            openToolsModule(MyAnimeListTrackerModule.ID)
         }
     }
 

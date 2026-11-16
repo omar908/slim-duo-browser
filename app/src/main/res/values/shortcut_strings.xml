@@ -16,7 +16,8 @@
     <string name="shortcut_delete">Delete</string>
     <string name="shortcut_pages_tab">Pages</string>
     <string name="shortcut_search_tab">Search</string>
-    <string name="shortcut_tracker_tab">Tracker</string>
+    <string name="tracker_module_title">MyAnimeList Tracker</string>
+    <string name="tracker_module_incognito">MyAnimeList Tracker is unavailable in incognito.</string>
     <string name="shortcut_tracker_title">MyAnimeList</string>
     <string name="shortcut_tracker_sign_in">Finish signing in to MyAnimeList in your browser.</string>
     <string name="shortcut_tracker_connect">Connect MyAnimeList</string>

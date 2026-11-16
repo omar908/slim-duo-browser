@@ -129,7 +129,7 @@ class BottomScreenModuleHostTest {
             val toolbar = header.getChildAt(0) as ViewGroup
             val selector = toolbar.getChildAt(0)
             assertEquals(2, header.childCount)
-            assertTrue(selector.measuredWidth >= width / 2)
+            assertTrue(selector.measuredWidth in 1 until width / 2)
             assertEquals(context.getString(R.string.bottom_screen_module_selector, "Links"), selector.contentDescription)
             val content = host.getChildAt(1) as ViewGroup
             val mounted = content.getChildAt(0)
@@ -154,6 +154,21 @@ class BottomScreenModuleHostTest {
         val matches = arrayListOf<View>()
         findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
         return matches.filterIsInstance<TextView>().single { it.text.toString() == text }
+    }
+
+    @Test fun tileOrderPersistsWithNewAndRemovedModulesAndKeepsDefault() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        val preferences = ModulePreferences(context)
+        preferences.defaultModule = "settings"
+        val original = listOf("links", "settings", "browse", MyAnimeListTrackerModule.ID)
+        val moved = moveModuleTile(original, MyAnimeListTrackerModule.ID, "settings")
+        assertEquals(listOf("links", MyAnimeListTrackerModule.ID, "settings", "browse"), moved)
+        preferences.saveOrder(moved)
+        val reopened = ModulePreferences(context)
+        assertEquals(moved, reopened.orderedIds(original))
+        assertEquals(listOf("links", MyAnimeListTrackerModule.ID, "settings", "history"),
+            reopened.orderedIds(listOf("links", "settings", MyAnimeListTrackerModule.ID, "history")))
+        assertEquals("settings", reopened.defaultModule)
     }
 
     @Test

@@ -79,6 +79,7 @@ class BottomScreenModuleHost(
             gravity = android.view.Gravity.START or android.view.Gravity.CENTER_VERTICAL
             minWidth = 0
             minimumWidth = 0
+            maxWidth = dp(152)
             setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_text))
             setCompoundDrawablesRelativeWithIntrinsicBounds(R.drawable.ic_modules, 0, 0, 0)
             androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(this,
@@ -89,7 +90,8 @@ class BottomScreenModuleHost(
             visibility = if (modules.size > 1) View.VISIBLE else View.GONE
             setOnClickListener { if (launcher == null) openLauncher() else closeLauncher() }
         }
-        toolbar.addView(selector, LayoutParams(0, dp(48), 1f))
+        toolbar.addView(selector, LayoutParams(LayoutParams.WRAP_CONTENT, dp(48)))
+        toolbar.addView(View(context), LayoutParams(0, 0, 1f))
         toolbar.gravity = android.view.Gravity.CENTER_VERTICAL
         statusBar.addView(clock.apply {
             setTextColor(androidx.core.content.ContextCompat.getColor(context,
@@ -230,7 +232,7 @@ class BottomScreenModuleHost(
             setViewCompositionStrategy(ViewCompositionStrategy.DisposeOnDetachedFromWindow)
             setContent {
                 ModuleMaterialTheme {
-                    Surface { ModuleLauncherGrid(modules, active) { selectModule(it) } }
+                    Surface { ModuleLauncherGrid(modules, active, preferences) { selectModule(it) } }
                 }
             }
             content.addView(this, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -275,27 +277,27 @@ class BottomScreenModuleHost(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val width = MeasureSpec.getSize(widthMeasureSpec)
         val bounded = MeasureSpec.getMode(widthMeasureSpec) != MeasureSpec.UNSPECIFIED
-        // The sheet has a Close button and less room. Keep the selector and Close on their own
-        // row at phone widths, independent of the current battery estimate and clock format.
-        val compact = bounded && width < dp(460)
+        val unbounded = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+        val statusWidth = (0 until statusBar.childCount).sumOf {
+            val child = statusBar.getChildAt(it)
+            if (child === batteryStatus) 0 else {
+                child.measure(unbounded, unbounded)
+                child.measuredWidth
+            }
+        }
+        selector.measure(unbounded, MeasureSpec.makeMeasureSpec(dp(48), MeasureSpec.EXACTLY))
+        val controlsWidth = selector.measuredWidth + if (closeButton != null) dp(48) else 0
+        // Give the battery both values on one line whenever they fit in either header layout.
+        val idealWidth = controlsWidth + statusWidth + batteryStatus.preferredWidth()
+        val compact = bounded && width < maxOf(dp(380), idealWidth)
         val statusParent = if (compact) header else toolbar
         if (statusBar.parent !== statusParent) {
             (statusBar.parent as LinearLayout).removeView(statusBar)
-            val index = 1
+            val index = if (compact) 1 else 2
             statusParent.addView(statusBar, index, LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT))
         }
-        batteryStatus.widthBudget = if (!bounded) Int.MAX_VALUE else {
-            val measure = MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
-            val fixedWidth = (0 until statusBar.childCount).sumOf {
-                val child = statusBar.getChildAt(it)
-                if (child === batteryStatus) 0 else {
-                    child.measure(measure, measure)
-                    child.measuredWidth
-                }
-            }
-            val selectorSpace = if (compact) 0 else dp(144) + if (closeButton != null) dp(48) else 0
-            (width - fixedWidth - selectorSpace).coerceAtLeast(0)
-        }
+        val reserved = statusWidth + if (compact) 0 else controlsWidth
+        batteryStatus.widthBudget = if (bounded) (width - reserved).coerceAtLeast(0) else Int.MAX_VALUE
         super.onMeasure(widthMeasureSpec, heightMeasureSpec)
     }
 

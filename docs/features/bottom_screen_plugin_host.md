@@ -67,6 +67,10 @@ The selector is hidden with one registered module. With multiple modules, the to
 
 Thor and Pixel testing confirmed that the shared grid opens and switches modules on both display configurations. The release build and targeted host, presentation, and sheet tests passed.
 
+**Reorder** in the launcher lets you select a module tile and tap its destination. The saved order applies to both hosts and is independent of the startup default. New modules are appended to a saved order.
+
+Thor and Pixel testing confirmed the standalone Tracker tile, saved tile reordering, and battery display in the updated header.
+
 Site controls receives an injected profile command facade, observable tab/page context, and
 a reload callback. It does not own the WebView. Its view has a per-mount lifecycle and is
 disposed on unmount or sheet dismissal. The module currently edits AdBlock modes only;
@@ -272,7 +276,7 @@ Thor testing confirmed shared History and the saved-page Shortcuts grid. Tap a t
 
 ## MyAnimeList Tracker
 
-**Shortcuts → Tracker** connects to MyAnimeList through a browser-owned Android Custom Tab. The registered Android client uses the authorization-code flow with PKCE and returns to SlimBrowser through `com.squirrelly.slimbrowser://myanimelist-auth`. The client ID identifies the app, and the token exchange and refresh use no client secret. Access and refresh tokens are encrypted with Android Keystore and kept in the regular browser's local app storage. **Disconnect** clears the local connection.
+**MyAnimeList Tracker** is a standalone module in the launcher. Its browser-owned Android Custom Tab uses the authorization-code flow with PKCE and returns to Tracker through `com.squirrelly.slimbrowser://myanimelist-auth`. The client ID identifies the app, and the token exchange and refresh use no client secret. Access and refresh tokens are encrypted with Android Keystore and kept in the regular browser's local app storage. **Disconnect** clears the local connection.
 
 **Watching** reads the account's Watching list. **Search & add** searches MyAnimeList by title and can add an entry as Watching. **Update episodes** saves the entered episode count for the selected title and displays the count returned by MyAnimeList. List reads begin when Tracker opens. Episode updates require an explicit save.
 

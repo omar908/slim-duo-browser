@@ -17,7 +17,6 @@ class TrackerNavigationStateTest {
     @Test fun sameAccountKeepsOpenDetailsAndListStateWhenTrackerReopens() {
         val navigation = TrackerNavigationState()
         navigation.bindAccount("viewer")
-        navigation.visible = true
         navigation.tab = TrackerTab.DISCOVER
         navigation.genre = "Action"
         navigation.query = TextFieldValue("Example")
@@ -27,8 +26,6 @@ class TrackerNavigationStateTest {
         val details = navigation.detailsPosition
         navigation.drafts[42] = EpisodeDraft(3, TextFieldValue("4"))
 
-        navigation.visible = false
-        navigation.visible = true
         navigation.bindAccount("viewer")
 
         assertEquals(TrackerTab.DISCOVER, navigation.tab)

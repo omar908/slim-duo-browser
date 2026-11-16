@@ -100,11 +100,18 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         }
     }
 
+    fun preferredWidth(): Int =
+        kotlin.math.ceil(paint.measureText(combinedLabel() ?: percent)).toInt() + paddingStart + paddingEnd
+
+    private fun combinedLabel(): String? = estimateLabel?.let {
+        context.getString(R.string.bottom_screen_battery_combined, percent, it)
+    }
+
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = if (MeasureSpec.getMode(widthMeasureSpec) == MeasureSpec.UNSPECIFIED) widthBudget
             else minOf(widthBudget, MeasureSpec.getSize(widthMeasureSpec))
         val estimate = estimateLabel
-        val combined = estimate?.let { context.getString(R.string.bottom_screen_battery_combined, percent, it) }
+        val combined = combinedLabel()
         compact = combined != null && paint.measureText(combined) + paddingStart + paddingEnd > available
         if (!compact) showEstimateOnly = false
         isClickable = compact

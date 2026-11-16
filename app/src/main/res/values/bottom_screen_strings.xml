@@ -3,6 +3,10 @@
     <string name="bottom_screen_module_selector">Switch module. Current module: %1$s</string>
     <string name="bottom_screen_open_modules">Modules</string>
     <string name="bottom_screen_module_launcher_close">Close module launcher</string>
+    <string name="bottom_screen_reorder">Reorder</string>
+    <string name="bottom_screen_reorder_done">Done</string>
+    <string name="bottom_screen_reorder_pick">Choose a module to move.</string>
+    <string name="bottom_screen_reorder_place">Tap a tile to move the selected module to its position.</string>
     <string name="bottom_screen_browse_requires_secondary">Browse is available on devices with a second display.</string>
     <string name="bottom_screen_close_tools">Close tools</string>
     <string name="bottom_screen_settings">Settings</string>
