@@ -1,0 +1,305 @@
+package com.squirrelly.slimbrowser.ui.bottomscreen
+
+import android.app.Activity
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.content.Intent
+import android.net.Uri
+import android.os.Bundle
+import android.os.SystemClock
+import com.squirrelly.slimbrowser.ui.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONObject
+import java.security.SecureRandom
+
+private const val CLIENT_ID = "c31115e9d822f01e74e9d69661710d66"
+private const val REDIRECT = "com.squirrelly.slimbrowser://myanimelist-auth"
+private const val AUTH_BASE = "https://myanimelist.net/v1/oauth2"
+private const val PROFILE_URL = "https://api.myanimelist.net/v2/users/@me"
+
+internal object MyAnimeListTracker {
+    data class State(
+        val account: String? = null,
+        val signingIn: Boolean = false,
+        val busy: Boolean = false,
+        val error: String? = null,
+        val watching: List<TrackedAnime> = emptyList(),
+        val loadedWatching: Boolean = false,
+        val nextOffset: Int? = null,
+        val searchResults: List<TrackedAnime>? = null
+    )
+    private data class Attempt(val state: String, val verifier: String, val started: Long)
+
+    private val updates = MutableStateFlow(State())
+    val result = updates.asStateFlow()
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val random = SecureRandom()
+    private val api by lazy {
+        MyAnimeListApi(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .retryOnConnectionFailure(false).build())
+    }
+    private var attempt: Attempt? = null
+    private var session: MyAnimeListTokens? = null
+    private var restored = false
+    private lateinit var vault: MyAnimeListTokenStore
+
+    fun restore(context: Context) {
+        if (restored || attempt != null || updates.value.busy) return
+        restored = true
+        vault = MyAnimeListTokenStore(context.applicationContext)
+        runRequest {
+            session = vault.read() ?: return@runRequest it
+            it.copy(account = authenticated(api::profile))
+        }
+    }
+
+    fun start(context: Context) {
+        if (updates.value.busy || updates.value.account != null) return
+        restored = true
+        vault = MyAnimeListTokenStore(context.applicationContext)
+        val pending = Attempt(randomValue(), randomValue(), SystemClock.elapsedRealtime())
+        val url = "$AUTH_BASE/authorize".toHttpUrl().newBuilder()
+            .addQueryParameter("response_type", "code")
+            .addQueryParameter("client_id", CLIENT_ID)
+            .addQueryParameter("redirect_uri", REDIRECT)
+            .addQueryParameter("state", pending.state)
+            .addQueryParameter("code_challenge", pending.verifier)
+            .addQueryParameter("code_challenge_method", "plain")
+            .build()
+        attempt = pending
+        updates.value = State(signingIn = true)
+        try {
+            // A null session requests a browser-owned Custom Tab without pre-binding a provider.
+            val extras = Bundle().apply { putBinder("android.support.customtabs.extra.SESSION", null) }
+            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url.toString()))
+                .addCategory(Intent.CATEGORY_BROWSABLE)
+                .putExtras(extras)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (_: ActivityNotFoundException) {
+            attempt = null
+            updates.value = State(error = "No browser is available for sign-in.")
+        }
+    }
+
+    fun receive(uri: Uri?): Boolean {
+        if (uri?.scheme != "com.squirrelly.slimbrowser" ||
+            uri.encodedAuthority != "myanimelist-auth" || !uri.encodedPath.isNullOrEmpty()) return false
+        val pending = attempt ?: return false
+        if (uri.getQueryParameters("state").singleOrNull() != pending.state) return false
+        attempt = null
+        val code = uri.getQueryParameters("code").singleOrNull()
+        if (SystemClock.elapsedRealtime() - pending.started > 10 * 60_000L) {
+            updates.value = State(error = "Sign-in expired. Connect again.")
+        } else if (uri.getQueryParameter("error") != null || code.isNullOrBlank()) {
+            updates.value = State(error = "MyAnimeList did not authorize the connection.")
+        } else {
+            updates.value = State()
+            runRequest {
+                val tokens = api.exchange(code, pending.verifier)
+                val account = api.profile(tokens.access)
+                vault.write(tokens)
+                session = tokens
+                it.copy(account = account)
+            }
+        }
+        return true
+    }
+
+    fun refreshWatching() = runRequest { readWatching(it, 0) }
+
+    fun loadMore() {
+        val offset = updates.value.nextOffset ?: return
+        runRequest { readWatching(it, offset) }
+    }
+
+    fun search(query: String) {
+        val text = query.trim().take(64)
+        if (text.isEmpty()) return
+        runRequest { it.copy(searchResults = authenticated { token -> api.search(token, text).entries }) }
+    }
+
+    fun save(anime: TrackedAnime, watched: Int?, add: Boolean) {
+        runRequest { state ->
+            val saved = authenticated { token -> api.update(token, anime, watched, add) }
+            val watching = when {
+                saved.status != "watching" -> state.watching.filterNot { it.id == saved.id }
+                state.watching.any { it.id == saved.id } -> state.watching.map { if (it.id == saved.id) saved else it }
+                else -> listOf(saved) + state.watching
+            }
+            state.copy(watching = watching,
+                searchResults = state.searchResults?.map { if (it.id == saved.id) saved else it })
+        }
+    }
+
+    fun disconnect() {
+        runRequest {
+            vault.clear()
+            session = null
+            State()
+        }
+    }
+
+    private fun readWatching(state: State, offset: Int): State {
+        val page = authenticated { token -> api.watching(token, offset) }
+        val entries = if (offset == 0) page.entries else (state.watching + page.entries).distinctBy { it.id }
+        return state.copy(watching = entries, nextOffset = page.nextOffset, loadedWatching = true)
+    }
+
+    private fun <T> authenticated(call: (String) -> T): T {
+        val tokens = session ?: throw MyAnimeListApi.Failure("Connect MyAnimeList to continue.")
+        try {
+            return call(tokens.access)
+        } catch (failure: MyAnimeListApi.Failure) {
+            if (failure.httpCode != 401) throw failure
+        }
+        val refreshed = try {
+            api.refresh(tokens.refresh)
+        } catch (failure: MyAnimeListApi.Failure) {
+            if (failure.httpCode !in listOf(400, 401, 403)) throw failure
+            vault.clear()
+            session = null
+            throw MyAnimeListApi.Failure("The MyAnimeList session expired. Connect again.")
+        }
+        vault.write(refreshed)
+        session = refreshed
+        return call(refreshed.access)
+    }
+
+    private fun runRequest(action: (State) -> State) {
+        val previous = updates.value
+        if (previous.busy) return
+        updates.value = previous.copy(busy = true, error = null)
+        scope.launch {
+            updates.value = withContext(Dispatchers.IO) {
+                try {
+                    action(previous).copy(busy = false, error = null)
+                } catch (failure: MyAnimeListApi.Failure) {
+                    val retained = if (session == null) State() else previous
+                    retained.copy(busy = false, error = failure.message)
+                }
+            }
+        }
+    }
+
+    private fun randomValue(): String = android.util.Base64.encodeToString(
+        ByteArray(32).also(random::nextBytes),
+        android.util.Base64.URL_SAFE or android.util.Base64.NO_WRAP or android.util.Base64.NO_PADDING
+    )
+}
+
+class MyAnimeListCallbackActivity : Activity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        if (intent.action == Intent.ACTION_VIEW && MyAnimeListTracker.receive(intent.data)) {
+            startActivity(Intent(this, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
+        }
+        finish()
+    }
+}
+
+internal data class MyAnimeListTokens(val access: String, val refresh: String)
+
+internal data class TrackedAnime(
+    val id: Int, val title: String, val total: Int, val watched: Int, val status: String?, val year: Int
+)
+
+internal class MyAnimeListApi(private val http: OkHttpClient) {
+    class Failure(message: String, val httpCode: Int? = null) : Exception(message)
+    data class Page(val entries: List<TrackedAnime>, val nextOffset: Int?)
+
+    fun exchange(code: String, verifier: String): MyAnimeListTokens =
+        token("Sign-in", "authorization_code") {
+            add("code", code)
+            add("redirect_uri", REDIRECT)
+            add("code_verifier", verifier)
+        }
+
+    fun refresh(refresh: String): MyAnimeListTokens =
+        token("Token refresh", "refresh_token") { add("refresh_token", refresh) }
+
+    private fun token(step: String, grant: String, fields: FormBody.Builder.() -> Unit): MyAnimeListTokens {
+        val body = FormBody.Builder().add("client_id", CLIENT_ID).add("grant_type", grant).apply(fields).build()
+        val result = request(step, Request.Builder().url("$AUTH_BASE/token").post(body).build())
+        return MyAnimeListTokens(field(result, "access_token", step), field(result, "refresh_token", step))
+    }
+
+    fun profile(token: String): String =
+        field(request("Account", authorized(token).url(PROFILE_URL).build()), "name", "Account")
+
+    fun watching(token: String, offset: Int): Page =
+        list(token, "Watching", "users/@me/animelist", offset, "list_status,num_episodes,start_season") {
+            addQueryParameter("status", "watching")
+            addQueryParameter("sort", "list_updated_at")
+        }
+
+    fun search(token: String, query: String): Page =
+        list(token, "Search", "anime", 0, "my_list_status,num_episodes,start_season") {
+            addQueryParameter("q", query)
+        }
+
+    private fun list(token: String, step: String, path: String, offset: Int, fields: String,
+                     parameters: okhttp3.HttpUrl.Builder.() -> Unit): Page {
+        val limit = 25
+        val url = "https://api.myanimelist.net/v2/$path".toHttpUrl().newBuilder()
+            .addQueryParameter("limit", limit.toString()).addQueryParameter("offset", offset.toString())
+            .addQueryParameter("fields", fields).apply(parameters).build()
+        val response = request(step, authorized(token).url(url).build())
+        val items = response.optJSONArray("data") ?: throw Failure("$step returned an incomplete response.")
+        val entries = (0 until items.length()).mapNotNull { index ->
+            val item = items.optJSONObject(index) ?: return@mapNotNull null
+            val node = item.optJSONObject("node") ?: return@mapNotNull null
+            val id = node.optInt("id")
+            val title = node.optString("title")
+            if (id <= 0 || title.isBlank()) return@mapNotNull null
+            val status = item.optJSONObject("list_status") ?: node.optJSONObject("my_list_status")
+            TrackedAnime(id, title, node.optInt("num_episodes"), status?.optInt("num_episodes_watched") ?: 0,
+                status?.optString("status")?.takeIf(String::isNotBlank),
+                node.optJSONObject("start_season")?.optInt("year") ?: 0)
+        }
+        val next = response.optJSONObject("paging")?.optString("next").orEmpty()
+        return Page(entries, if (next.isBlank()) null else offset + limit)
+    }
+
+    fun update(token: String, anime: TrackedAnime, watched: Int?, add: Boolean): TrackedAnime {
+        val body = FormBody.Builder().apply {
+            if (add) add("status", "watching")
+            if (watched != null) add("num_watched_episodes", watched.toString())
+        }.build()
+        val request = authorized(token).url("https://api.myanimelist.net/v2/anime/${anime.id}/my_list_status")
+            .patch(body).build()
+        val data = request("Save progress", request)
+        val saved = data.optInt("num_episodes_watched", -1)
+        val status = field(data, "status", "Save progress")
+        if (saved < 0) throw Failure("MyAnimeList did not return an episode count. Refresh before retrying.")
+        return anime.copy(watched = saved, status = status)
+    }
+
+    private fun authorized(token: String) = Request.Builder().header("Authorization", "Bearer $token")
+
+    private fun field(data: JSONObject, key: String, step: String): String =
+        data.optString(key).takeIf { it.isNotBlank() } ?: throw Failure("$step returned an incomplete response.")
+
+    private fun request(step: String, request: Request): JSONObject {
+        try {
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw Failure("$step failed (HTTP ${response.code}).", response.code)
+                return JSONObject(response.body?.string().orEmpty())
+            }
+        } catch (_: java.io.IOException) {
+            throw Failure("$step could not reach MyAnimeList.")
+        } catch (_: org.json.JSONException) {
+            throw Failure("$step returned an invalid response.")
+        }
+    }
+}

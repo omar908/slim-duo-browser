@@ -66,6 +66,9 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                          lowerPage: () -> Pair<String, String>?, services: BottomScreenServices) {
     val shortcuts by store.shortcuts.collectAsState()
     val context = LocalContext.current
+    var tracker by remember {
+        mutableStateOf(MyAnimeListTracker.result.value.let { it.signingIn || it.busy || it.account != null || it.error != null })
+    }
     val icons by store.iconRevision.collectAsState()
     var draft by remember { mutableStateOf<ShortcutDraft?>(null) }
     var kind by remember { mutableStateOf(ShortcutKind.PAGE) }
@@ -153,12 +156,19 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 }) { Text(stringResource(R.string.shortcut_save)) }
             }
         } else {
-            TabRow(selectedTabIndex = kind.ordinal) {
+            TabRow(selectedTabIndex = if (tracker) ShortcutKind.entries.size else kind.ordinal) {
                 ShortcutKind.entries.forEach { tab ->
-                    Tab(selected = kind == tab, onClick = { kind = tab; menuId = null }, text = {
+                    Tab(selected = !tracker && kind == tab, onClick = { tracker = false; kind = tab; menuId = null }, text = {
                         Text(stringResource(if (tab == ShortcutKind.PAGE) R.string.shortcut_pages_tab else R.string.shortcut_search_tab))
                     })
                 }
+                Tab(selected = tracker, onClick = { tracker = true; menuId = null }, text = {
+                    Text(stringResource(R.string.shortcut_tracker_tab))
+                })
+            }
+            if (tracker) {
+                MyAnimeListTrackerPanel()
+                return@Column
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModuleButton(onClick = {

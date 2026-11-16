@@ -1,0 +1,92 @@
+package com.squirrelly.slimbrowser.ui
+
+import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListApi
+import okhttp3.FormBody
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class MyAnimeListProbeTest {
+    @Test fun checksAccountBeforeAndAfterSecretlessRefresh() {
+        val requests = mutableListOf<Request>()
+        val responses = listOf(
+            """{"access_token":"original","refresh_token":"renew"}""",
+            """{"name":"test-user"}""",
+            """{"access_token":"replacement","refresh_token":"next"}""",
+            """{"name":"test-user"}"""
+        )
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(responses[requests.lastIndex].toResponseBody()).build()
+        }.build()
+
+        val api = MyAnimeListApi(client)
+        val tokens = api.exchange("callback-code", "pkce-verifier")
+        assertEquals("test-user", api.profile(tokens.access))
+        val refreshed = api.refresh(tokens.refresh)
+        assertEquals("test-user", api.profile(refreshed.access))
+        assertEquals(listOf("POST", "GET", "POST", "GET"), requests.map { it.method })
+        assertEquals(listOf("/v1/oauth2/token", "/v2/users/@me", "/v1/oauth2/token", "/v2/users/@me"),
+            requests.map { it.url.encodedPath })
+        val exchange = formFields(requests[0])
+        val refresh = formFields(requests[2])
+        assertEquals("authorization_code", exchange["grant_type"])
+        assertEquals("com.squirrelly.slimbrowser://myanimelist-auth", exchange["redirect_uri"])
+        assertEquals("pkce-verifier", exchange["code_verifier"])
+        assertEquals("refresh_token", refresh["grant_type"])
+        assertEquals("renew", refresh["refresh_token"])
+        assertEquals(exchange.getValue("client_id"), refresh.getValue("client_id"))
+        assertFalse("client_secret" in exchange || "client_secret" in refresh)
+        assertEquals("Bearer original", requests[1].header("Authorization"))
+        assertEquals("Bearer replacement", requests[3].header("Authorization"))
+    }
+
+    @Test fun searchWatchingAddAndEpisodeUpdateUseMyAnimeListResults() {
+        val requests = mutableListOf<Request>()
+        val title = """{"id":42,"title":"Example Season 2","num_episodes":12,"start_season":{"year":2025}}"""
+        val responses = listOf(
+            """{"data":[{"node":$title,"list_status":{"status":"watching","num_episodes_watched":2}}],"paging":{"next":"next"}}""",
+            """{"data":[{"node":$title}]}""",
+            """{"status":"watching","num_episodes_watched":0}""",
+            """{"status":"watching","num_episodes_watched":3}"""
+        )
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(responses[requests.lastIndex].toResponseBody()).build()
+        }.build()
+        val api = MyAnimeListApi(client)
+        val watching = api.watching("access", 0)
+        assertEquals(2, watching.entries.single().watched)
+        assertEquals(25, watching.nextOffset)
+        assertEquals("watching", requests[0].url.queryParameter("status"))
+        val result = api.search("access", "Example & Season").entries.single()
+        assertEquals("Example & Season", requests[1].url.queryParameter("q"))
+        assertEquals(2025, result.year)
+        val saved = api.update("access", result, watched = null, add = true)
+        assertEquals("watching", saved.status)
+        assertEquals(3, api.update("access", saved, watched = 3, add = false).watched)
+        assertEquals(listOf("GET", "GET", "PATCH", "PATCH"), requests.map { it.method })
+        assertEquals("/v2/anime/42/my_list_status", requests[2].url.encodedPath)
+        assertEquals(mapOf("status" to "watching"), formFields(requests[2]))
+        assertEquals(mapOf("num_watched_episodes" to "3"), formFields(requests[3]))
+    }
+
+    private fun formFields(request: Request): Map<String, String> {
+        val body = request.body as FormBody
+        return (0 until body.size).associate { body.name(it) to body.value(it) }
+    }
+}
