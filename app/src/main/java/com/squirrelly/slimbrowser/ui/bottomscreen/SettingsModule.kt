@@ -23,6 +23,7 @@ class SettingsModule(
 ) : BottomScreenModule {
     override val id = ID
     override val titleRes = R.string.bottom_screen_settings
+    override val iconRes = R.drawable.ic_settings
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View {

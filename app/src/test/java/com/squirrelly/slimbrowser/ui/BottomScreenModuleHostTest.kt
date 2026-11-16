@@ -98,8 +98,7 @@ class BottomScreenModuleHostTest {
             Services(), "first") {}
         try {
             assertTrue(host.selectModule("second"))
-            val toolbar = host.getChildAt(0) as ViewGroup
-            val star = toolbar.getChildAt(5)
+            val star = host.findViewWithText("Default")
             assertEquals("Default", (star as android.widget.TextView).text.toString())
             star.performClick()
             assertEquals("second", ModulePreferences(context).defaultModule)
@@ -112,6 +111,85 @@ class BottomScreenModuleHostTest {
             prefs.defaultModule = previous
             controller.pause().stop().destroy()
         }
+    }
+
+    @Test fun narrowSheetKeepsTheLauncherVisibleAndCanReturnToTheSameMount() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
+        val context = ContextThemeWrapper(controller.get(), R.style.Theme_SlimBrowser)
+        val first = Module("first")
+        val host = BottomScreenModuleHost(context, owner, listOf(first, SingleDisplayBrowseModule),
+            Services(), first.id) {}
+        try {
+            host.setCloseAction {}
+            val density = context.resources.displayMetrics.density
+            val width = (320 * density).toInt()
+            val toolbar = host.getChildAt(0) as ViewGroup
+            val battery = (toolbar.getChildAt(2) as ViewGroup).getChildAt(2) as ModuleBatteryStatus
+            fun measureHost(pixels: Int) {
+                host.measure(View.MeasureSpec.makeMeasureSpec(pixels, View.MeasureSpec.EXACTLY),
+                    View.MeasureSpec.makeMeasureSpec(pixels * 2, View.MeasureSpec.EXACTLY))
+                battery.measure(View.MeasureSpec.makeMeasureSpec(battery.widthBudget, View.MeasureSpec.AT_MOST),
+                    View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED))
+            }
+            fun batteryLabel(field: String, value: String) {
+                ModuleBatteryStatus::class.java.getDeclaredField(field).apply { isAccessible = true }.set(battery, value)
+            }
+            // Robolectric's legacy paint measures glyphs more narrowly than the device.
+            val estimate = "~11h 29m left (observed) ".repeat(6).trim()
+            batteryLabel("percent", "72%")
+            batteryLabel("estimateLabel", estimate)
+            battery.requestLayout()
+            measureHost(width)
+            val selector = toolbar.getChildAt(0)
+            val selectorWidth = selector.measuredWidth
+            assertTrue(selectorWidth in 1 until width / 2)
+            assertNotNull((selector as TextView).compoundDrawablesRelative[2])
+            assertEquals("72%", battery.text.toString())
+            assertEquals(context.getString(R.string.bottom_screen_module_selector, "Links"), selector.contentDescription)
+            val content = host.getChildAt(1) as ViewGroup
+            val mounted = content.getChildAt(0)
+            selector.performClick()
+            assertEquals(2, content.childCount)
+            assertEquals(View.GONE, mounted.visibility)
+            assertEquals(Lifecycle.State.STARTED, first.owner.lifecycle.currentState)
+            assertTrue(host.selectModule(first.id))
+            assertEquals(1, content.childCount)
+            assertSame(mounted, content.getChildAt(0))
+            assertEquals(View.VISIBLE, mounted.visibility)
+            assertTrue(host.selectModule(BrowseModule.ID))
+            assertEquals(context.getString(R.string.bottom_screen_browse_requires_secondary),
+                (content.getChildAt(0) as TextView).text.toString())
+            measureHost(width)
+            assertEquals(selectorWidth, selector.measuredWidth)
+            assertEquals("72%", battery.text.toString())
+            measureHost((680 * density).toInt())
+            assertEquals(context.getString(R.string.bottom_screen_battery_combined, "72%", estimate), battery.text.toString())
+        } finally {
+            host.close()
+            controller.pause().stop().destroy()
+        }
+    }
+
+    private fun View.findViewWithText(text: String): TextView {
+        val matches = arrayListOf<View>()
+        findViewsWithText(matches, text, View.FIND_VIEWS_WITH_TEXT)
+        return matches.filterIsInstance<TextView>().single { it.text.toString() == text }
+    }
+
+    @Test fun tileOrderPersistsWithNewAndRemovedModulesAndKeepsDefault() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        val preferences = ModulePreferences(context)
+        preferences.defaultModule = "settings"
+        val original = listOf("links", "settings", "browse", MyAnimeListTrackerModule.ID)
+        val moved = moveModuleTile(original, MyAnimeListTrackerModule.ID, "settings")
+        assertEquals(listOf("links", MyAnimeListTrackerModule.ID, "settings", "browse"), moved)
+        preferences.saveOrder(moved)
+        val reopened = ModulePreferences(context)
+        assertEquals(moved, reopened.orderedIds(original))
+        assertEquals(listOf("links", MyAnimeListTrackerModule.ID, "settings", "history"),
+            reopened.orderedIds(listOf("links", "settings", MyAnimeListTrackerModule.ID, "history")))
+        assertEquals("settings", reopened.defaultModule)
     }
 
     @Test

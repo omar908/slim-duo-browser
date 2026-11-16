@@ -69,6 +69,7 @@ internal class PlaybackModule(
 ) : BottomScreenModule {
     override val id = "playback"
     override val titleRes = R.string.bottom_screen_playback
+    override val iconRes = R.drawable.ic_play_circle
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View {

@@ -232,6 +232,7 @@ class MyAnimeListCallbackActivity : Activity() {
         super.onCreate(savedInstanceState)
         if (intent.action == Intent.ACTION_VIEW && MyAnimeListTracker.receive(intent.data)) {
             startActivity(Intent(this, MainActivity::class.java)
+                .setAction(MyAnimeListTrackerModule.ACTION_RETURN)
                 .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP))
         }
         finish()

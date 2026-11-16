@@ -31,6 +31,7 @@ class LinkNavigatorModule(
 ) : BottomScreenModule {
     override val id = ID
     override val titleRes = R.string.bottom_screen_links
+    override val iconRes = R.drawable.ic_link
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View {

@@ -32,8 +32,10 @@ import com.squirrelly.slimbrowser.data.TabManager
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenPresentation
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowseModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.SingleDisplayBrowseModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutStore
 import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutsModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTrackerModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
@@ -121,7 +123,8 @@ open class MainActivity : AppCompatActivity() {
             HistoryModule({ historyManager }, this),
             ShortcutsModule({ shortcutStore }, isIncognito, {
                 webView.title.orEmpty() to webView.url.orEmpty()
-            }, { browseModule?.currentPage() }, this))
+            }, { browseModule?.currentPage() }, this),
+            MyAnimeListTrackerModule(isIncognito, this))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
@@ -1517,6 +1520,14 @@ open class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onPostResume() {
+        super.onPostResume()
+        if (!isIncognito && intent.action == MyAnimeListTrackerModule.ACTION_RETURN) {
+            intent.action = null
+            openToolsModule(MyAnimeListTrackerModule.ID)
+        }
+    }
+
     override fun onStop() {
         linkActionsDialog?.dismiss()
         resetEdgeTouch()
@@ -1733,16 +1744,19 @@ open class MainActivity : AppCompatActivity() {
 
         // Entry point button in expanded controls
         findViewById<View>(R.id.btnPanelLinks)?.setOnClickListener {
-            // Immediately sync with the live DOM in addition to loading from cache
-            val currentUrl = webView.url ?: ""
-            if (currentUrl.isNotEmpty()) {
-                bottomScreenViewModel.page.value?.let { page ->
-                    bottomScreenViewModel.publish(page.copy(status = BrowserPageState.Status.LOADING))
+            // Refresh extracted links when opening Links or the foldable's inline link panel.
+            if (bottomScreenViewModel.selectedModuleId == LinkNavigatorModule.ID ||
+                currentDisplayMode == DisplayModeHelper.Mode.FOLDABLE_DUAL_SCREEN) {
+                val currentUrl = webView.url.orEmpty()
+                if (currentUrl.isNotEmpty()) {
+                    bottomScreenViewModel.page.value?.let { page ->
+                        bottomScreenViewModel.publish(page.copy(status = BrowserPageState.Status.LOADING))
+                    }
+                    linkNavigatorViewModel.setLoading(true)
+                    extractPageContent(webView, currentUrl)
+                } else {
+                    linkNavigatorViewModel.loadFromCache()
                 }
-                linkNavigatorViewModel.setLoading(true)
-                extractPageContent(webView, currentUrl)
-            } else {
-                linkNavigatorViewModel.loadFromCache()
             }
             expandNavigator()
             // Close active status bar panel
@@ -1827,11 +1841,8 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun expandNavigator() {
-        // Explicit entry points choose their tool instead of restoring the last one.
-        bottomScreenViewModel.selectedModuleId = LinkNavigatorModule.ID
         if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
-            bottomScreenPresentation?.selectModule(LinkNavigatorModule.ID)
-            linkNavigatorViewModel.loadFromCache()
+            bottomScreenPresentation?.selectModule(bottomScreenViewModel.selectedModuleId)
             return
         }
 
@@ -1871,7 +1882,7 @@ open class MainActivity : AppCompatActivity() {
             setBackgroundColor(androidx.core.content.ContextCompat.getColor(toolsContext, R.color.settings_surface))
         }
         val host = com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost(
-            toolsContext, this, bottomScreenModules, object : BottomScreenServices {
+            toolsContext, this, bottomScreenModules + SingleDisplayBrowseModule, object : BottomScreenServices {
                 override val page = bottomScreenServices.page
                 override fun openUrl(url: String) {
                     bottomScreenServices.openUrl(url)

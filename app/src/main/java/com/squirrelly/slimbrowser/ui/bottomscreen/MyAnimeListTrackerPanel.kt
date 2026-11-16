@@ -35,9 +35,8 @@ private val listStatuses = listOf("watching", "completed", "on_hold", "dropped",
 
 internal data class EpisodeDraft(val baseline: Int, val input: TextFieldValue)
 
-// Owned by ShortcutsModule so closing a presentation or switching modules can dispose the view.
+// Owned by the module so closing a presentation or switching modules can dispose the view.
 internal class TrackerNavigationState {
-    var visible by mutableStateOf(false)
     var tab by mutableStateOf(TrackerTab.WATCHING)
     var query by mutableStateOf(TextFieldValue())
     var genre by mutableStateOf<String?>(null)

@@ -40,6 +40,7 @@ internal class HistoryModule(
 ) : BottomScreenModule {
     override val id = ID
     override val titleRes = R.string.bottom_screen_history
+    override val iconRes = R.drawable.ic_history
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View =

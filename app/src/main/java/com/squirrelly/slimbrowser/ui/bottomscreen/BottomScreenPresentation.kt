@@ -43,7 +43,8 @@ class BottomScreenPresentation private constructor(
         if (secure) window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         window?.decorView?.setViewTreeLifecycleOwner(lifecycleOwner)
         // Use Presentation.context so resources and Material theme belong to this display.
-        host = BottomScreenModuleHost(context, lifecycleOwner, modules, services, selectedId, onSelected)
+        host = BottomScreenModuleHost(context, lifecycleOwner, modules, services, selectedId, oledChrome = true,
+            onSelected = onSelected)
         idleDisplay = ModuleIdleDisplay(context, host!!).also { setContentView(it) }
     }
 
