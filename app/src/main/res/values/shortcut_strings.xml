@@ -12,6 +12,7 @@
     <string name="shortcut_open_above">Open above</string>
     <string name="shortcut_edit">Edit</string>
     <string name="shortcut_pin">Pin</string>
+    <string name="shortcut_reorder_place">Tap a tile in the same pin group to move the selected shortcut.</string>
     <string name="shortcut_unpin">Unpin</string>
     <string name="shortcut_delete">Delete</string>
     <string name="shortcut_pages_tab">Pages</string>

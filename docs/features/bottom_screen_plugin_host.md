@@ -284,6 +284,10 @@ Thor testing confirmed shared History and the saved-page Shortcuts grid. Tap a t
 
 Long-pressing a saved page opens the shared link menu alongside its shortcut actions. For search shortcuts, choose **Link actions** and enter a query to use the shared menu on the resulting URL.
 
+**Reorder** uses the launcher interaction. Select a shortcut, then tap its destination in the same pin group. **Pages** and **Search** keep separate saved orders, and pinned shortcuts appear first.
+
+Thor and Pixel testing confirmed that Shortcuts reordering works in both tabs and keeps pinned shortcuts first. The release build and targeted shortcut and module-host tests passed.
+
 Thor and Pixel testing confirmed the shared Shortcut actions and History feedback. Testing also confirmed readable Exit Incognito dialog actions, a distinct reload banner, and that opening private Settings with unchanged filter rules does not prompt for a reload. The release build and targeted regression tests passed.
 
 ## MyAnimeList Tracker

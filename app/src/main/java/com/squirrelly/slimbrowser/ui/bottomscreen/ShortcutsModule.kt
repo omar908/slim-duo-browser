@@ -25,6 +25,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -68,7 +70,7 @@ private data class ShortcutSearch(
     val linkActions: Boolean = false
 )
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, String>,
                          lowerPage: () -> Pair<String, String>?, services: BottomScreenServices) {
@@ -78,6 +80,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
     val icons by store.iconRevision.collectAsState()
     var draft by remember { mutableStateOf<ShortcutDraft?>(null) }
     var kind by remember { mutableStateOf(ShortcutKind.PAGE) }
+    val reorder = remember(kind) { TileReorderState() }
     var search by remember { mutableStateOf<ShortcutSearch?>(null) }
     var delete by remember { mutableStateOf<SavedShortcut?>(null) }
     var invalidUrl by remember { mutableStateOf(false) }
@@ -186,24 +189,29 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                     })
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModuleButton(onClick = {
-                    val (title, url) = if (kind == ShortcutKind.PAGE) currentPage() else "" to ""
-                    draft = ShortcutDraft(null, title, url, kind)
-                }) { Text(stringResource(R.string.shortcut_add)) }
-                if (kind == ShortcutKind.PAGE && services.supportsBottomBrowsing && lowerPage() != null) {
-                    ModuleButton(onClick = {
-                        lowerPage()?.let { (title, url) -> draft = ShortcutDraft(null, title, url, ShortcutKind.PAGE) }
-                    }) { Text(stringResource(R.string.shortcut_save_lower)) }
-                }
-                if (kind == ShortcutKind.SEARCH && shortcuts.none { it.kind == ShortcutKind.SEARCH &&
-                        it.url == MY_ANIME_LIST_TEMPLATE }) {
-                    ModuleButton(onClick = {
-                        draft = ShortcutDraft(null, "MyAnimeList", MY_ANIME_LIST_TEMPLATE, ShortcutKind.SEARCH)
-                    }) { Text(stringResource(R.string.shortcut_my_anime_list)) }
-                }
-            }
             val visible = shortcuts.filter { it.kind == kind }.sortedByDescending { it.pinned }
+            val groupSizes = visible.groupingBy { it.pinned }.eachCount()
+            val selected = visible.firstOrNull { it.id == reorder.selected }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!reorder.editing) {
+                    ModuleButton(onClick = {
+                        val (title, url) = if (kind == ShortcutKind.PAGE) currentPage() else "" to ""
+                        draft = ShortcutDraft(null, title, url, kind)
+                    }) { Text(stringResource(R.string.shortcut_add)) }
+                    if (kind == ShortcutKind.PAGE && services.supportsBottomBrowsing && lowerPage() != null) {
+                        ModuleButton(onClick = {
+                            lowerPage()?.let { (title, url) -> draft = ShortcutDraft(null, title, url, ShortcutKind.PAGE) }
+                        }) { Text(stringResource(R.string.shortcut_save_lower)) }
+                    }
+                    if (kind == ShortcutKind.SEARCH && visible.none { it.url == MY_ANIME_LIST_TEMPLATE }) {
+                        ModuleButton(onClick = {
+                            draft = ShortcutDraft(null, "MyAnimeList", MY_ANIME_LIST_TEMPLATE, ShortcutKind.SEARCH)
+                        }) { Text(stringResource(R.string.shortcut_my_anime_list)) }
+                    }
+                }
+                TileReorderButton(reorder, enabled = groupSizes.values.any { it >= 2 })
+            }
+            TileReorderHint(reorder, withinPinGroup = true)
             if (visible.isEmpty()) Text(stringResource(if (kind == ShortcutKind.PAGE) R.string.shortcut_empty
                 else R.string.shortcut_search_empty))
             LazyVerticalGrid(
@@ -214,13 +222,22 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
             ) {
                 items(visible, key = { it.id }) { shortcut ->
                     Box {
+                        val moving = reorder.editing && shortcut.id == reorder.selected
+                        val eligible = !reorder.editing ||
+                            ((groupSizes[shortcut.pinned] ?: 0) > 1 && (selected == null || selected.pinned == shortcut.pinned))
                         Card(
                             modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium)
-                                .combinedClickable(onLongClick = {
+                                .semantics { this.selected = moving }
+                                .combinedClickable(enabled = eligible, onLongClick = if (reorder.editing) null else ({
                                     if (shortcut.kind == ShortcutKind.SEARCH) menuId = shortcut.id
                                     else services.showLinkActions(shortcut.url, shortcut.title, anchor, customActions(shortcut))
-                                }, onClick = { activate(shortcut) }),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+                                }), onClick = {
+                                    if (reorder.editing) reorder.pick(shortcut.id, store::move) else activate(shortcut)
+                                }),
+                            colors = CardDefaults.cardColors(
+                                containerColor = if (moving) MaterialTheme.colorScheme.secondaryContainer
+                                    else MaterialTheme.colorScheme.surfaceVariant
+                            )
                         ) {
                             Box(Modifier.fillMaxSize()) {
                                 Column(

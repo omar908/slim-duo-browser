@@ -182,7 +182,7 @@ class BottomScreenModuleHostTest {
         val preferences = ModulePreferences(context)
         preferences.defaultModule = "settings"
         val original = listOf("links", "settings", "browse", MyAnimeListTrackerModule.ID)
-        val moved = moveModuleTile(original, MyAnimeListTrackerModule.ID, "settings")
+        val moved = moveTile(original, MyAnimeListTrackerModule.ID, "settings")
         assertEquals(listOf("links", MyAnimeListTrackerModule.ID, "settings", "browse"), moved)
         preferences.saveOrder(moved)
         val reopened = ModulePreferences(context)

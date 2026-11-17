@@ -66,6 +66,18 @@ internal class ShortcutStore(context: Context, private val scope: CoroutineScope
     fun togglePinned(id: String) = write(entries.value.map { if (it.id == id) it.copy(pinned = !it.pinned) else it })
     fun delete(id: String) = write(entries.value.filterNot { it.id == id })
 
+    fun move(origin: String, target: String) {
+        val current = entries.value
+        val source = current.firstOrNull { it.id == origin } ?: return
+        fun sameGroup(shortcut: SavedShortcut) = shortcut.kind == source.kind && shortcut.pinned == source.pinned
+        val group = current.filter(::sameGroup).associateBy { it.id }
+        val original = group.keys.toList()
+        val moved = moveTile(original, origin, target)
+        if (moved == original) return
+        val order = moved.iterator()
+        write(current.map { if (sameGroup(it)) group.getValue(order.next()) else it })
+    }
+
     fun cacheIcon(url: String, bitmap: Bitmap) {
         val origin = SiteKey.fromUrl(url) ?: return
         if (bitmap.isRecycled) return

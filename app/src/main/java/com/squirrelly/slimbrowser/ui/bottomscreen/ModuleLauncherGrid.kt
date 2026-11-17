@@ -30,24 +30,12 @@ internal fun ModuleLauncherGrid(
 ) {
     val registered = remember(modules) { modules.associateBy { it.id } }
     var order by remember(registered) { mutableStateOf(preferences.orderedIds(registered.keys.toList())) }
-    var editing by remember { mutableStateOf(false) }
-    var moving by remember { mutableStateOf<String?>(null) }
+    val reorder = remember { TileReorderState() }
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), horizontalArrangement = Arrangement.End) {
-            ModuleButton(onClick = {
-                editing = !editing
-                moving = null
-            }) {
-                Text(stringResource(if (editing) R.string.bottom_screen_reorder_done else R.string.bottom_screen_reorder))
-            }
+            TileReorderButton(reorder)
         }
-        if (editing) {
-            Text(
-                stringResource(if (moving == null) R.string.bottom_screen_reorder_pick else R.string.bottom_screen_reorder_place),
-                Modifier.padding(horizontal = 12.dp),
-                style = MaterialTheme.typography.bodyMedium
-            )
-        }
+        TileReorderHint(reorder, Modifier.padding(horizontal = 12.dp))
         LazyVerticalGrid(
             columns = GridCells.Adaptive(96.dp),
             modifier = Modifier.fillMaxSize().nestedScroll(rememberNestedScrollInteropConnection()),
@@ -57,18 +45,11 @@ internal fun ModuleLauncherGrid(
         ) {
             items(order, key = { it }) { id ->
                 val module = registered.getValue(id)
-                ModuleGridTile(stringResource(module.titleRes), id == if (editing) moving else activeId, {
-                    if (!editing) select(id)
-                    else {
-                        val origin = moving
-                        if (origin == null) moving = id
-                        else {
-                            if (origin != id) {
-                                order = moveModuleTile(order, origin, id)
-                                preferences.saveOrder(order)
-                            }
-                            moving = null
-                        }
+                ModuleGridTile(stringResource(module.titleRes), id == if (reorder.editing) reorder.selected else activeId, {
+                    if (!reorder.editing) select(id)
+                    else reorder.pick(id) { origin, target ->
+                        order = moveTile(order, origin, target)
+                        preferences.saveOrder(order)
                     }
                 }) {
                     Icon(painterResource(module.iconRes), contentDescription = null, Modifier.size(28.dp))
@@ -78,7 +59,43 @@ internal fun ModuleLauncherGrid(
     }
 }
 
-internal fun moveModuleTile(order: List<String>, origin: String, target: String): List<String> {
+internal class TileReorderState {
+    var editing by mutableStateOf(false)
+        private set
+    var selected by mutableStateOf<String?>(null)
+        private set
+
+    fun toggle() {
+        editing = !editing
+        selected = null
+    }
+
+    fun pick(id: String, move: (String, String) -> Unit) {
+        val origin = selected
+        selected = if (origin == null) id else null
+        if (origin != null && origin != id) move(origin, id)
+    }
+}
+
+@Composable
+internal fun TileReorderButton(reorder: TileReorderState, enabled: Boolean = true) {
+    ModuleButton(enabled = enabled || reorder.editing, onClick = reorder::toggle) {
+        Text(stringResource(if (reorder.editing) R.string.bottom_screen_reorder_done else R.string.bottom_screen_reorder))
+    }
+}
+
+@Composable
+internal fun TileReorderHint(reorder: TileReorderState, modifier: Modifier = Modifier, withinPinGroup: Boolean = false) {
+    if (!reorder.editing) return
+    val message = when {
+        reorder.selected == null -> R.string.bottom_screen_reorder_pick
+        withinPinGroup -> R.string.shortcut_reorder_place
+        else -> R.string.bottom_screen_reorder_place
+    }
+    Text(stringResource(message), modifier, style = MaterialTheme.typography.bodyMedium)
+}
+
+internal fun moveTile(order: List<String>, origin: String, target: String): List<String> {
     val index = order.indexOf(target)
     if (index < 0 || origin == target || origin !in order) return order
     return order.toMutableList().apply {
