@@ -323,3 +323,5 @@ Thor validation confirmed that Tenrai Catalog search and cast lookups work in Tr
 Tracker stores confirmed MyAnimeList list status and episode progress locally by account ID. Opening a show, loading a My List page, or making a confirmed list edit updates the cache. A show missing from a page keeps its last known progress. Catalog uses the cached status and count by MyAnimeList anime ID, and shows a question mark when membership is unknown. The cache survives restarts and is cleared on disconnect, account change, or session expiry.
 
 Thor validation confirmed direct Catalog searches by anime title, studio, and voice actor, including selecting studio and actor results.
+
+Thor validation confirmed that official MAL Search updates Catalog progress, Tracker's search field reflects edits, and Full mode shows character and voice actor portraits.

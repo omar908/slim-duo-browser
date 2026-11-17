@@ -19,7 +19,9 @@ internal data class CatalogQuery(
         CatalogKind.VOICE_ACTOR -> "https://myanimelist.net/people/$id"
     }
 }
-internal data class CastMember(val id: Int, val name: String, val language: String = "")
+internal data class CastMember(
+    val id: Int, val name: String, val language: String = "", val portrait: String? = null
+)
 internal data class AnimeCast(val character: CastMember, val actors: List<CastMember>)
 
 /** Public discovery and cast data keyed by MyAnimeList ID. */

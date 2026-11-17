@@ -6,15 +6,18 @@ import android.content.Context
 import android.view.View
 import android.view.WindowManager
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
+import androidx.compose.material3.Card
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
@@ -160,21 +163,37 @@ internal fun TrackerShowInformation(anime: TrackedAnime, expanded: Boolean, setE
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TrackerCastRow(entry: AnimeCast, enabled: Boolean, onCatalog: (CatalogQuery) -> Unit) {
-    val character = entry.character
-    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        ModuleButton(enabled = enabled, onClick = {
-            onCatalog(CatalogQuery(CatalogKind.CHARACTER, character.name, character.id))
-        }) { Text(character.name, style = MaterialTheme.typography.titleSmall) }
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            entry.actors.forEach { actor ->
-                ModuleButton(enabled = enabled, onClick = {
-                    onCatalog(CatalogQuery(CatalogKind.VOICE_ACTOR, actor.name, actor.id))
-                }) {
-                    Text(if (actor.language.isBlank()) actor.name else "${actor.name} · ${actor.language}")
-                }
+internal fun TrackerCastRow(entry: AnimeCast, showPortraits: Boolean, enabled: Boolean, onCatalog: (CatalogQuery) -> Unit) {
+    Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+        TrackerCastCredit(entry.character, CatalogKind.CHARACTER, showPortraits, enabled, onCatalog)
+        entry.actors.forEach { actor ->
+            TrackerCastCredit(actor, CatalogKind.VOICE_ACTOR, showPortraits, enabled, onCatalog)
+        }
+    }
+}
+
+@Composable
+private fun TrackerCastCredit(
+    member: CastMember, kind: CatalogKind, showPortrait: Boolean, enabled: Boolean,
+    onCatalog: (CatalogQuery) -> Unit
+) {
+    val isCharacter = kind == CatalogKind.CHARACTER
+    Row(
+        Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(enabled = enabled) { onCatalog(CatalogQuery(kind, member.name, member.id)) }
+            .padding(start = if (isCharacter) 12.dp else 24.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        if (showPortrait) TrackerPoster(member.portrait, Modifier.size(40.dp, 48.dp)
+            .clip(MaterialTheme.shapes.small))
+        Column {
+            Text(member.name, style = if (isCharacter) MaterialTheme.typography.titleSmall
+                else MaterialTheme.typography.bodyMedium)
+            if (member.language.isNotBlank()) {
+                Text(member.language, style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
     }

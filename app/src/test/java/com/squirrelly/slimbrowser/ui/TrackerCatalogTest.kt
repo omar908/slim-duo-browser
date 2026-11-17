@@ -76,8 +76,8 @@ class TrackerCatalogTest {
             val request = chain.request()
             requests += request
             val data = when (request.url.encodedPath) {
-                "/v1/anime/42/characters" -> """{"data":[{"character":{"mal_id":8,"name":"Character"},
-                    "voice_actors":[{"person":{"mal_id":9,"name":"Actor"},"language":"Japanese"}]}]}"""
+                "/v1/anime/42/characters" -> """{"data":[{"character":{"mal_id":8,"name":"Character","images":{"jpg":{"image_url":"https://cdn.myanimelist.net/character.jpg"}}},
+                    "voice_actors":[{"person":{"mal_id":9,"name":"Actor","images":{"jpg":{"small_image_url":"https://cdn.myanimelist.net/actor.jpg"}}},"language":"Japanese"}]}]}"""
                 else -> """{"data":[$anime],"pagination":{"has_next_page":true}}"""
             }
             Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
@@ -93,6 +93,8 @@ class TrackerCatalogTest {
         assertEquals("A & B", requests[2].url.queryParameter("q"))
         val member = catalog.cast(42).single()
         assertEquals(8, member.character.id)
+        assertEquals("https://cdn.myanimelist.net/character.jpg", member.character.portrait)
+        assertEquals("https://cdn.myanimelist.net/actor.jpg", member.actors.single().portrait)
         assertEquals("Japanese", member.actors.single().language)
         assertEquals(42, catalog.search(CatalogQuery(CatalogKind.CHARACTER, member.character.name, 8), 1).entries.single().id)
         assertEquals(42, catalog.search(CatalogQuery(CatalogKind.VOICE_ACTOR, member.actors.single().name, 9), 1).entries.single().id)

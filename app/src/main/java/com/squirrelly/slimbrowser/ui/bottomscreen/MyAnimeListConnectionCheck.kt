@@ -154,11 +154,15 @@ internal object MyAnimeListTracker {
     fun search(query: String) {
         val text = query.trim().take(64)
         if (text.isEmpty()) return
-        runRequest { it.copy(searchResults = authenticated { token -> api.search(token, text).entries }) }
+        runRequest { state ->
+            val entries = authenticated { token -> api.search(token, text).entries }
+            state.withCachedListStatuses(entries).copy(searchResults = entries)
+        }
     }
 
     fun discover(season: AnimeSeason) = runRequest { state ->
-        state.copy(season = season, seasonal = authenticated { api.seasonal(it, season) })
+        val entries = authenticated { api.seasonal(it, season) }
+        state.withCachedListStatuses(entries).copy(season = season, seasonal = entries)
     }
 
     fun searchCatalog(query: CatalogQuery, page: Int = 1) {
@@ -254,9 +258,12 @@ internal object MyAnimeListTracker {
     private fun readList(state: State, offset: Int): State {
         val page = authenticated { token -> api.listEntries(token, state.listStatus, offset) }
         val entries = if (offset == 0) page.entries else (state.listEntries + page.entries).distinctBy { it.id }
-        return state.withCachedProgress(page.entries.filter { it.status != null })
+        return state.withCachedListStatuses(page.entries)
             .copy(listEntries = entries, nextOffset = page.nextOffset, loadedList = true)
     }
+
+    private fun State.withCachedListStatuses(entries: List<TrackedAnime>): State =
+        withCachedProgress(entries.filter { it.status != null })
 
     private fun State.withCachedProgress(entries: List<TrackedAnime>): State {
         val confirmed = entries.associate { it.id to MyAnimeListProgress(it.status, it.watched) }

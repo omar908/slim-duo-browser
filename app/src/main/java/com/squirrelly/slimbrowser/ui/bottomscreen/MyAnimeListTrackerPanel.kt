@@ -167,8 +167,6 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
     val openDetails = navigation.selected
     fun openCatalog(query: CatalogQuery) {
         navigation.rememberCatalogOrigin()
-        catalogText = if (query.kind == CatalogKind.TITLE) TextFieldValue(query.label, TextRange(query.label.length))
-            else TextFieldValue()
         catalogMode = true
         tab = TrackerTab.DISCOVER
         navigation.closeDetails()
@@ -244,8 +242,8 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
                                 }
                             }
                             state.cast.isEmpty() && !state.busy -> item { Text(stringResource(R.string.tracker_no_cast)) }
-                            else -> items(state.cast) { member ->
-                                TrackerCastRow(member, !state.busy, ::openCatalog)
+                            else -> items(state.cast, key = { "cast_${it.character.id}" }) { member ->
+                                TrackerCastRow(member, full, !state.busy, ::openCatalog)
                             }
                         }
                     } else if (!state.busy) item {
@@ -339,13 +337,15 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
                                 }
                             }
                         }
-                        TrackerSearch(catalogText, state.busy, { catalogText = it },
-                            label = catalogKindLabel(navigation.catalogKind)) { text ->
-                            uiScope.launch { scroll.scrollToItem(0) }
-                            val name = text.trim().take(120)
-                            when (val kind = navigation.catalogKind) {
-                                CatalogKind.TITLE -> openCatalog(CatalogQuery(kind, name))
-                                else -> MyAnimeListTracker.findCatalogNames(kind, name)
+                        key(navigation.catalogKind) {
+                            TrackerSearch(catalogText, state.busy, { catalogText = it },
+                                label = catalogKindLabel(navigation.catalogKind)) { text ->
+                                uiScope.launch { scroll.scrollToItem(0) }
+                                val name = text.trim().take(120)
+                                when (val kind = navigation.catalogKind) {
+                                    CatalogKind.TITLE -> openCatalog(CatalogQuery(kind, name))
+                                    else -> MyAnimeListTracker.findCatalogNames(kind, name)
+                                }
                             }
                         }
                     } else {
@@ -491,8 +491,10 @@ private fun TrackerSearch(query: TextFieldValue, busy: Boolean, setQuery: (TextF
         }
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        OutlinedTextField(query, { setQuery(it); emptyClipboard = false }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, label = { Text(label) },
+        Text(label, style = MaterialTheme.typography.labelMedium)
+        OutlinedTextField(query, { setQuery(it); emptyClipboard = false },
+            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
+            singleLine = true,
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { search(query.text) }))
         if (emptyClipboard) Text(stringResource(R.string.shortcut_clipboard_empty))
@@ -707,7 +709,7 @@ private fun animeStatusLabel(status: String): String = when (status) {
 }
 
 @Composable
-private fun TrackerPoster(url: String?, modifier: Modifier) {
+internal fun TrackerPoster(url: String?, modifier: Modifier) {
     val bitmap by produceState(initialValue = null as android.graphics.Bitmap?, url) {
         value = url?.let { MyAnimeListPosters.load(it) }
     }

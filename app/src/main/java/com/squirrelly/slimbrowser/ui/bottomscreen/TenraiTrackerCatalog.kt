@@ -77,7 +77,10 @@ internal class TenraiTrackerCatalog(private val http: OkHttpClient) : TrackerCat
     private fun member(data: JSONObject?, language: String = ""): CastMember? {
         val id = data?.optInt("mal_id") ?: 0
         val name = data?.optString("name").orEmpty()
-        return if (id > 0 && name.isNotBlank()) CastMember(id, name, language) else null
+        if (id <= 0 || name.isBlank()) return null
+        val images = data?.optJSONObject("images")?.optJSONObject("jpg")
+        val portrait = images?.opt("small_image_url") as? String ?: images?.opt("image_url") as? String
+        return CastMember(id, name, language, portrait)
     }
 
     private fun JSONArray?.objects(): List<JSONObject> =
