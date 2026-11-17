@@ -2,6 +2,9 @@
     <bool name="slim_surface_elevation_overlay">false</bool>
     <style name="ThemeOverlay.SlimBrowser.Alert" parent="ThemeOverlay.AppCompat.Dialog.Alert">
         <item name="android:windowBackground">@drawable/dialog_oled_background</item>
+        <item name="colorAccent">@color/settings_accent</item>
+        <item name="android:textColorPrimary">@color/settings_text</item>
+        <item name="android:textColorSecondary">@color/settings_secondary</item>
     </style>
     <style name="Widget.SlimBrowser.PopupMenu" parent="Widget.AppCompat.PopupMenu">
         <item name="android:popupBackground">@color/black</item>

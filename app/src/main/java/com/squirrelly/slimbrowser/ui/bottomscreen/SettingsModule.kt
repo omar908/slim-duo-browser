@@ -47,15 +47,28 @@ class SettingsModule(
             orientation = LinearLayout.VERTICAL
             val padding = (12 * resources.displayMetrics.density).toInt()
             setPadding(padding, padding, padding, padding)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(androidx.core.content.ContextCompat.getColor(themed, R.color.settings_reload_surface))
+                setStroke(resources.displayMetrics.density.toInt().coerceAtLeast(1),
+                    androidx.core.content.ContextCompat.getColor(themed, R.color.settings_accent))
+                cornerRadius = padding.toFloat()
+            }
             visibility = View.GONE
         }
-        notice.addView(android.widget.TextView(themed).apply { setText(R.string.settings_reload_notice) })
+        notice.addView(android.widget.TextView(themed).apply {
+            setText(R.string.settings_reload_notice)
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+        })
         notice.addView(com.google.android.material.button.MaterialButton(themed).apply {
             id = R.id.settings_reload_now
             setText(R.string.privacy_reload)
             setOnClickListener { reloadPage() }
         })
-        column.addView(notice)
+        column.addView(notice, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+            ViewGroup.LayoutParams.WRAP_CONTENT).apply {
+            val gap = (8 * themed.resources.displayMetrics.density).toInt()
+            setMargins(gap, gap, gap, gap)
+        })
         reloadNeeded.observe(lifecycleOwner) { notice.visibility = if (it) View.VISIBLE else View.GONE }
         column.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val siteControls = SiteControlsView(themed, lifecycleOwner, profile) {

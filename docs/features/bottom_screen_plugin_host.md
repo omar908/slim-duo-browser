@@ -272,9 +272,13 @@ Both screens also offer **Copy link text** when WebView supplies a nonblank labe
 **Open link in incognito** is available from regular browsing on both screens. It foregrounds the private activity and opens the destination in a new active private tab on both cold and warm launches. The handoff supplies only the destination URL as page data. **Copy link text** trims leading and trailing whitespace while preserving the text between them. Targeted regression tests cover the URL-only handoff, private tab selection, and trimmed clipboard text. Thor testing confirmed that the handoff opens a new active private tab and that copied link text has its extra whitespace trimmed.
 ## Shared History and saved-page Shortcuts
 
-Both regular browser screens record visits in the same History list and retain separate Back and Forward stacks. Incognito uses its existing private History. Long press a History entry or tap **Link actions** to open the browser's shared link menu. **Copy link text** copies the saved page title. The menu offers **Open link on bottom screen** when Browse is available.
+Both regular browser screens record visits in the same History list and retain separate Back and Forward stacks. Incognito uses its existing private History. Long press a History entry or tap **Link actions** to open the browser's shared link menu. **Copy link text** copies the saved page title. The menu offers **Open link on bottom screen** when Browse is available. The module host confirms link actions on its own screen, including when the main screen is idle.
 
 Thor testing confirmed shared History and the saved-page Shortcuts grid. Tap a tile to open below, or long-press for Open above, Edit, Pin or Unpin, and Delete. Saved labels and URLs persist. The icon cache reuses favicons supplied by either regular WebView during browsing and uses a generic fallback when an icon is missing. Incognito displays an unavailable message and does not load saved shortcuts.
+
+Long-pressing a saved page opens the shared link menu alongside its shortcut actions. For search shortcuts, choose **Link actions** and enter a query to use the shared menu on the resulting URL.
+
+Thor and Pixel testing confirmed the shared Shortcut actions and History feedback. Testing also confirmed readable Exit Incognito dialog actions, a distinct reload banner, and that opening private Settings with unchanged filter rules does not prompt for a reload. The release build and targeted regression tests passed.
 
 ## MyAnimeList Tracker
 

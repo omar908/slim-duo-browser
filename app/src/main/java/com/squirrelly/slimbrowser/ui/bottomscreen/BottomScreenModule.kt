@@ -27,8 +27,11 @@ interface BottomScreenServices {
     fun openUrl(url: String)
     val supportsBottomBrowsing: Boolean get() = false
     fun openOnBottom(url: String) = Unit
-    fun showLinkActions(url: String, text: String?, anchor: View) = Unit
+    fun showLinkActions(url: String, text: String?, anchor: View,
+                        extra: List<ModuleLinkAction> = emptyList(), feedback: (Int) -> Unit = {}) = Unit
 }
+
+data class ModuleLinkAction(@StringRes val label: Int, val run: () -> Unit)
 
 /** Register trusted, compiled-in modules with stable unique IDs. Called on the main thread. */
 interface BottomScreenModule {

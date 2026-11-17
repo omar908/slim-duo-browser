@@ -47,6 +47,21 @@ class SettingsModuleIntegrationTest {
         } finally { controller.pause().stop().destroy() }
     }
 
+    @Test @Config(qualifiers = "night")
+    fun incognitoExitActionsContrastWithTheDarkDialog() {
+        val controller = Robolectric.buildActivity(IncognitoActivity::class.java).setup().visible()
+        try {
+            MainActivity::class.java.getDeclaredMethod("showExitConfirmation").apply { isAccessible = true }
+                .invoke(controller.get())
+            val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            for (action in listOf(android.content.DialogInterface.BUTTON_POSITIVE, android.content.DialogInterface.BUTTON_NEGATIVE)) {
+                assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(
+                    dialog.getButton(action).currentTextColor, android.graphics.Color.BLACK) >= 4.5)
+            }
+            dialog.dismiss()
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun editsRemainDeferredUntilReturningToBrowser() {
         val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
         try {

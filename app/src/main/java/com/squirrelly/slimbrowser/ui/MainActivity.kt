@@ -37,6 +37,7 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutStore
 import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutsModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTrackerModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleIdleDisplay
+import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleLinkAction
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
@@ -137,8 +138,9 @@ open class MainActivity : AppCompatActivity() {
                 if (url.isNotBlank()) loadBrowserUrl(url)
             }
             override fun openOnBottom(url: String) = openLinkOnBottomScreen(url)
-            override fun showLinkActions(url: String, text: String?, anchor: View) {
-                this@MainActivity.showLinkActions(url, text, anchor)
+            override fun showLinkActions(url: String, text: String?, anchor: View,
+                                         extra: List<ModuleLinkAction>, feedback: (Int) -> Unit) {
+                this@MainActivity.showLinkActions(url, text, anchor, extra = extra, feedback = feedback)
             }
         }
     }
@@ -1004,7 +1006,8 @@ open class MainActivity : AppCompatActivity() {
     internal fun showLinkActions(url: String, text: String? = null) = showLinkActions(url, text, null)
 
     private fun showLinkActions(url: String, text: String?, sourceView: View?, sourceIsCurrent: () -> Boolean = { true },
-                                foregroundOpened: () -> Unit = {}) {
+                                foregroundOpened: () -> Unit = {}, extra: List<ModuleLinkAction> = emptyList(),
+                                feedback: ((Int) -> Unit)? = null) {
         if (url.toHttpUrlOrNull() == null) return
         val labelText = text?.trim()?.takeIf { it.isNotEmpty() }
         val labels = mutableListOf(R.string.link_open_new_tab, R.string.link_open_background_tab, R.string.link_copy)
@@ -1017,9 +1020,13 @@ open class MainActivity : AppCompatActivity() {
         linkActionsDialog?.dismiss()
         linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(sourceView?.context ?: this)
             .setTitle(R.string.link_actions_title)
-            .setItems(labels.map { getString(it) }.toTypedArray()) { _, choice ->
+            .setItems((labels + extra.map { it.label }).map { getString(it) }.toTypedArray()) { _, choice ->
                 if (tearingDown || (sourceView == null && page != requestPage) ||
                     (sourceView != null && (!sourceView.isAttachedToWindow || !sourceIsCurrent()))) return@setItems
+                if (choice >= labels.size) {
+                    extra[choice - labels.size].run()
+                    return@setItems
+                }
                 when (labels[choice]) {
                     R.string.link_open_new_tab, R.string.link_open_background_tab -> {
                         val foreground = labels[choice] == R.string.link_open_new_tab
@@ -1028,8 +1035,9 @@ open class MainActivity : AppCompatActivity() {
                         refreshTabsUI()
                         if (foreground) {
                             loadBrowserUrl(url)
+                            feedback?.invoke(R.string.link_new_tab_opened)
                             foregroundOpened()
-                        }
+                        } else if (feedback != null) feedback(R.string.link_background_tab_added)
                         else android.widget.Toast.makeText(this, R.string.link_background_tab_added,
                             android.widget.Toast.LENGTH_SHORT).show()
                     }
@@ -1043,17 +1051,22 @@ open class MainActivity : AppCompatActivity() {
                             }
                         }
                         getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
-                        if (android.os.Build.VERSION.SDK_INT < 33) {
-                            val notice = if (copyText) R.string.link_text_copied else R.string.link_copied
+                        val notice = if (copyText) R.string.link_text_copied else R.string.link_copied
+                        if (feedback != null) feedback(notice)
+                        else if (android.os.Build.VERSION.SDK_INT < 33) {
                             android.widget.Toast.makeText(this, notice, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
-                    R.string.link_open_bottom_screen -> openLinkOnBottomScreen(url)
+                    R.string.link_open_bottom_screen -> {
+                        openLinkOnBottomScreen(url)
+                        feedback?.invoke(R.string.link_bottom_opened)
+                    }
                     R.string.link_open_incognito -> {
                         startActivity(Intent(this, IncognitoActivity::class.java).apply {
                             action = IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
                             data = android.net.Uri.parse(url)
                         })
+                        feedback?.invoke(R.string.link_incognito_opened)
                         foregroundOpened()
                     }
                 }
@@ -1931,8 +1944,10 @@ open class MainActivity : AppCompatActivity() {
                     bottomScreenServices.openUrl(url)
                     dialog.dismiss()
                 }
-                override fun showLinkActions(url: String, text: String?, anchor: View) {
-                    this@MainActivity.showLinkActions(url, text, anchor, foregroundOpened = { dialog.dismiss() })
+                override fun showLinkActions(url: String, text: String?, anchor: View,
+                                             extra: List<ModuleLinkAction>, feedback: (Int) -> Unit) {
+                    this@MainActivity.showLinkActions(url, text, anchor, foregroundOpened = { dialog.dismiss() },
+                        extra = extra, feedback = feedback)
                 }
             },
             bottomScreenViewModel.selectedModuleId

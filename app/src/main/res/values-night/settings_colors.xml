@@ -7,4 +7,5 @@
     <color name="settings_outline">#405046</color>
     <color name="settings_disabled">#8A988E</color>
     <color name="settings_error">#FFB4AB</color>
+    <color name="settings_reload_surface">#10271D</color>
 </resources>

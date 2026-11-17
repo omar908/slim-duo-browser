@@ -65,6 +65,20 @@ class CompiledFilterCacheTest {
             assertFalse(next.snapshot.rules.evaluate(request("/a").copy(url = "https://other.example/a")).blocked)
         } finally { next.snapshot.rules.close() }
     }
+
+    @Test fun restoringUnchangedRulesKeepsTheDocumentRulesIdentity() {
+        val directory = temporary.newFolder()
+        val raw = raw()
+        load(raw, directory).snapshot.rules.close()
+        val reader = load(raw, directory, readOnly = true)
+        val loaded = reader.snapshot.rules
+        try {
+            reader.configure(specs)
+            assertTrue(reader.startupTimings.restored)
+            assertSame(loaded, reader.snapshot.rules)
+            assertTrue(loaded.evaluate(request("/ads/banner.js")).blocked)
+        } finally { reader.snapshot.rules.close() }
+    }
     @Test fun selectionAppVersionAndCorruptPayloadsInvalidateSafely() {
         val directory = temporary.newFolder(); val raw = raw()
         load(raw, directory).snapshot.rules.close()

@@ -21,6 +21,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
@@ -63,7 +64,8 @@ private data class ShortcutSearch(
     val shortcut: SavedShortcut,
     val above: Boolean,
     val query: TextFieldValue = TextFieldValue(),
-    val clipboardEmpty: Boolean = false
+    val clipboardEmpty: Boolean = false,
+    val linkActions: Boolean = false
 )
 
 @OptIn(ExperimentalFoundationApi::class)
@@ -72,6 +74,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                          lowerPage: () -> Pair<String, String>?, services: BottomScreenServices) {
     val shortcuts by store.shortcuts.collectAsState()
     val context = LocalContext.current
+    val anchor = LocalView.current
     val icons by store.iconRevision.collectAsState()
     var draft by remember { mutableStateOf<ShortcutDraft?>(null) }
     var kind by remember { mutableStateOf(ShortcutKind.PAGE) }
@@ -87,6 +90,18 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
     fun activate(shortcut: SavedShortcut, above: Boolean = false) {
         if (shortcut.kind == ShortcutKind.SEARCH) search = ShortcutSearch(shortcut, above)
         else open(shortcut.url, above)
+    }
+    fun customActions(shortcut: SavedShortcut): List<ModuleLinkAction> = buildList {
+        if (services.supportsBottomBrowsing) add(ModuleLinkAction(R.string.shortcut_open_above) {
+            activate(shortcut, above = true)
+        })
+        add(ModuleLinkAction(R.string.shortcut_edit) {
+            draft = ShortcutDraft(shortcut.id, shortcut.title, shortcut.url, shortcut.kind)
+        })
+        add(ModuleLinkAction(if (shortcut.pinned) R.string.shortcut_unpin else R.string.shortcut_pin) {
+            store.togglePinned(shortcut.id)
+        })
+        add(ModuleLinkAction(R.string.shortcut_delete) { delete = shortcut })
     }
 
     Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -107,8 +122,11 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
             Text(query.shortcut.title, style = MaterialTheme.typography.titleMedium)
             val target = shortcutSearchUrl(query.shortcut.url, query.query.text)
             fun submit(url: String) {
-                search = null
-                open(url, query.above)
+                if (query.linkActions) services.showLinkActions(url, query.shortcut.title, anchor)
+                else {
+                    search = null
+                    open(url, query.above)
+                }
             }
             fun paste(submitImmediately: Boolean) {
                 val clip = context.getSystemService(ClipboardManager::class.java)?.primaryClip
@@ -131,12 +149,14 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 modifier = Modifier.fillMaxWidth())
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModuleButton(onClick = { paste(false) }) { Text(stringResource(R.string.shortcut_paste)) }
-                ModuleButton(onClick = { paste(true) }) { Text(stringResource(R.string.shortcut_paste_and_search)) }
+                if (!query.linkActions) {
+                    ModuleButton(onClick = { paste(true) }) { Text(stringResource(R.string.shortcut_paste_and_search)) }
+                }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModuleButton(onClick = { search = null }) { Text(stringResource(android.R.string.cancel)) }
                 ModuleButton(enabled = target != null, onClick = { target?.let(::submit) }) {
-                    Text(stringResource(R.string.shortcut_search_tab))
+                    Text(stringResource(if (query.linkActions) R.string.link_actions_title else R.string.shortcut_search_tab))
                 }
             }
         } else if (edit != null) {
@@ -196,7 +216,10 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                     Box {
                         Card(
                             modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium)
-                                .combinedClickable(onLongClick = { menuId = shortcut.id }, onClick = { activate(shortcut) }),
+                                .combinedClickable(onLongClick = {
+                                    if (shortcut.kind == ShortcutKind.SEARCH) menuId = shortcut.id
+                                    else services.showLinkActions(shortcut.url, shortcut.title, anchor, customActions(shortcut))
+                                }, onClick = { activate(shortcut) }),
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
                         ) {
                             Box(Modifier.fillMaxSize()) {
@@ -224,21 +247,16 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                             }
                         }
                         DropdownMenu(expanded = menuId == shortcut.id, onDismissRequest = { menuId = null }) {
-                            if (services.supportsBottomBrowsing) {
-                                DropdownMenuItem(text = { Text(stringResource(R.string.shortcut_open_above)) }, onClick = {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.link_actions_title)) }, onClick = {
+                                menuId = null
+                                search = ShortcutSearch(shortcut, above = false, linkActions = true)
+                            })
+                            customActions(shortcut).forEach { action ->
+                                DropdownMenuItem(text = { Text(stringResource(action.label)) }, onClick = {
                                     menuId = null
-                                    activate(shortcut, above = true)
+                                    action.run()
                                 })
                             }
-                            DropdownMenuItem(text = { Text(stringResource(R.string.shortcut_edit)) }, onClick = {
-                                menuId = null
-                                draft = ShortcutDraft(shortcut.id, shortcut.title, shortcut.url, shortcut.kind)
-                            })
-                            DropdownMenuItem(text = {
-                                Text(stringResource(if (shortcut.pinned) R.string.shortcut_unpin else R.string.shortcut_pin))
-                            }, onClick = { menuId = null; store.togglePinned(shortcut.id) })
-                            DropdownMenuItem(text = { Text(stringResource(R.string.shortcut_delete)) },
-                                onClick = { menuId = null; delete = shortcut })
                         }
                     }
                 }

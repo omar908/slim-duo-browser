@@ -192,6 +192,48 @@ class BottomScreenModuleHostTest {
         assertEquals("settings", reopened.defaultModule)
     }
 
+    @Test fun linkActionFeedbackAppearsInTheModuleHost() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
+        val services = object : BottomScreenServices {
+            override val page = MutableLiveData(BrowserPageState())
+            override fun openUrl(url: String) = Unit
+            override fun showLinkActions(url: String, text: String?, anchor: View,
+                                         extra: List<ModuleLinkAction>, feedback: (Int) -> Unit) {
+                assertEquals("https://example.com/", url)
+                assertEquals("Saved page", text)
+                assertEquals(R.string.shortcut_pin, extra.single().label)
+                feedback(R.string.link_new_tab_opened)
+            }
+        }
+        val module = object : BottomScreenModule {
+            override val id = "links-test"
+            override val titleRes = R.string.bottom_screen_links
+            override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
+                                    services: BottomScreenServices): View = View(context).apply {
+                setOnClickListener {
+                    services.showLinkActions("https://example.com/", "Saved page", this,
+                        listOf(ModuleLinkAction(R.string.shortcut_pin) {}))
+                }
+            }
+        }
+        val host = BottomScreenModuleHost(ContextThemeWrapper(activity, R.style.Theme_SlimBrowser),
+            owner, listOf(module), services, module.id) {}
+        activity.setContentView(host)
+        controller.visible()
+        try {
+            val content = host.getChildAt(1) as ViewGroup
+            content.getChildAt(0).performClick()
+            assertEquals(activity.getString(R.string.link_new_tab_opened), (content.getChildAt(1) as TextView).text)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(3))
+            assertEquals(1, content.childCount)
+        } finally {
+            host.close()
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test
     fun savedSelectionIsRestored_andUnknownSelectionFallsBackToFirstModule() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()

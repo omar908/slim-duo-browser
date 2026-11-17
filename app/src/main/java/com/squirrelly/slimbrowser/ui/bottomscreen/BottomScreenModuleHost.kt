@@ -52,6 +52,20 @@ class BottomScreenModuleHost(
     private var activeId: String? = null
     private var closed = false
     private var launcher: ComposeView? = null
+    private var feedbackView: View? = null
+    private val clearFeedback = Runnable {
+        feedbackView?.let(content::removeView)
+        feedbackView = null
+    }
+    private val moduleServices = object : BottomScreenServices by services {
+        override fun showLinkActions(url: String, text: String?, anchor: View,
+                                     extra: List<ModuleLinkAction>, feedback: (Int) -> Unit) {
+            services.showLinkActions(url, text, anchor, extra) { message ->
+                feedback(message)
+                showFeedback(message)
+            }
+        }
+    }
     private val observer = object : DefaultLifecycleObserver {
         override fun onStart(owner: LifecycleOwner) {
             batteryStatus.start()
@@ -198,7 +212,7 @@ class BottomScreenModuleHost(
         newOwner.registry.currentState = Lifecycle.State.CREATED
         mount = newOwner
         try {
-            val view = module.createView(context, content, newOwner, services)
+            val view = module.createView(context, content, newOwner, moduleServices)
             content.addView(view, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         } catch (e: Exception) {
             unmount()
@@ -253,6 +267,28 @@ class BottomScreenModuleHost(
         updateSelectorDescription()
     }
 
+    private fun showFeedback(message: Int) {
+        if (closed || !isAttachedToWindow) return
+        removeCallbacks(clearFeedback)
+        clearFeedback.run()
+        val banner = android.widget.TextView(context).apply {
+            setText(message)
+            setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_on_accent))
+            setPadding(dp(16), dp(10), dp(16), dp(10))
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_accent))
+                cornerRadius = dp(12).toFloat()
+            }
+            accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
+        }
+        feedbackView = banner
+        content.addView(banner, FrameLayout.LayoutParams(LayoutParams.WRAP_CONTENT, LayoutParams.WRAP_CONTENT,
+            android.view.Gravity.BOTTOM or android.view.Gravity.CENTER_HORIZONTAL).apply {
+            setMargins(dp(12), 0, dp(12), dp(12))
+        })
+        postDelayed(clearFeedback, 2_600L)
+    }
+
     private fun updateSelectorDescription() {
         selector.contentDescription = if (launcher != null) context.getString(R.string.bottom_screen_module_launcher_close)
             else context.getString(R.string.bottom_screen_module_selector, selector.text)
@@ -272,6 +308,8 @@ class BottomScreenModuleHost(
     }
 
     private fun unmount() {
+        removeCallbacks(clearFeedback)
+        clearFeedback.run()
         mount?.registry?.currentState = Lifecycle.State.DESTROYED
         mount = null
         content.removeAllViews()
