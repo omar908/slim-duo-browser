@@ -205,6 +205,10 @@ The shared module header includes a device-format clock, battery status, and a D
 
 Thor and Pixel testing confirmed the single-row header, the percentage-only fallback when the battery estimate does not fit, and the down arrow on the module selector. The release build and all 12 targeted tests passed.
 
+Connecting power replaces the discharge estimate with a charging icon beside the percentage. When an unplugged estimate does not fit, tapping the percentage shows the full estimate in a brief popup below the header.
+
+Thor and Pixel testing confirmed the charging icon and the temporary estimate popup. The release build and targeted battery and module-host tests passed.
+
 Thor testing confirmed the Quality selector and initial Playback button feedback. Quality choices are exposed for compatible JWPlayer instances in the selected video frame. Thor testing confirmed the expanded shared feedback, header clock, and startup-default preference. Debug and instrumentation APK compilation and targeted host, Settings, and lifecycle regression tests pass. The host regression verifies saving the default and retaining it when selecting another module.
 
 Thor testing confirmed the Quality selector, expanded button feedback, shared clock, and persistent startup-default module selection.

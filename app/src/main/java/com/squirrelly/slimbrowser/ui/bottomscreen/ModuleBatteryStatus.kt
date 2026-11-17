@@ -13,6 +13,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.view.WindowManager
+import android.widget.PopupWindow
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
 import androidx.core.graphics.ColorUtils
@@ -36,6 +37,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         const val SHOW_TRIAL = 107
         const val TRIAL_LIMIT_MS = 20 * 60_000L
         const val METHOD_BASE = 200
+        const val ESTIMATE_POPUP_MS = 2_000
     }
 
     private data class CurrentSample(val elapsedMs: Long, val now: Long?, val average: Long?)
@@ -66,13 +68,15 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
     private var trialStartedMs = 0L
     private var percent = ""
     private var estimateLabel: String? = null
-    private var showEstimateOnly = false
+    private var pluggedIn = false
+    private var estimatePopup: PopupWindow? = null
     private var compact = false
     var widthBudget = Int.MAX_VALUE
     private val handler = Handler(Looper.getMainLooper())
     private val refresh = Runnable { refreshStatus() }
     private val sampleTask = Runnable { sampleCurrent() }
     private val trialTask = Runnable { recordTrial() }
+    private val hideEstimate = Runnable { dismissEstimate() }
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context, intent: Intent) {
             if (!listening) return
@@ -89,10 +93,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         fontFeatureSettings = "'tnum'"
         ellipsize = TextUtils.TruncateAt.END
         setOnClickListener {
-            if (compact && estimateLabel != null) {
-                showEstimateOnly = !showEstimateOnly
-                requestLayout()
-            }
+            if (compact) estimateLabel?.let(::showEstimate)
         }
         setOnLongClickListener {
             showRefreshMenu()
@@ -100,8 +101,8 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         }
     }
 
-    fun percentageWidth(): Int =
-        kotlin.math.ceil(paint.measureText("100%")).toInt() + paddingStart + paddingEnd
+    fun percentageWidth(): Int = kotlin.math.ceil(paint.measureText("100%")).toInt() +
+        compoundPaddingStart + compoundPaddingEnd
 
     private fun combinedLabel(): String? = estimateLabel?.let {
         context.getString(R.string.bottom_screen_battery_combined, percent, it)
@@ -112,16 +113,11 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
             else minOf(widthBudget, MeasureSpec.getSize(widthMeasureSpec))
         val estimate = estimateLabel
         val combined = combinedLabel()
-        compact = combined != null && paint.measureText(combined) + paddingStart + paddingEnd > available
-        if (!compact) showEstimateOnly = false
+        compact = combined != null && paint.measureText(combined) + compoundPaddingStart + compoundPaddingEnd > available
+        if (!compact) dismissEstimate()
         isClickable = compact
         isFocusable = true
-        val label = when {
-            combined == null -> percent
-            !compact -> combined
-            showEstimateOnly -> estimate
-            else -> percent
-        }
+        val label = if (compact) percent else combined ?: percent
         if (!TextUtils.equals(text, label)) {
             text = if (!compact && combined != null && estimate != null) {
                 SpannableString(combined).apply {
@@ -137,6 +133,43 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         super.onMeasure(batteryWidth, heightMeasureSpec)
     }
 
+    private fun showEstimate(estimate: String) {
+        if (!isAttachedToWindow) return
+        dismissEstimate()
+        val density = resources.displayMetrics.density
+        val padding = (10 * density).toInt()
+        val bubble = AppCompatTextView(context).apply {
+            text = estimate
+            setTextColor(android.graphics.Color.WHITE)
+            setPadding(padding, padding, padding, padding)
+            maxWidth = (resources.displayMetrics.widthPixels - 2 * padding).coerceAtLeast(padding)
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(android.graphics.Color.BLACK)
+                setStroke(density.toInt().coerceAtLeast(1), android.graphics.Color.GRAY)
+                cornerRadius = padding.toFloat()
+            }
+        }
+        estimatePopup = PopupWindow(bubble, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+            android.view.ViewGroup.LayoutParams.WRAP_CONTENT, false).apply {
+            isTouchable = false
+            elevation = 4 * density
+            showAsDropDown(this@ModuleBatteryStatus, 0, (4 * density).toInt(), android.view.Gravity.END)
+        }
+        announceForAccessibility(estimate)
+        val accessibility = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
+        val timeout = if (android.os.Build.VERSION.SDK_INT >= 29) {
+            accessibility?.getRecommendedTimeoutMillis(ESTIMATE_POPUP_MS,
+                android.view.accessibility.AccessibilityManager.FLAG_CONTENT_TEXT) ?: ESTIMATE_POPUP_MS
+        } else ESTIMATE_POPUP_MS
+        handler.postDelayed(hideEstimate, timeout.toLong())
+    }
+
+    private fun dismissEstimate() {
+        handler.removeCallbacks(hideEstimate)
+        estimatePopup?.dismiss()
+        estimatePopup = null
+    }
+
     fun start() {
         if (listening) return
         listening = true
@@ -147,6 +180,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
     }
 
     fun stop() {
+        dismissEstimate()
         handler.removeCallbacks(refresh)
         if (listening) {
             listening = false
@@ -391,12 +425,21 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         if (scale <= 0 || level !in 0..scale) {
             visibility = GONE
             estimator.reset()
+            dismissEstimate()
             return
         }
         visibility = VISIBLE
         val locale = resources.configuration.locales[0]
         percent = NumberFormat.getPercentInstance(locale).format(level.toDouble() / scale)
         val unplugged = reading?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) == 0
+        val powered = (reading?.getIntExtra(BatteryManager.EXTRA_PLUGGED, -1) ?: -1) > 0
+        if (pluggedIn != powered) {
+            pluggedIn = powered
+            compoundDrawablePadding = (4 * resources.displayMetrics.density).toInt()
+            setCompoundDrawablesRelativeWithIntrinsicBounds(0, 0, if (powered) R.drawable.ic_battery_charging else 0, 0)
+            androidx.core.widget.TextViewCompat.setCompoundDrawableTintList(this,
+                android.content.res.ColorStateList.valueOf(currentTextColor))
+        }
         remainingCharge = batteryProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
         averageCurrent = batteryProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_AVERAGE)
         currentNow = batteryProperty(BatteryManager.BATTERY_PROPERTY_CURRENT_NOW)
@@ -415,8 +458,9 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         selectedEstimate = estimate
         if (estimate == null) {
             estimateLabel = null
-            showEstimateOnly = false
-            contentDescription = context.getString(R.string.bottom_screen_battery_charge, percent)
+            dismissEstimate()
+            contentDescription = context.getString(if (powered) R.string.bottom_screen_battery_plugged
+                else R.string.bottom_screen_battery_charge, percent)
         } else {
             val minutes = estimate.minutes
             val duration = context.getString(R.string.bottom_screen_battery_duration, minutes / 60, minutes % 60)
