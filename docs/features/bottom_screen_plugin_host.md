@@ -69,6 +69,10 @@ Thor and Pixel testing confirmed that the shared grid opens and switches modules
 
 **Reorder** in the launcher lets you select a module tile and tap its destination. The saved order applies to both hosts and is independent of the startup default. New modules are appended to a saved order.
 
+Long press a module tile to pin or unpin it. The launcher and Shortcuts use the same pinned grid layout, with a full-width divider between pinned and regular tiles. Each row belongs to one section, and reordering stays within that section.
+
+Thor and Pixel testing confirmed separate pinned and regular rows in the launcher and in both Shortcuts tabs, plus module pinning and reordering. The release build and targeted module-host and shortcut tests passed.
+
 Thor and Pixel testing confirmed the standalone Tracker tile, saved tile reordering, and battery display in the updated header.
 
 Site controls receives an injected profile command facade, observable tab/page context, and
@@ -283,6 +287,10 @@ Both regular browser screens record visits in the same History list and retain s
 Thor testing confirmed shared History and the saved-page Shortcuts grid. Tap a tile to open below, or long-press for Open above, Edit, Pin or Unpin, and Delete. Saved labels and URLs persist. The icon cache reuses favicons supplied by either regular WebView during browsing and uses a generic fallback when an icon is missing. Incognito displays an unavailable message and does not load saved shortcuts.
 
 Long-pressing a saved page opens the shared link menu alongside its shortcut actions. For search shortcuts, choose **Link actions** and enter a query to use the shared menu on the resulting URL.
+
+**Reorder** uses the launcher interaction. Select a shortcut, then tap its destination in the same pin group. **Pages** and **Search** keep separate saved orders, and pinned shortcuts appear first.
+
+Thor and Pixel testing confirmed that Shortcuts reordering works in both tabs and keeps pinned shortcuts first. The release build and targeted shortcut and module-host tests passed.
 
 Thor and Pixel testing confirmed the shared Shortcut actions and History feedback. Testing also confirmed readable Exit Incognito dialog actions, a distinct reload banner, and that opening private Settings with unchanged filter rules does not prompt for a reload. The release build and targeted regression tests passed.
 

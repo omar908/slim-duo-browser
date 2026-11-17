@@ -8,9 +8,6 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.GridCells
-import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
-import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -19,12 +16,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.platform.rememberNestedScrollInteropConnection
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.TextFieldValue
@@ -68,7 +65,7 @@ private data class ShortcutSearch(
     val linkActions: Boolean = false
 )
 
-@OptIn(ExperimentalFoundationApi::class)
+@OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, String>,
                          lowerPage: () -> Pair<String, String>?, services: BottomScreenServices) {
@@ -78,11 +75,11 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
     val icons by store.iconRevision.collectAsState()
     var draft by remember { mutableStateOf<ShortcutDraft?>(null) }
     var kind by remember { mutableStateOf(ShortcutKind.PAGE) }
+    val reorder = remember(kind) { TileReorderState() }
     var search by remember { mutableStateOf<ShortcutSearch?>(null) }
     var delete by remember { mutableStateOf<SavedShortcut?>(null) }
     var invalidUrl by remember { mutableStateOf(false) }
     var menuId by remember { mutableStateOf<String?>(null) }
-    val interop = rememberNestedScrollInteropConnection()
 
     fun open(url: String, above: Boolean) {
         if (!above && services.supportsBottomBrowsing) services.openOnBottom(url) else services.openUrl(url)
@@ -186,77 +183,83 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                     })
                 }
             }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModuleButton(onClick = {
-                    val (title, url) = if (kind == ShortcutKind.PAGE) currentPage() else "" to ""
-                    draft = ShortcutDraft(null, title, url, kind)
-                }) { Text(stringResource(R.string.shortcut_add)) }
-                if (kind == ShortcutKind.PAGE && services.supportsBottomBrowsing && lowerPage() != null) {
+            val visible = shortcuts.filter { it.kind == kind }
+            val groupSizes = visible.groupingBy { it.pinned }.eachCount()
+            val selected = visible.firstOrNull { it.id == reorder.selected }
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                if (!reorder.editing) {
                     ModuleButton(onClick = {
-                        lowerPage()?.let { (title, url) -> draft = ShortcutDraft(null, title, url, ShortcutKind.PAGE) }
-                    }) { Text(stringResource(R.string.shortcut_save_lower)) }
+                        val (title, url) = if (kind == ShortcutKind.PAGE) currentPage() else "" to ""
+                        draft = ShortcutDraft(null, title, url, kind)
+                    }) { Text(stringResource(R.string.shortcut_add)) }
+                    if (kind == ShortcutKind.PAGE && services.supportsBottomBrowsing && lowerPage() != null) {
+                        ModuleButton(onClick = {
+                            lowerPage()?.let { (title, url) -> draft = ShortcutDraft(null, title, url, ShortcutKind.PAGE) }
+                        }) { Text(stringResource(R.string.shortcut_save_lower)) }
+                    }
+                    if (kind == ShortcutKind.SEARCH && visible.none { it.url == MY_ANIME_LIST_TEMPLATE }) {
+                        ModuleButton(onClick = {
+                            draft = ShortcutDraft(null, "MyAnimeList", MY_ANIME_LIST_TEMPLATE, ShortcutKind.SEARCH)
+                        }) { Text(stringResource(R.string.shortcut_my_anime_list)) }
+                    }
                 }
-                if (kind == ShortcutKind.SEARCH && shortcuts.none { it.kind == ShortcutKind.SEARCH &&
-                        it.url == MY_ANIME_LIST_TEMPLATE }) {
-                    ModuleButton(onClick = {
-                        draft = ShortcutDraft(null, "MyAnimeList", MY_ANIME_LIST_TEMPLATE, ShortcutKind.SEARCH)
-                    }) { Text(stringResource(R.string.shortcut_my_anime_list)) }
-                }
+                TileReorderButton(reorder, enabled = groupSizes.values.any { it >= 2 })
             }
-            val visible = shortcuts.filter { it.kind == kind }.sortedByDescending { it.pinned }
+            TileReorderHint(reorder)
             if (visible.isEmpty()) Text(stringResource(if (kind == ShortcutKind.PAGE) R.string.shortcut_empty
                 else R.string.shortcut_search_empty))
-            LazyVerticalGrid(
-                columns = GridCells.Adaptive(88.dp),
-                modifier = Modifier.fillMaxSize().nestedScroll(interop),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                items(visible, key = { it.id }) { shortcut ->
-                    Box {
-                        Card(
-                            modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium)
-                                .combinedClickable(onLongClick = {
-                                    if (shortcut.kind == ShortcutKind.SEARCH) menuId = shortcut.id
-                                    else services.showLinkActions(shortcut.url, shortcut.title, anchor, customActions(shortcut))
-                                }, onClick = { activate(shortcut) }),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-                        ) {
-                            Box(Modifier.fillMaxSize()) {
-                                Column(
-                                    Modifier.align(Alignment.Center).padding(6.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    val url = if (shortcut.kind == ShortcutKind.SEARCH) shortcutSearchUrl(shortcut.url, "preview")
-                                        else shortcut.url
-                                    val memoryIcon = remember(store, url, icons) { url?.let(store::memoryIcon) }
-                                    val image = memoryIcon?.asImageBitmap() ?: key(store, url) {
-                                        val diskIcon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url, icons) {
-                                            value = url?.let { store.loadIcon(it) }?.asImageBitmap()
-                                        }
-                                        diskIcon
+            PinnedTileGrid(visible, SavedShortcut::id, SavedShortcut::pinned, 88.dp) { shortcut ->
+                Box {
+                    val moving = reorder.editing && shortcut.id == reorder.selected
+                    val eligible = !reorder.editing ||
+                        ((groupSizes[shortcut.pinned] ?: 0) > 1 && (selected == null || selected.pinned == shortcut.pinned))
+                    Card(
+                        modifier = Modifier.fillMaxWidth().aspectRatio(1f).clip(MaterialTheme.shapes.medium)
+                            .semantics { this.selected = moving }
+                            .combinedClickable(enabled = eligible, onLongClick = if (reorder.editing) null else ({
+                                if (shortcut.kind == ShortcutKind.SEARCH) menuId = shortcut.id
+                                else services.showLinkActions(shortcut.url, shortcut.title, anchor, customActions(shortcut))
+                            }), onClick = {
+                                if (reorder.editing) reorder.pick(shortcut.id, store::move) else activate(shortcut)
+                            }),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (moving) MaterialTheme.colorScheme.secondaryContainer
+                                else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
+                        Box(Modifier.fillMaxSize()) {
+                            Column(
+                                Modifier.align(Alignment.Center).padding(6.dp),
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                val url = if (shortcut.kind == ShortcutKind.SEARCH) shortcutSearchUrl(shortcut.url, "preview")
+                                    else shortcut.url
+                                val memoryIcon = remember(store, url, icons) { url?.let(store::memoryIcon) }
+                                val image = memoryIcon?.asImageBitmap() ?: key(store, url) {
+                                    val diskIcon by produceState<androidx.compose.ui.graphics.ImageBitmap?>(null, url, icons) {
+                                        value = url?.let { store.loadIcon(it) }?.asImageBitmap()
                                     }
-                                    if (image != null) Image(image, contentDescription = null, Modifier.size(28.dp))
-                                    else Icon(painterResource(R.drawable.ic_link), contentDescription = null, Modifier.size(28.dp))
-                                    Text(shortcut.title, style = MaterialTheme.typography.labelMedium, maxLines = 2,
-                                        overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+                                    diskIcon
                                 }
-                                if (shortcut.pinned) Text("●", Modifier.align(Alignment.TopEnd).padding(4.dp),
-                                    color = MaterialTheme.colorScheme.primary, style = MaterialTheme.typography.labelSmall)
+                                if (image != null) Image(image, contentDescription = null, Modifier.size(28.dp))
+                                else Icon(painterResource(R.drawable.ic_link), contentDescription = null, Modifier.size(28.dp))
+                                Text(shortcut.title, style = MaterialTheme.typography.labelMedium, maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
+                            if (shortcut.pinned) PinnedTileBadge(Modifier.align(Alignment.TopEnd))
                         }
-                        DropdownMenu(expanded = menuId == shortcut.id, onDismissRequest = { menuId = null }) {
-                            DropdownMenuItem(text = { Text(stringResource(R.string.link_actions_title)) }, onClick = {
+                    }
+                    DropdownMenu(expanded = menuId == shortcut.id, onDismissRequest = { menuId = null }) {
+                        DropdownMenuItem(text = { Text(stringResource(R.string.link_actions_title)) }, onClick = {
+                            menuId = null
+                            search = ShortcutSearch(shortcut, above = false, linkActions = true)
+                        })
+                        customActions(shortcut).forEach { action ->
+                            DropdownMenuItem(text = { Text(stringResource(action.label)) }, onClick = {
                                 menuId = null
-                                search = ShortcutSearch(shortcut, above = false, linkActions = true)
+                                action.run()
                             })
-                            customActions(shortcut).forEach { action ->
-                                DropdownMenuItem(text = { Text(stringResource(action.label)) }, onClick = {
-                                    menuId = null
-                                    action.run()
-                                })
-                            }
                         }
                     }
                 }

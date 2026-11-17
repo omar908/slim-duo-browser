@@ -17,6 +17,38 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class ShortcutStoreTest {
+    @Test fun tileOrderPersistsSeparatelyForEachTabAndPinGroup() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val store = ShortcutStore(context)
+        fun add(title: String, kind: ShortcutKind = ShortcutKind.PAGE): String {
+            val url = if (kind == ShortcutKind.SEARCH) "https://example.com/search?q={query}" else "https://example.com/"
+            assertTrue(store.save(null, title, url, kind))
+            return store.shortcuts.value.last().id
+        }
+        val pageA = add("Page A")
+        val searchA = add("Search A", ShortcutKind.SEARCH)
+        val pinA = add("Pin A")
+        val pageB = add("Page B")
+        val searchB = add("Search B", ShortcutKind.SEARCH)
+        val pinB = add("Pin B")
+        store.togglePinned(pinA)
+        store.togglePinned(pinB)
+
+        store.move(pageB, pageA)
+        store.move(searchB, searchA)
+        store.move(pinB, pinA)
+        val moved = store.shortcuts.value
+        store.move(pageB, pinB)
+        store.move(searchA, pageA)
+        store.move(pinB, "missing")
+        assertEquals(moved, store.shortcuts.value)
+
+        val restored = ShortcutStore(context).shortcuts.value
+        fun visible(kind: ShortcutKind) = restored.filter { it.kind == kind }.sortedByDescending { it.pinned }.map { it.id }
+        assertEquals(listOf(pinB, pinA, pageB, pageA), visible(ShortcutKind.PAGE))
+        assertEquals(listOf(searchB, searchA), visible(ShortcutKind.SEARCH))
+    }
+
     @Test fun faviconIsAvailableImmediatelyFromMemory() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val store = ShortcutStore(context)
