@@ -3,8 +3,11 @@ package com.squirrelly.slimbrowser.ui.bottomscreen
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
+import android.graphics.drawable.ColorDrawable
+import android.graphics.drawable.InsetDrawable
 import android.view.View
 import android.view.WindowManager
+import androidx.appcompat.app.AlertDialog
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.rememberTransformableState
@@ -38,14 +41,19 @@ internal fun copyTrackerTitle(context: Context, value: String) {
 
 internal fun showTrackerTitles(anchor: View, anime: TrackedAnime) {
     val names = anime.titles
-    showTrackerDialog(anchor, androidx.appcompat.app.AlertDialog.Builder(anchor.context)
+    showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
         .setTitle(R.string.tracker_show_titles)
         .setItems(names.toTypedArray()) { _, index -> copyTrackerTitle(anchor.context, names[index]) }
-        .setNegativeButton(android.R.string.cancel, null))
+        .setNegativeButton(android.R.string.cancel, null))?.listView?.apply {
+        val density = resources.displayMetrics.density
+        val inset = (22 * density).toInt()
+        divider = InsetDrawable(ColorDrawable(0xFF484C55.toInt()), inset, 0, inset, 0)
+        dividerHeight = density.toInt().coerceAtLeast(1)
+    }
 }
 
-internal fun showTrackerDialog(anchor: View, builder: androidx.appcompat.app.AlertDialog.Builder) {
-    if (!anchor.isAttachedToWindow) return
+internal fun showTrackerDialog(anchor: View, builder: AlertDialog.Builder): AlertDialog? {
+    if (!anchor.isAttachedToWindow) return null
     val dialog = builder.create()
     val detach = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) = Unit
@@ -58,6 +66,7 @@ internal fun showTrackerDialog(anchor: View, builder: androidx.appcompat.app.Ale
     anchor.addOnAttachStateChangeListener(detach)
     dialog.setOnDismissListener { anchor.removeOnAttachStateChangeListener(detach) }
     dialog.show()
+    return dialog
 }
 
 @Composable

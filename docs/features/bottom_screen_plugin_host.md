@@ -325,3 +325,5 @@ Tracker stores confirmed MyAnimeList list status and episode progress locally by
 Thor validation confirmed direct Catalog searches by anime title, studio, and voice actor, including selecting studio and actor results.
 
 Thor validation confirmed that official MAL Search updates Catalog progress, Tracker's search field reflects edits, and Full mode shows character and voice actor portraits.
+
+Tracker keeps the native search editor above the scrolling MAL Search and Catalog results. It requests inline keyboard editing. Episode counts use a Compose field, and Thor testing confirmed they stay visible after scrolling away and back. The removal confirmation and show names dialogs use a pure-black background with a thin white border. The names list uses inset dividers.

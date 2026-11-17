@@ -24,8 +24,8 @@ import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -274,6 +274,26 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
     }
     val searchResults = state.searchResults
 
+    // Keep the native editor attached while the lazy results scroll.
+    if (tab == TrackerTab.SEARCH) {
+        TrackerSearch(query, state.busy, { query = it }) {
+            uiScope.launch { scroll.scrollToItem(0) }
+            MyAnimeListTracker.search(it)
+        }
+    } else if (catalogVisible) {
+        key(navigation.catalogKind) {
+            TrackerSearch(catalogText, state.busy, { catalogText = it },
+                label = catalogKindLabel(navigation.catalogKind)) { text ->
+                uiScope.launch { scroll.scrollToItem(0) }
+                val name = text.trim().take(120)
+                when (val kind = navigation.catalogKind) {
+                    CatalogKind.TITLE -> openCatalog(CatalogQuery(kind, name))
+                    else -> MyAnimeListTracker.findCatalogNames(kind, name)
+                }
+            }
+        }
+    }
+
     ModuleScrollableList(Modifier.fillMaxSize(), scroll) {
         item(key = "controls") {
             when (tab) {
@@ -294,10 +314,7 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
                         Text(stringResource(R.string.tracker_refresh_list))
                     }
                 }
-                TrackerTab.SEARCH -> TrackerSearch(query, state.busy, { query = it }) {
-                    uiScope.launch { scroll.scrollToItem(0) }
-                    MyAnimeListTracker.search(it)
-                }
+                TrackerTab.SEARCH -> Unit
                 TrackerTab.DISCOVER -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (catalogVisible) {
                         navigation.catalogOriginTitle?.let { title ->
@@ -334,17 +351,6 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
                                         MyAnimeListTracker.searchCatalog(
                                             (state.catalogQuery ?: CatalogQuery(CatalogKind.TITLE, "")).copy(airing = airing))
                                     })
-                                }
-                            }
-                        }
-                        key(navigation.catalogKind) {
-                            TrackerSearch(catalogText, state.busy, { catalogText = it },
-                                label = catalogKindLabel(navigation.catalogKind)) { text ->
-                                uiScope.launch { scroll.scrollToItem(0) }
-                                val name = text.trim().take(120)
-                                when (val kind = navigation.catalogKind) {
-                                    CatalogKind.TITLE -> openCatalog(CatalogQuery(kind, name))
-                                    else -> MyAnimeListTracker.findCatalogNames(kind, name)
                                 }
                             }
                         }
@@ -439,11 +445,12 @@ private fun CatalogFallback(error: String, enabled: Boolean, retry: () -> Unit, 
 private fun TrackerRemoveEntry(anime: TrackedAnime, busy: Boolean) {
     val anchor = LocalView.current
     ModuleButton(enabled = !busy, onClick = {
-        showTrackerDialog(anchor, androidx.appcompat.app.AlertDialog.Builder(anchor.context)
+        showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
             .setTitle(anchor.context.getString(R.string.tracker_remove_confirm_title, anime.title))
             .setMessage(R.string.tracker_remove_confirm_message)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.tracker_remove) { _, _ -> MyAnimeListTracker.remove(anime) })
+            ?.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(android.graphics.Color.rgb(255, 180, 171))
     }) {
         Text(stringResource(R.string.tracker_remove), color = MaterialTheme.colorScheme.error)
     }
@@ -492,11 +499,8 @@ private fun TrackerSearch(query: TextFieldValue, busy: Boolean, setQuery: (TextF
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         Text(label, style = MaterialTheme.typography.labelMedium)
-        OutlinedTextField(query, { setQuery(it); emptyClipboard = false },
-            modifier = Modifier.fillMaxWidth().semantics { contentDescription = label },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions = KeyboardActions(onSearch = { search(query.text) }))
+        TrackerTextField(query, { setQuery(it); emptyClipboard = false }, label,
+            modifier = Modifier.fillMaxWidth(), onSubmit = ::search)
         if (emptyClipboard) Text(stringResource(R.string.shortcut_clipboard_empty))
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             ModuleButton(enabled = !busy && query.text.isNotBlank(), onClick = { search(query.text) }) {

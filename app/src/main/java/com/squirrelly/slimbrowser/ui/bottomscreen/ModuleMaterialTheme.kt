@@ -1,6 +1,7 @@
 package com.squirrelly.slimbrowser.ui.bottomscreen
 
 import android.content.Context
+import android.graphics.drawable.GradientDrawable
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
@@ -45,6 +46,7 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.savedstate.SavedStateRegistryOwner
 import androidx.savedstate.setViewTreeSavedStateRegistryOwner
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.squirrelly.slimbrowser.R
 import kotlinx.coroutines.delay
 
@@ -108,6 +110,17 @@ internal fun ModuleButton(
 
 internal fun moduleThemeContext(context: Context): Context =
     ContextThemeWrapper(context, R.style.Theme_SlimBrowser_Module)
+
+internal fun moduleAlertBuilder(context: Context): MaterialAlertDialogBuilder {
+    val density = context.resources.displayMetrics.density
+    val border = density.toInt().coerceAtLeast(1)
+    return MaterialAlertDialogBuilder(moduleThemeContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+        .setBackground(GradientDrawable().apply {
+            setColor(android.graphics.Color.BLACK)
+            cornerRadius = 20 * density
+            setStroke(border, android.graphics.Color.WHITE)
+        })
+}
 
 /** Lets a Compose list and its View-based bottom sheet coordinate vertical drags. */
 @Composable
