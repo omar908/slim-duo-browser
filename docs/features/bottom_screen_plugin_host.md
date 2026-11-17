@@ -209,6 +209,8 @@ Connecting power replaces the discharge estimate with a charging icon beside the
 
 Thor and Pixel testing confirmed the charging icon and the temporary estimate popup. The release build and targeted battery and module-host tests passed.
 
+Thor and Pixel testing confirmed that the estimate popup is centered beneath the percentage. The popup shifts horizontally only when needed to stay on-screen. Targeted tests cover centering and both screen edges.
+
 Thor testing confirmed the Quality selector and initial Playback button feedback. Quality choices are exposed for compatible JWPlayer instances in the selected video frame. Thor testing confirmed the expanded shared feedback, header clock, and startup-default preference. Debug and instrumentation APK compilation and targeted host, Settings, and lifecycle regression tests pass. The host regression verifies saving the default and retaining it when selecting another module.
 
 Thor testing confirmed the Quality selector, expanded button feedback, shared clock, and persistent startup-default module selection.

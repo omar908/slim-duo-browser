@@ -9,6 +9,7 @@ import android.widget.PopupWindow
 import android.widget.TextView
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleBatteryStatus
+import com.squirrelly.slimbrowser.ui.bottomscreen.centeredBatteryPopupLeft
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -21,6 +22,12 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class ModuleBatteryHeaderTest {
+    @Test fun estimatePopupCentersUntilItWouldCrossEitherEdge() {
+        assertEquals(130, centeredBatteryPopupLeft(180, 40, 140, 40, 400))
+        assertEquals(40, centeredBatteryPopupLeft(47, 40, 140, 40, 400))
+        assertEquals(260, centeredBatteryPopupLeft(342, 40, 140, 40, 400))
+    }
+
     @Test fun compactEstimateOpensBelowThePercentageAndTimesOut() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val activity = controller.get()

@@ -138,22 +138,30 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         dismissEstimate()
         val density = resources.displayMetrics.density
         val padding = (10 * density).toInt()
+        val visible = android.graphics.Rect()
+        getWindowVisibleDisplayFrame(visible)
+        if (visible.width() <= 0) visible.right = visible.left + resources.displayMetrics.widthPixels
         val bubble = AppCompatTextView(context).apply {
             text = estimate
             setTextColor(android.graphics.Color.WHITE)
             setPadding(padding, padding, padding, padding)
-            maxWidth = (resources.displayMetrics.widthPixels - 2 * padding).coerceAtLeast(padding)
             background = android.graphics.drawable.GradientDrawable().apply {
                 setColor(android.graphics.Color.BLACK)
                 setStroke(density.toInt().coerceAtLeast(1), android.graphics.Color.GRAY)
                 cornerRadius = padding.toFloat()
             }
         }
-        estimatePopup = PopupWindow(bubble, android.view.ViewGroup.LayoutParams.WRAP_CONTENT,
+        bubble.measure(MeasureSpec.makeMeasureSpec(visible.width(), MeasureSpec.AT_MOST),
+            MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED))
+        val popupWidth = bubble.measuredWidth
+        val anchor = IntArray(2).also(::getLocationOnScreen)
+        val popupLeft = centeredBatteryPopupLeft(anchor[0], width, popupWidth, visible.left, visible.right)
+        estimatePopup = PopupWindow(bubble, popupWidth,
             android.view.ViewGroup.LayoutParams.WRAP_CONTENT, false).apply {
             isTouchable = false
             elevation = 4 * density
-            showAsDropDown(this@ModuleBatteryStatus, 0, (4 * density).toInt(), android.view.Gravity.END)
+            showAsDropDown(this@ModuleBatteryStatus, popupLeft - anchor[0], (4 * density).toInt(),
+                android.view.Gravity.LEFT)
         }
         announceForAccessibility(estimate)
         val accessibility = context.getSystemService(android.view.accessibility.AccessibilityManager::class.java)
@@ -479,6 +487,11 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
     private fun batteryProperty(id: Int): Long? =
         battery?.getIntProperty(id)?.takeUnless { it == Int.MIN_VALUE }?.toLong()
 }
+
+internal fun centeredBatteryPopupLeft(anchorLeft: Int, anchorWidth: Int, popupWidth: Int,
+                                      visibleLeft: Int, visibleRight: Int): Int =
+    (anchorLeft + (anchorWidth - popupWidth) / 2)
+        .coerceIn(visibleLeft, (visibleRight - popupWidth).coerceAtLeast(visibleLeft))
 
 internal enum class BatteryEstimateMethod { AUTO, AVERAGE, LIVE, OBSERVED, CHARGE }
 internal enum class BatteryEstimateSource { AVERAGE, LIVE, OBSERVED, CHARGE }
