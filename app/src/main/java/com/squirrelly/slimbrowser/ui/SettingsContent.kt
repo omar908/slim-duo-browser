@@ -782,6 +782,9 @@ class SettingsContent(
         choices(R.string.settings_module_idle_primary_after, listOf(ModuleDisplayPreferences.FOLLOW_BOTTOM) +
             ModuleDisplayPreferences.idleOptions, { preferences.primaryIdleOverride },
             { preferences.primaryIdleOverride = it }, ::idleTimeoutLabel)
+        toggle(R.string.settings_module_idle_during_playback, preferences.idleDuringPlayback) {
+            preferences.idleDuringPlayback = it
+        }
         val idleSeconds = toggle(R.string.settings_module_idle_seconds, preferences.idleClockSeconds) {
             preferences.idleClockSeconds = it
         }

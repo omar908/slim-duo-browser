@@ -532,14 +532,11 @@ internal class BatteryDischargeEstimate {
         live = fromDraw(smoothedDraw, BatteryEstimateSource.LIVE)
         val baseline = samples.first()
         val elapsedMinutes = (timeMs - baseline.timeMs) / 60_000.0
-        val chargeBaseline = samples.firstOrNull { it.charge > 0 }
-        chargeTrend = chargeBaseline?.let {
-            val elapsedMs = timeMs - it.timeMs
-            val droppedCharge = it.charge - charge
-            if (charge > 0 && droppedCharge > 0 && elapsedMs >= 10 * 60_000L) {
-                fromDraw(droppedCharge * 3_600_000.0 / elapsedMs, BatteryEstimateSource.CHARGE)
-            } else null
-        }
+        chargeTrend = if (charge > 0) {
+            // The sampling interval need not land exactly on the five-minute boundary.
+            val drop = chargeAt(timeMs - CHARGE_WINDOW_MS)?.minus(charge)?.takeIf { it > 0 }
+            fromDraw(drop?.let { it * 3_600_000.0 / CHARGE_WINDOW_MS }, BatteryEstimateSource.CHARGE)
+        } else null
         val drop = baseline.fraction - fraction
         // Wait for a useful sample so percentage rounding does not dominate the estimate.
         observed = if (elapsedMinutes >= 10 && drop >= 0.019999) {
@@ -555,6 +552,28 @@ internal class BatteryDischargeEstimate {
         live = null
         observed = null
         chargeTrend = null
+    }
+
+    private fun chargeAt(timeMs: Long): Double? {
+        var newer: Sample? = null
+        for (index in samples.lastIndex downTo 0) {
+            val sample = samples[index]
+            if (sample.charge <= 0) continue
+            if (sample.timeMs == timeMs) return sample.charge.toDouble()
+            if (sample.timeMs < timeMs) {
+                val next = newer ?: return null
+                val span = next.timeMs - sample.timeMs
+                if (span > CHARGE_WINDOW_MS) return null
+                val part = (timeMs - sample.timeMs).toDouble() / span
+                return sample.charge + (next.charge - sample.charge) * part
+            }
+            newer = sample
+        }
+        return null
+    }
+
+    private companion object {
+        const val CHARGE_WINDOW_MS = 5 * 60_000L
     }
 
     private fun dischargeMagnitude(current: Long, allowPositive: Boolean): Double? = when {

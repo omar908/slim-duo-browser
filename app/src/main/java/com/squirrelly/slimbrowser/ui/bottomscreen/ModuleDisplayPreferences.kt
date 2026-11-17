@@ -34,6 +34,9 @@ internal class ModuleDisplayPreferences(context: Context) {
             change.apply()
         }
     val primaryIdleSeconds: Int get() = primaryIdleOverride.takeUnless { it == FOLLOW_BOTTOM } ?: idleSeconds
+    var idleDuringPlayback: Boolean
+        get() = idle.getBoolean(PRIMARY_PLAYBACK, false)
+        set(value) { idle.edit().putBoolean(PRIMARY_PLAYBACK, value).apply() }
     var idleClock: Boolean
         get() = idle.getBoolean("clock", true)
         set(value) { idle.edit().putBoolean("clock", value).apply() }
@@ -47,6 +50,7 @@ internal class ModuleDisplayPreferences(context: Context) {
     companion object {
         const val BOTTOM_TIMEOUT = "timeout"
         const val PRIMARY_TIMEOUT = "primary_timeout"
+        const val PRIMARY_PLAYBACK = "primary_playback"
         const val FOLLOW_BOTTOM = -1
         val refreshOptions = listOf(1, 5, 10, 30, 60)
         val idleOptions = listOf(0, 5, 10, 30, 60, 120, 300, 600)

@@ -39,6 +39,7 @@
     <string name="settings_module_idle_after">Bottom screen idle after</string>
     <string name="settings_module_idle_primary_after">Main screen idle after</string>
     <string name="settings_module_idle_follow_bottom">Use bottom screen timeout</string>
+    <string name="settings_module_idle_during_playback">Allow main screen to idle during video playback</string>
     <string name="settings_module_idle_clock">Show clock while idle</string>
     <string name="settings_module_idle_seconds">Show seconds while idle</string>
     <string name="settings_module_idle_battery">Show battery percentage while idle</string>

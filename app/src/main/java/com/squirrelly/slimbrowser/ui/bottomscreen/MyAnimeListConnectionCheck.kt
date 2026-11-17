@@ -244,7 +244,19 @@ internal data class MyAnimeListTokens(val access: String, val refresh: String)
 internal data class TrackedAnime(
     val id: Int, val title: String, val total: Int, val watched: Int, val status: String?, val year: Int,
     val poster: String? = null, val genres: List<String> = emptyList(), val synopsis: String = "",
-    val season: String = "", val airing: String = ""
+    val season: String = "", val airing: String = "", val largePoster: String? = null,
+    val alternatives: List<String> = emptyList(), val information: AnimeInformation = AnimeInformation()
+) {
+    val titles: List<String> get() = (listOf(title) + alternatives).map(String::trim)
+        .filter(String::isNotEmpty).distinct()
+}
+
+internal data class AnimeStudio(val id: Int, val name: String)
+
+internal data class AnimeInformation(
+    val studios: List<AnimeStudio> = emptyList(), val score: Double? = null,
+    val rank: Int = 0, val popularity: Int = 0, val type: String = "", val rating: String = "",
+    val source: String = "", val start: String = "", val end: String = "", val episodeSeconds: Int = 0
 )
 
 internal enum class Season { WINTER, SPRING, SUMMER, FALL }
@@ -310,7 +322,8 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
 
     fun details(token: String, id: Int): TrackedAnime {
         val url = "https://api.myanimelist.net/v2/anime/$id".toHttpUrl().newBuilder()
-            .addQueryParameter("fields", "my_list_status,$TITLE_FIELDS,genres,synopsis,status").build()
+            .addQueryParameter("fields", "my_list_status,$TITLE_FIELDS,genres,synopsis,status,studios," +
+                "mean,rank,popularity,media_type,rating,source,start_date,end_date,average_episode_duration").build()
         val data = request("Show details", authorized(token).url(url).build())
         return parseAnime(data, data.optJSONObject("my_list_status"))
             ?.takeIf { it.id == id } ?: throw Failure("MyAnimeList returned incomplete show details.")
@@ -337,13 +350,35 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
         val title = node.optString("title")
         if (id <= 0 || title.isBlank()) return null
         val season = node.optJSONObject("start_season")
+        val picture = node.optJSONObject("main_picture")
+        val alternatives = node.optJSONObject("alternative_titles")
+        val synonyms = alternatives?.optJSONArray("synonyms")?.let { values ->
+            (0 until values.length()).mapNotNull { values.opt(it) as? String }
+        }.orEmpty()
         val genres = node.optJSONArray("genres")?.let { values ->
             (0 until values.length()).mapNotNull { values.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank) }
         }.orEmpty()
         return TrackedAnime(id, title, node.optInt("num_episodes"), listStatus?.optInt("num_episodes_watched") ?: 0,
             listStatus?.optString("status")?.takeIf(String::isNotBlank), season?.optInt("year") ?: 0,
-            node.optJSONObject("main_picture")?.optString("medium")?.takeIf(String::isNotBlank),
-            genres, node.optString("synopsis"), season?.optString("season").orEmpty(), node.optString("status"))
+            picture?.optString("medium")?.takeIf(String::isNotBlank),
+            genres, node.optString("synopsis"), season?.optString("season").orEmpty(), node.optString("status"),
+            largePoster = picture?.optString("large")?.takeIf(String::isNotBlank),
+            alternatives = listOfNotNull(alternatives?.opt("en") as? String, alternatives?.opt("ja") as? String) + synonyms,
+            information = AnimeInformation(
+                studios = node.optJSONArray("studios")?.let { values ->
+                    (0 until values.length()).mapNotNull { index ->
+                        val studio = values.optJSONObject(index) ?: return@mapNotNull null
+                        val studioId = studio.optInt("id")
+                        val name = studio.optString("name")
+                        if (studioId > 0 && name.isNotBlank()) AnimeStudio(studioId, name) else null
+                    }
+                }.orEmpty(),
+                score = node.optDouble("mean").takeIf { it in 0.0..10.0 && it > 0 },
+                rank = node.optInt("rank"), popularity = node.optInt("popularity"),
+                type = node.opt("media_type") as? String ?: "", rating = node.opt("rating") as? String ?: "",
+                source = node.opt("source") as? String ?: "", start = node.opt("start_date") as? String ?: "",
+                end = node.opt("end_date") as? String ?: "", episodeSeconds = node.optInt("average_episode_duration")
+            ))
     }
 
     fun update(token: String, anime: TrackedAnime, watched: Int?, status: String? = null): TrackedAnime {
@@ -390,6 +425,6 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
     }
 
     private companion object {
-        const val TITLE_FIELDS = "num_episodes,start_season,main_picture"
+        const val TITLE_FIELDS = "num_episodes,start_season,main_picture,alternative_titles"
     }
 }

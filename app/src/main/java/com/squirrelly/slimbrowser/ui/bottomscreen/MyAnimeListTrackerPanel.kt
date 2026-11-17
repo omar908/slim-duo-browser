@@ -1,7 +1,6 @@
 package com.squirrelly.slimbrowser.ui.bottomscreen
 
 import android.content.ClipboardManager
-import android.content.ClipData
 import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -18,6 +17,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
@@ -25,12 +25,15 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.squirrelly.slimbrowser.R
 import kotlinx.coroutines.launch
 
 internal enum class TrackerTab(val label: Int) {
-    WATCHING(R.string.shortcut_tracker_watching), SEARCH(R.string.shortcut_search_tab), DISCOVER(R.string.tracker_discover)
+    WATCHING(R.string.tracker_home), SEARCH(R.string.shortcut_search_tab), DISCOVER(R.string.tracker_discover)
 }
 
 private val listStatuses = listOf("watching", "completed", "on_hold", "dropped", "plan_to_watch")
@@ -76,7 +79,7 @@ internal class TrackerNavigationState {
 }
 
 @Composable
-internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
+internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal: (String) -> Unit) {
     val context = LocalContext.current
     val state by MyAnimeListTracker.result.collectAsState()
     val preferences = remember(context) {
@@ -86,6 +89,7 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
     var tab by navigation::tab
     var query by navigation::query
     var genre by navigation::genre
+    var poster by remember { mutableStateOf<TrackedAnime?>(null) }
     val drafts = navigation.drafts
     val uiScope = rememberCoroutineScope()
     val account = state.account
@@ -108,6 +112,10 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
         ModuleButton(enabled = !state.busy, onClick = { MyAnimeListTracker.start(context) }) {
             Text(stringResource(R.string.shortcut_tracker_connect))
         }
+        return
+    }
+    poster?.let {
+        TrackerPosterViewer(it) { poster = null }
         return
     }
 
@@ -147,16 +155,22 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
         key(anime.id) {
             ModuleScrollableList(Modifier.fillMaxSize(), navigation.detailsPosition) {
                 item {
-                    TrackerEntry(anime, full, state.busy || details == null, drafts[anime.id], { drafts[anime.id] = it })
+                    TrackerEntry(anime, full, state.busy || details == null, drafts[anime.id], { drafts[anime.id] = it },
+                        openMal = openMal, viewPoster = { poster = anime })
                 }
                 if (details != null) item {
                     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (details.status != null) TrackerStatusEditor(details, state.busy)
-                        val season = details.season.replaceFirstChar { it.titlecase() }
-                        if (season.isNotBlank() && details.year > 0) Text("$season ${details.year}")
                         if (details.airing.isNotBlank()) Text(animeStatusLabel(details.airing))
-                        if (details.genres.isNotEmpty()) Text(details.genres.joinToString(" · "))
-                        Text(details.synopsis.ifBlank { stringResource(R.string.tracker_no_synopsis) })
+                        TrackerShowInformation(details, onGenre = { selectedGenre ->
+                            genre = selectedGenre
+                            tab = TrackerTab.DISCOVER
+                            navigation.closeDetails()
+                            uiScope.launch { navigation.position(TrackerTab.DISCOVER).scrollToItem(0) }
+                            val showSeason = Season.entries.firstOrNull { it.name.equals(details.season, ignoreCase = true) }
+                                ?.takeIf { details.year > 0 }?.let { AnimeSeason(details.year, it) } ?: AnimeSeason.current()
+                            if (state.season != showSeason) MyAnimeListTracker.discover(showSeason)
+                        }, openMal = openMal, enabled = !state.busy)
                         if (details.status != null) TrackerRemoveEntry(details, state.busy)
                     }
                 } else if (!state.busy) item {
@@ -169,34 +183,9 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
         return
     }
 
-    var listMenuOpen by remember { mutableStateOf(false) }
-    val listScroll = navigation.position(TrackerTab.WATCHING)
     TabRow(selectedTabIndex = tab.ordinal) {
         TrackerTab.entries.forEach { choice ->
-            if (choice == TrackerTab.WATCHING) {
-                Tab(selected = tab == choice, onClick = {
-                    tab = choice
-                    listMenuOpen = !state.busy
-                }, text = {
-                    Box {
-                        Text(stringResource(R.string.tracker_list_tab, animeStatusLabel(state.listStatus)), maxLines = 1,
-                            overflow = TextOverflow.Ellipsis)
-                        DropdownMenu(expanded = listMenuOpen, onDismissRequest = { listMenuOpen = false }) {
-                            listStatuses.forEach { status ->
-                                DropdownMenuItem(enabled = !state.busy, text = { Text(animeStatusLabel(status)) }, onClick = {
-                                    listMenuOpen = false
-                                    if (status != state.listStatus) {
-                                        uiScope.launch { listScroll.scrollToItem(0) }
-                                        MyAnimeListTracker.selectList(status)
-                                    }
-                                })
-                            }
-                        }
-                    }
-                })
-            } else {
-                Tab(selected = tab == choice, onClick = { tab = choice }, text = { Text(stringResource(choice.label)) })
-            }
+            Tab(selected = tab == choice, onClick = { tab = choice }, text = { Text(stringResource(choice.label)) })
         }
     }
 
@@ -212,8 +201,22 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
     ModuleScrollableList(Modifier.fillMaxSize(), scroll) {
         item(key = "controls") {
             when (tab) {
-                TrackerTab.WATCHING -> ModuleButton(enabled = !state.busy, onClick = MyAnimeListTracker::refreshList) {
-                    Text(stringResource(R.string.tracker_refresh_list))
+                TrackerTab.WATCHING -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                    TrackerMenu(stringResource(R.string.tracker_list_tab, animeStatusLabel(state.listStatus)),
+                        enabled = !state.busy) { close ->
+                        listStatuses.forEach { status ->
+                            DropdownMenuItem(text = { Text(animeStatusLabel(status)) }, onClick = {
+                                close()
+                                if (status != state.listStatus) {
+                                    uiScope.launch { scroll.scrollToItem(0) }
+                                    MyAnimeListTracker.selectList(status)
+                                }
+                            })
+                        }
+                    }
+                    ModuleButton(enabled = !state.busy, onClick = MyAnimeListTracker::refreshList) {
+                        Text(stringResource(R.string.tracker_refresh_list))
+                    }
                 }
                 TrackerTab.SEARCH -> TrackerSearch(query, state.busy, { query = it }) {
                     uiScope.launch { scroll.scrollToItem(0) }
@@ -238,7 +241,8 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState) {
             }
         }
         items(entries, key = { it.id }) { anime ->
-            TrackerEntry(anime, full, state.busy, drafts[anime.id], { drafts[anime.id] = it }) {
+            TrackerEntry(anime, full, state.busy, drafts[anime.id], { drafts[anime.id] = it },
+                openMal = openMal, viewPoster = { poster = anime }) {
                 navigation.openDetails(anime)
                 MyAnimeListTracker.details(anime.id)
             }
@@ -376,30 +380,21 @@ private fun TrackerMenu(label: String, enabled: Boolean = true,
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draft: EpisodeDraft?,
-                         setDraft: (EpisodeDraft) -> Unit, openDetails: (() -> Unit)? = null) {
+                         setDraft: (EpisodeDraft) -> Unit, openMal: (String) -> Unit,
+                         viewPoster: () -> Unit, openDetails: (() -> Unit)? = null) {
     val context = LocalContext.current
+    val anchor = LocalView.current
     val copyTitle = stringResource(R.string.tracker_copy_title)
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = if (full) 10.dp else 0.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            val titleClick = if (openDetails != null) Modifier.clickable(enabled = !busy, onClick = openDetails)
-                else Modifier
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f).then(titleClick).padding(vertical = 4.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(anime.title, style = if (full) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
-                    val metadata = listOfNotNull(anime.year.takeIf { it > 0 }?.toString(),
-                        anime.total.takeIf { it > 0 }?.let { stringResource(R.string.tracker_episode_total, it) },
-                        anime.status?.let { animeStatusLabel(it) })
-                    if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
-                }
-                IconButton(onClick = {
-                    context.getSystemService(ClipboardManager::class.java)
-                        ?.setPrimaryClip(ClipData.newPlainText(copyTitle, anime.title))
-                    if (android.os.Build.VERSION.SDK_INT < 33) {
-                        android.widget.Toast.makeText(context, R.string.tracker_title_copied, android.widget.Toast.LENGTH_SHORT).show()
-                    }
-                }) { Icon(painterResource(R.drawable.ic_copy), contentDescription = copyTitle) }
+            Column(Modifier.fillMaxWidth().clickable { showTrackerTitles(anchor, anime) }.padding(vertical = 4.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(anime.title, style = if (full) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
+                val metadata = listOfNotNull(anime.year.takeIf { it > 0 }?.toString(),
+                    anime.total.takeIf { it > 0 }?.let { stringResource(R.string.tracker_episode_total, it) },
+                    anime.status?.let { animeStatusLabel(it) })
+                if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
             }
             if (anime.status == null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -413,23 +408,42 @@ private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draf
             } else EpisodeControls(anime, busy, draft, setDraft)
         }
     }
+    val content: @Composable () -> Unit = {
+        Row(Modifier.fillMaxWidth().heightIn(min = if (openDetails == null) 96.dp else 144.dp)) {
+            Box(Modifier.weight(1f)) { body() }
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                if (openDetails != null) {
+                    IconButton(enabled = !busy, onClick = openDetails) {
+                        Icon(painterResource(R.drawable.ic_tracker_info), stringResource(R.string.tracker_open_details),
+                            Modifier.size(34.dp), tint = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                TextButton(onClick = { openMal("https://myanimelist.net/anime/${anime.id}") },
+                    modifier = Modifier.width(48.dp).heightIn(min = 48.dp)
+                        .semantics { contentDescription = context.getString(R.string.tracker_open_mal) },
+                    contentPadding = PaddingValues(0.dp)) { Text(stringResource(R.string.tracker_mal)) }
+                IconButton(onClick = { copyTrackerTitle(context, anime.title) }) {
+                    Icon(painterResource(R.drawable.ic_copy), contentDescription = copyTitle)
+                }
+            }
+        }
+    }
     if (full) Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-        Box(Modifier.fillMaxWidth()) {
-            val posterWidth = 86.dp
-            Box(Modifier.fillMaxWidth().heightIn(min = 114.dp).padding(start = posterWidth)) { body() }
+        BoxWithConstraints(Modifier.fillMaxWidth()) {
+            val posterWidth = if (maxWidth < 350.dp) 64.dp else 86.dp
+            Box(Modifier.fillMaxWidth().padding(start = posterWidth)) { content() }
             Box(Modifier.matchParentSize()) {
-                val posterClick = if (openDetails != null) Modifier.clickable(enabled = !busy, onClick = openDetails)
+                val posterClick = if (anime.poster != null || anime.largePoster != null) Modifier.clickable(onClick = viewPoster)
                     else Modifier
-                TrackerPoster(anime.poster, Modifier.width(posterWidth).fillMaxHeight().then(posterClick))
+                TrackerPoster(anime.poster ?: anime.largePoster, Modifier.width(posterWidth).fillMaxHeight().then(posterClick))
             }
         }
     } else {
-        body()
+        content()
         Divider()
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDraft?, setDraft: (EpisodeDraft) -> Unit) {
     val saved = anime.watched.toString()
@@ -446,29 +460,38 @@ private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDr
     }
     Text(if (anime.total > 0) stringResource(R.string.shortcut_tracker_progress_total, anime.watched, anime.total)
         else stringResource(R.string.shortcut_tracker_progress, anime.watched))
-    FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        ModuleButton(enabled = !busy && count != null && count > 0, onClick = { count?.let { stageCount(it - 1) } }) {
+    val decrease = stringResource(R.string.tracker_decrease_episode)
+    val increase = stringResource(R.string.tracker_increase_episode)
+    val countLabel = stringResource(R.string.tracker_count)
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp),
+        verticalAlignment = Alignment.CenterVertically) {
+        ModuleButton(modifier = Modifier.size(44.dp, 56.dp).semantics { contentDescription = decrease },
+            enabled = !busy && count != null && count > 0, onClick = { count?.let { stageCount(it - 1) } }) {
             Text("−")
         }
         OutlinedTextField(input, { value -> if (value.text.length <= 10 && value.text.all(Char::isDigit)) stage(value) },
-            modifier = Modifier.width(82.dp), enabled = !busy, singleLine = true,
-            label = { Text(stringResource(R.string.tracker_count)) },
+            modifier = Modifier.weight(1f, fill = false).width(72.dp).height(56.dp)
+                .semantics { contentDescription = countLabel }, enabled = !busy, singleLine = true,
+            textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center),
             isError = count != null && count > max,
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
             keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
-        ModuleButton(enabled = !busy && count != null && count < max, onClick = { count?.let { stageCount(it + 1) } }) {
+        ModuleButton(modifier = Modifier.size(44.dp, 56.dp).semantics { contentDescription = increase },
+            enabled = !busy && count != null && count < max, onClick = { count?.let { stageCount(it + 1) } }) {
             Text("+")
-        }
-        if (diff != null && diff != 0) {
-            Text(if (diff > 0) "+$diff" else "−${-diff}", color = MaterialTheme.colorScheme.primary)
         }
     }
     if (text != saved) {
-        ModuleButton(enabled = !busy && count != null && count in 0..max && diff != 0, onClick = {
-            focus.clearFocus()
-            count?.let { MyAnimeListTracker.save(anime, it) }
-        }) {
-            Text(if (count != null) stringResource(R.string.tracker_save_watched, count) else stringResource(R.string.shortcut_save))
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (diff != null && diff != 0) {
+                Text(if (diff > 0) "+$diff" else "−${-diff}", color = MaterialTheme.colorScheme.primary)
+            }
+            ModuleButton(enabled = !busy && count != null && count in 0..max && diff != 0, onClick = {
+                focus.clearFocus()
+                count?.let { MyAnimeListTracker.save(anime, it) }
+            }) {
+                Text(if (count != null) stringResource(R.string.tracker_save_watched, count) else stringResource(R.string.shortcut_save))
+            }
         }
     }
 }

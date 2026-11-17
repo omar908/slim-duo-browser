@@ -12,6 +12,7 @@ import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -150,7 +151,10 @@ class MyAnimeListProbeTest {
             """{"data":[{"node":$second}]}""",
             """{"id":2,"title":"Second","synopsis":"Synopsis","status":"currently_airing",
                 "start_season":{"season":"winter","year":2026},"num_episodes":12,
-                "main_picture":{"medium":"https://cdn.myanimelist.net/poster.jpg"},
+                "main_picture":{"medium":"https://cdn.myanimelist.net/poster.jpg","large":"https://cdn.myanimelist.net/large.jpg"},
+                "alternative_titles":{"en":"Second","ja":"別名","synonyms":[" Alternate ","Alternate",""]},
+                "studios":[{"id":2,"name":"Example Studio"}],"mean":8.25,"rank":80,
+                "media_type":"tv","average_episode_duration":1440,
                 "my_list_status":{"status":"watching","num_episodes_watched":7}}""",
             """{"status":"plan_to_watch","num_episodes_watched":0}""",
             """{"status":"dropped","num_episodes_watched":7}"""
@@ -175,6 +179,14 @@ class MyAnimeListProbeTest {
         assertEquals("winter", details.season)
         assertEquals(7, details.watched)
         assertEquals("https://cdn.myanimelist.net/poster.jpg", details.poster)
+        assertEquals("https://cdn.myanimelist.net/large.jpg", details.largePoster)
+        assertEquals(listOf("Second", "別名", "Alternate"), details.titles)
+        assertEquals(2, details.information.studios.single().id)
+        assertEquals("Example Studio", details.information.studios.single().name)
+        assertEquals(8.25, details.information.score)
+        assertEquals(80, details.information.rank)
+        assertEquals(1440, details.information.episodeSeconds)
+        assertTrue(requests[2].url.queryParameter("fields")!!.split(',').containsAll(listOf("alternative_titles", "studios")))
         assertEquals("plan_to_watch", api.update("access", anime[0], null, "plan_to_watch").status)
         assertEquals(mapOf("status" to "plan_to_watch"), formFields(requests[3]))
         val dropped = api.update("access", details, null, "dropped")
