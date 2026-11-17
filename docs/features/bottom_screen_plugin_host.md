@@ -257,13 +257,13 @@ The second Thor run validated the µAh readout over 20 minutes. The displayed ba
 
 A third Thor run measured a 2.0-point drop and 100,352 µAh over 20 minutes. Both smoothed-current modes covered the full run and predicted 2.7 points and 196,596 µAh. In the separate forward comparison over the final 10 minutes, the charge counter reported 50,892 µAh of drain. Observed charge predicted 49,462 µAh, an underestimate of 1,430 µAh (2.8%). Both smoothed-current forecasts predicted 96,130 µAh, an overestimate of 45,238 µAh (88.9%). Observed charge was closer in that forward window. Positive-current acceptance again made no difference.
 
-Automatic starts with smoothed live current and prefers observed charge drop once it can estimate from at least 10 minutes of readings and a measurable drop. If the charge trend becomes unavailable, Automatic falls back to smoothed live current when possible, then reported average current or observed percentage drop. The estimate method is saved. Calibration readings are in memory and reset when the module host stops or the device is plugged in. Thor validation of the Automatic transition is pending.
+Automatic starts with smoothed live current and prefers the charge trend once the latest rolling five minutes show a measurable drop. The charge trend interpolates the window boundary between nearby readings when the sampling interval does not land exactly on it. If the charge trend becomes unavailable, Automatic falls back to smoothed live current when possible, then reported average current or observed percentage drop. The estimate method is saved. Calibration readings are in memory and reset when the module host stops or the device is plugged in. The 20-minute comparison still captures its forward forecast at the 10-minute mark. Thor testing validated the shorter trend window.
 
 ## OLED backgrounds and screen idle mode
 
 In dark mode, the module and Settings backgrounds use pure black. **Settings → Appearance → Module display** groups the clock, battery, and idle preferences. Clock and battery long-press shortcuts edit the same preferences.
 
-The main screen and the dedicated bottom screen track inactivity independently. The bottom timeout defaults to Off. The main screen follows the bottom timeout by default and can use a separate setting, including Off. The timeout choices are 5, 10, and 30 seconds, or 1, 2, 5, and 10 minutes. The main screen defers idling during fullscreen video and active video detected in the top document. The idle screen can show a clock with optional seconds, battery percentage, both, or neither. The readouts start centered and shift together every 30 seconds with a 2.2-second transition. The interval gives the readouts time to sit still between moves.
+The main screen and the dedicated bottom screen track inactivity independently. The bottom timeout defaults to Off. The main screen follows the bottom timeout by default and can use a separate setting, including Off. The timeout choices are 5, 10, and 30 seconds, or 1, 2, 5, and 10 minutes. Main-screen idle uses the Playback detector for inline and fullscreen video, including supported embedded frames. Playing video defers idle by default, and detected paused video can idle in fullscreen. **Allow main screen to idle during video playback** overrides this behavior. The idle screen can show a clock with optional seconds, battery percentage, both, or neither. The readouts start centered and shift together every 30 seconds with a 2.2-second transition. The interval gives the readouts time to sit still between moves.
 
 Thor testing confirmed that the lower screen goes idle during top-screen playback and that tapping it restores the same module. The idle overlay keeps the module host attached, so battery comparison sampling can continue through idle. A regression test verifies that the wake tap does not activate the control underneath.
 
@@ -308,8 +308,22 @@ Thor testing confirmed that a staged episode count survives a switch between Min
 
 Tracker retains its selected tab, open show, filters, scroll positions, and episode drafts across module switches and backgrounding within the same browser session. Thor testing confirmed that Tracker resumes where it was left and that prefilled text fields show edits while typing. Show details also supports list status changes and a separate **Remove from My List** action with confirmation.
 
-The copy icon beside a show title copies the name from a list or the show details.
+Tracker's **Home** tab groups the list status selector and Refresh list above the entries. Tapping the title opens a list of names that can be copied individually. Full view opens a larger poster with pan, pinch zoom, and double-tap zoom at the tapped point. The **Info** button and unused tile space open details, and **MAL** opens the show's website in Browse where available. Staged episode differences and Save fit on the episode row when space permits. The removal button opens a confirmation dialog.
+
+**Discover** opens to seasonal browsing through MyAnimeList. **Search catalog** opens a separate view for all-season searches, and details can open catalog results by genre, studio, character, or voice actor. Cast and catalog reads use [Tenrai's public API](https://api.tenrai.org/documentation) without sending MyAnimeList credentials. The TrackerCatalog interface keeps provider requests and response parsing separate from Tracker and uses MyAnimeList IDs for entries and cast. To switch providers, implement that interface and replace the adapter selected by MyAnimeListTracker. A failed lookup offers Retry and a link to the corresponding page on MyAnimeList. Search, list status, and progress use MyAnimeList directly. Expanded information and cast stay open when Tracker is remounted within the browser session.
+
+Thor testing confirmed the Tracker Home and detail refinements and playback-aware main-screen idle. The release build and targeted battery, Tracker, and idle tests passed.
 
 Thor and Pixel testing confirmed the dark-mode dialog surfaces, shared History link actions, and Tracker title copying. Thor testing also confirmed that each display can idle and wake independently. The release build and 18 targeted tests passed.
 
 Thor testing confirmed that the **Watching** tab dropdown switches between Watching, Completed, On hold, Dropped, and Plan to Watch. Refresh and pagination use the selected status, and each list is sorted by its most recent updates.
+
+Thor validation confirmed that Tenrai Catalog search and cast lookups work in Tracker.
+
+Tracker stores confirmed MyAnimeList list status and episode progress locally by account ID. Opening a show, loading a My List page, or making a confirmed list edit updates the cache. A show missing from a page keeps its last known progress. Catalog uses the cached status and count by MyAnimeList anime ID, and shows a question mark when membership is unknown. The cache survives restarts and is cleared on disconnect, account change, or session expiry.
+
+Thor validation confirmed direct Catalog searches by anime title, studio, and voice actor, including selecting studio and actor results.
+
+Thor validation confirmed that official MAL Search updates Catalog progress, Tracker's search field reflects edits, and Full mode shows character and voice actor portraits.
+
+Tracker keeps the native search editor above the scrolling MAL Search and Catalog results. It requests inline keyboard editing. Episode counts use a Compose field, and Thor testing confirmed they stay visible after scrolling away and back. The removal confirmation and show names dialogs use a pure-black background with a thin white border. The names list uses inset dividers.

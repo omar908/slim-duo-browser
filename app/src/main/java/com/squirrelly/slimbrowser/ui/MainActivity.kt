@@ -37,6 +37,7 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutStore
 import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutsModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTrackerModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleIdleDisplay
+import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleDisplayPreferences
 import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleLinkAction
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
@@ -105,12 +106,15 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
     private var bottomScreenPresentation: BottomScreenPresentation? = null
     private lateinit var primaryIdleDisplay: ModuleIdleDisplay
+    private val idlePreferences by lazy { ModuleDisplayPreferences(this) }
     private var browseModule: BrowseModule? = null
     private val shortcutStore by lazy { ShortcutStore(applicationContext, activityScope) }
     private var moduleSheet: com.google.android.material.bottomsheet.BottomSheetDialog? = null
     private var moduleSheetHost: com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost? = null
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
-    private val browserPlayback = BrowserPlayback { if (tearingDown || !::webView.isInitialized) null else webView }
+    private val browserPlayback = BrowserPlayback(onPlaying = {
+        if (::primaryIdleDisplay.isInitialized && !idlePreferences.idleDuringPlayback) primaryIdleDisplay.wakeIfIdle()
+    }) { if (tearingDown || !::webView.isInitialized) null else webView }
     // Register new built-in modules here; display/window code is independent of their UI.
     private val bottomScreenModules: List<BottomScreenModule> by lazy {
         listOf(LinkNavigatorModule(linkNavigatorViewModel, this), SettingsModule(privacyProfile, privacyPage,
@@ -1616,21 +1620,23 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun checkPrimaryIdle(result: (Boolean) -> Unit) {
-        if (customView != null || moduleSheet?.isShowing == true) {
+        if (moduleSheet?.isShowing == true) {
             result(false)
             return
         }
-        if (!::webView.isInitialized || !webView.settings.javaScriptEnabled) {
+        if (idlePreferences.idleDuringPlayback) {
             result(true)
+            return
+        }
+        if (!::webView.isInitialized || !webView.settings.javaScriptEnabled) {
+            result(customView == null)
             return
         }
         val source = webView
         val url = source.url
-        source.evaluateJavascript(
-            "Array.from(document.querySelectorAll('video')).some(v => !v.paused && !v.ended)"
-        ) { playing ->
-            result(source === webView && source.url == url && customView == null &&
-                moduleSheet?.isShowing != true && playing != "true")
+        browserPlayback.update(BrowserPlayback.Action.STATUS) { state ->
+            result(source === webView && source.url == url && moduleSheet?.isShowing != true &&
+                allowsPrimaryIdleDuringVideo(state?.paused, fullscreen = customView != null))
         }
     }
 
@@ -2033,3 +2039,6 @@ open class MainActivity : AppCompatActivity() {
         webView.destroy()
     }
 }
+
+internal fun allowsPrimaryIdleDuringVideo(paused: Boolean?, fullscreen: Boolean): Boolean =
+    paused == true || (paused == null && !fullscreen)

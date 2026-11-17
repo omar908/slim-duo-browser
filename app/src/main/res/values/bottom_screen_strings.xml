@@ -105,7 +105,7 @@
     <string name="bottom_screen_battery_trial_charge_value">%1$,d µAh</string>
     <string name="bottom_screen_battery_trial_measured_charge">Total measured charge drop: %1$s</string>
     <string name="bottom_screen_battery_trial_charge_comparison">Predicted charge drop: %1$s\nMeasured charge drop over covered intervals: %2$s</string>
-    <string name="bottom_screen_battery_trial_forecast_unavailable">Forward comparison unavailable. The charge trend needs at least 10 minutes of readings and a measurable drop before it can make a prediction.</string>
+    <string name="bottom_screen_battery_trial_forecast_unavailable">Forward comparison unavailable. The charge trend needs a measurable drop across five minutes of readings before it can make a prediction.</string>
     <string name="bottom_screen_battery_trial_forecast">Forward comparison · %1$.1f min after calibration\nMeasured: %2$s\nObserved charge prediction: %3$s\nSmoothed live prediction (positive off): %4$s\nSmoothed live prediction (positive on): %5$s</string>
     <string name="bottom_screen_browse">Browse</string>
     <string name="bottom_screen_browse_address">Search or enter a URL</string>

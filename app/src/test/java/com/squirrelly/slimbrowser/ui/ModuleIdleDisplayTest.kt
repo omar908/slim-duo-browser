@@ -8,6 +8,7 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleDisplayPreferences
 import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleIdleDisplay
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.Robolectric
@@ -19,11 +20,22 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class ModuleIdleDisplayTest {
+    @Test fun primaryScreenUsesPlaybackStateForInlineAndFullscreenVideo() {
+        assertFalse(allowsPrimaryIdleDuringVideo(paused = false, fullscreen = false))
+        assertFalse(allowsPrimaryIdleDuringVideo(paused = false, fullscreen = true))
+        assertTrue(allowsPrimaryIdleDuringVideo(paused = true, fullscreen = true))
+        assertTrue(allowsPrimaryIdleDuringVideo(paused = null, fullscreen = false))
+        assertFalse(allowsPrimaryIdleDuringVideo(paused = null, fullscreen = true))
+    }
+
     @Test fun mainAndBottomUseIndependentActivityAndTimeouts() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val activity = controller.get()
         val preferences = ModuleDisplayPreferences(activity)
         preferences.idleSeconds = 5
+        assertFalse(preferences.idleDuringPlayback)
+        preferences.idleDuringPlayback = true
+        assertTrue(ModuleDisplayPreferences(activity).idleDuringPlayback)
         assertEquals(5, preferences.primaryIdleSeconds)
         preferences.primaryIdleOverride = 10
         assertEquals(10, preferences.primaryIdleSeconds)

@@ -9,7 +9,7 @@ import androidx.webkit.WebViewFeature
 import java.util.UUID
 import org.json.JSONObject
 
-internal class BrowserPlayback(private val currentView: () -> WebView?) {
+internal class BrowserPlayback(private val onPlaying: () -> Unit = {}, private val currentView: () -> WebView?) {
     enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE, QUALITY, CAPTIONS, SKIP_SCENE }
 
     data class State(
@@ -51,12 +51,14 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
     )
 
     private data class Frame(val reply: JavaScriptReplyProxy, val state: State)
+    private data class StatusRequest(val view: WebView, val url: String?, val callbacks: MutableList<(State?) -> Unit>)
 
     private val handler = Handler(Looper.getMainLooper())
     private var installedView: WebView? = null
     private var probe: String? = null
     private var candidate: Frame? = null
     private var target: Frame? = null
+    private var statusRequest: StatusRequest? = null
 
     fun install(view: WebView) {
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
@@ -87,9 +89,30 @@ internal class BrowserPlayback(private val currentView: () -> WebView?) {
         probe = null
         candidate = null
         target = null
+        statusRequest = null
     }
 
     fun update(action: Action, value: Double? = null, result: (State?) -> Unit) {
+        val view = currentView()
+        if (action != Action.STATUS || view == null || !view.settings.javaScriptEnabled) {
+            requestPlayback(action, value, result)
+            return
+        }
+        val url = view.url
+        statusRequest?.takeIf { it.view === view && it.url == url }?.let {
+            it.callbacks += result
+            return
+        }
+        val pending = StatusRequest(view, url, mutableListOf(result))
+        statusRequest = pending
+        requestPlayback(action, value) { state ->
+            if (statusRequest === pending) statusRequest = null
+            if (state?.paused == false) onPlaying()
+            pending.callbacks.forEach { it(state) }
+        }
+    }
+
+    private fun requestPlayback(action: Action, value: Double?, result: (State?) -> Unit) {
         if ((action == Action.SEEK && (value == null || !value.isFinite() || value < 0)) ||
             (action == Action.SPEED && value !in speeds) ||
             ((action == Action.QUALITY || action == Action.CAPTIONS) &&

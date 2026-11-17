@@ -14,6 +14,31 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class TrackerNavigationStateTest {
+    @Test fun catalogShortcutReturnsToSameShowAndDetailsPosition() {
+        val navigation = TrackerNavigationState()
+        navigation.tab = TrackerTab.SEARCH
+        val anime = TrackedAnime(42, "Example", 12, 3, "watching", 2026)
+        navigation.openDetails(anime)
+        navigation.expandedCast = true
+        navigation.expandedInformation = true
+        val position = navigation.detailsPosition
+
+        navigation.rememberCatalogOrigin()
+        navigation.closeDetails()
+        navigation.tab = TrackerTab.DISCOVER
+        navigation.catalogMode = true
+
+        assertEquals("Example", navigation.catalogOriginTitle)
+        assertEquals(anime, navigation.returnToCatalogOrigin())
+        assertEquals(anime, navigation.selected)
+        assertEquals(TrackerTab.SEARCH, navigation.tab)
+        assertFalse(navigation.catalogMode)
+        assertTrue(navigation.expandedCast)
+        assertTrue(navigation.expandedInformation)
+        assertSame(position, navigation.detailsPosition)
+        assertNull(navigation.catalogOriginTitle)
+    }
+
     @Test fun sameAccountKeepsOpenDetailsAndListStateWhenTrackerReopens() {
         val navigation = TrackerNavigationState()
         navigation.bindAccount("viewer")
@@ -23,6 +48,8 @@ class TrackerNavigationStateTest {
         val list = navigation.position(TrackerTab.DISCOVER)
         val anime = TrackedAnime(42, "Example", 12, 3, "watching", 2026)
         navigation.openDetails(anime)
+        navigation.expandedInformation = true
+        navigation.expandedCast = true
         val details = navigation.detailsPosition
         navigation.drafts[42] = EpisodeDraft(3, TextFieldValue("4"))
 
@@ -32,9 +59,13 @@ class TrackerNavigationStateTest {
         assertEquals("Action", navigation.genre)
         assertEquals("Example", navigation.query.text)
         assertEquals(anime, navigation.selected)
+        assertTrue(navigation.expandedInformation)
+        assertTrue(navigation.expandedCast)
         assertSame(details, navigation.detailsPosition)
         assertEquals("4", navigation.drafts.getValue(42).input.text)
         navigation.closeDetails()
+        assertFalse(navigation.expandedInformation)
+        assertFalse(navigation.expandedCast)
         assertSame(list, navigation.position(TrackerTab.DISCOVER))
 
         navigation.bindAccount(null)

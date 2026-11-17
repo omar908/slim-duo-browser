@@ -26,7 +26,7 @@ internal class ModuleIdleDisplay(
     private val preferences = ModuleDisplayPreferences(context)
     private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
         val affectsDisplay = when (key) {
-            ModuleDisplayPreferences.PRIMARY_TIMEOUT -> primary
+            ModuleDisplayPreferences.PRIMARY_TIMEOUT, ModuleDisplayPreferences.PRIMARY_PLAYBACK -> primary
             ModuleDisplayPreferences.BOTTOM_TIMEOUT -> !primary ||
                 preferences.primaryIdleOverride == ModuleDisplayPreferences.FOLLOW_BOTTOM
             else -> true
@@ -144,6 +144,10 @@ internal class ModuleIdleDisplay(
         overlay.visibility = GONE
         host.visibility = VISIBLE
         scheduleIdle()
+    }
+
+    fun wakeIfIdle() {
+        if (overlay.visibility == VISIBLE) wake()
     }
 
     private fun scheduleIdle() {

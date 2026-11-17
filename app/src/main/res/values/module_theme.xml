@@ -31,4 +31,10 @@
         <item name="android:layout_marginEnd">12dp</item>
         <item name="android:layout_marginBottom">4dp</item>
     </style>
+    <style name="ThemeOverlay.SlimBrowser.ModuleAlert" parent="ThemeOverlay.SlimBrowser.MaterialAlert">
+        <item name="colorPrimary">#ACC7FF</item>
+        <item name="colorOnSurface">#FFFFFF</item>
+        <item name="android:textColorPrimary">#FFFFFF</item>
+        <item name="android:textColorSecondary">#D2D6DE</item>
+    </style>
 </resources>

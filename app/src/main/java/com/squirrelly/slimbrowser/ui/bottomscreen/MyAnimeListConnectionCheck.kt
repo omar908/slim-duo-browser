@@ -40,7 +40,17 @@ internal object MyAnimeListTracker {
         val searchResults: List<TrackedAnime>? = null,
         val season: AnimeSeason? = null,
         val seasonal: List<TrackedAnime> = emptyList(),
-        val details: TrackedAnime? = null
+        val details: TrackedAnime? = null,
+        val catalogQuery: CatalogQuery? = null,
+        val catalogNameLookup: Pair<CatalogKind, String>? = null,
+        val catalogNameResults: List<CatalogQuery> = emptyList(),
+        val catalogResults: List<TrackedAnime>? = null,
+        val nextCatalogPage: Int? = null,
+        val catalogFailure: String? = null,
+        val castFor: Int? = null,
+        val cast: List<AnimeCast> = emptyList(),
+        val castFailure: String? = null,
+        val progress: Map<Int, MyAnimeListProgress> = emptyMap()
     )
     private data class Attempt(val state: String, val verifier: String, val started: Long)
 
@@ -52,18 +62,25 @@ internal object MyAnimeListTracker {
         MyAnimeListApi(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).build())
     }
+    private val catalog: TrackerCatalog by lazy {
+        TenraiTrackerCatalog(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build())
+    }
     private var attempt: Attempt? = null
     private var session: MyAnimeListTokens? = null
     private var restored = false
     private lateinit var vault: MyAnimeListTokenStore
+    private lateinit var progressCache: MyAnimeListProgressCache
 
     fun restore(context: Context) {
         if (restored || attempt != null || updates.value.busy) return
         restored = true
         vault = MyAnimeListTokenStore(context.applicationContext)
+        progressCache = MyAnimeListProgressCache(context.applicationContext)
         runRequest {
             session = vault.read() ?: return@runRequest it
-            it.copy(account = authenticated(api::profile))
+            val account = authenticated(api::profile)
+            it.copy(account = account.name, progress = progressCache.open(account.id))
         }
     }
 
@@ -71,6 +88,7 @@ internal object MyAnimeListTracker {
         if (updates.value.busy || updates.value.account != null) return
         restored = true
         vault = MyAnimeListTokenStore(context.applicationContext)
+        progressCache = MyAnimeListProgressCache(context.applicationContext)
         val pending = Attempt(randomValue(), randomValue(), SystemClock.elapsedRealtime())
         val url = "$AUTH_BASE/authorize".toHttpUrl().newBuilder()
             .addQueryParameter("response_type", "code")
@@ -113,7 +131,7 @@ internal object MyAnimeListTracker {
                 val account = api.profile(tokens.access)
                 vault.write(tokens)
                 session = tokens
-                it.copy(account = account)
+                it.copy(account = account.name, progress = progressCache.open(account.id))
             }
         }
         return true
@@ -136,27 +154,84 @@ internal object MyAnimeListTracker {
     fun search(query: String) {
         val text = query.trim().take(64)
         if (text.isEmpty()) return
-        runRequest { it.copy(searchResults = authenticated { token -> api.search(token, text).entries }) }
+        runRequest { state ->
+            val entries = authenticated { token -> api.search(token, text).entries }
+            state.withCachedListStatuses(entries).copy(searchResults = entries)
+        }
     }
 
     fun discover(season: AnimeSeason) = runRequest { state ->
-        state.copy(season = season, seasonal = authenticated { api.seasonal(it, season) })
+        val entries = authenticated { api.seasonal(it, season) }
+        state.withCachedListStatuses(entries).copy(season = season, seasonal = entries)
+    }
+
+    fun searchCatalog(query: CatalogQuery, page: Int = 1) {
+        val state = updates.value
+        if (state.busy) return
+        updates.value = if (page == 1) state.copy(catalogQuery = query, catalogResults = null,
+            catalogNameLookup = null, catalogNameResults = emptyList(),
+            nextCatalogPage = null, catalogFailure = null) else state.copy(catalogFailure = null)
+        runRequest {
+            try {
+                val result = catalog.search(query, page)
+                val entries = if (page == 1) result.entries else (it.catalogResults.orEmpty() + result.entries).distinctBy { anime -> anime.id }
+                it.copy(catalogResults = entries, nextCatalogPage = result.next)
+            } catch (failure: TrackerCatalog.Failure) {
+                it.copy(catalogFailure = failure.message)
+            }
+        }
+    }
+
+    fun findCatalogNames(kind: CatalogKind, name: String) {
+        val state = updates.value
+        if (state.busy) return
+        updates.value = state.copy(catalogQuery = null, catalogResults = null, nextCatalogPage = null,
+            catalogNameLookup = kind to name, catalogNameResults = emptyList(), catalogFailure = null)
+        runRequest {
+            try {
+                it.copy(catalogNameResults = catalog.find(kind, name))
+            } catch (failure: TrackerCatalog.Failure) {
+                it.copy(catalogFailure = failure.message)
+            }
+        }
+    }
+
+    fun loadMoreCatalog() {
+        val state = updates.value
+        val query = state.catalogQuery ?: return
+        val page = state.nextCatalogPage ?: return
+        searchCatalog(query, page)
+    }
+
+    fun loadCast(id: Int) {
+        val state = updates.value
+        if (state.busy) return
+        updates.value = state.copy(castFor = id, cast = emptyList(), castFailure = null)
+        runRequest {
+            try {
+                it.copy(cast = catalog.cast(id))
+            } catch (failure: TrackerCatalog.Failure) {
+                it.copy(castFailure = failure.message)
+            }
+        }
     }
 
     fun details(id: Int) = runRequest { state ->
-        state.copy(details = authenticated { api.details(it, id) })
+        val details = authenticated { api.details(it, id) }
+        state.withCachedProgress(listOf(details)).copy(details = details)
     }
 
     fun save(anime: TrackedAnime, watched: Int?, status: String? = null) {
         runRequest { state ->
             val saved = authenticated { token -> api.update(token, anime, watched, status) }
-            state.withListEntry(saved)
+            state.withCachedProgress(listOf(saved)).withListEntry(saved)
         }
     }
 
     fun remove(anime: TrackedAnime) = runRequest { state ->
         authenticated { token -> api.remove(token, anime.id) }
-        state.withListEntry(anime.copy(watched = 0, status = null))
+        val removed = anime.copy(watched = 0, status = null)
+        state.withCachedProgress(listOf(removed)).withListEntry(removed)
     }
 
     private fun State.withListEntry(saved: TrackedAnime): State {
@@ -173,6 +248,7 @@ internal object MyAnimeListTracker {
 
     fun disconnect() {
         runRequest {
+            progressCache.clear()
             vault.clear()
             session = null
             State()
@@ -182,7 +258,17 @@ internal object MyAnimeListTracker {
     private fun readList(state: State, offset: Int): State {
         val page = authenticated { token -> api.listEntries(token, state.listStatus, offset) }
         val entries = if (offset == 0) page.entries else (state.listEntries + page.entries).distinctBy { it.id }
-        return state.copy(listEntries = entries, nextOffset = page.nextOffset, loadedList = true)
+        return state.withCachedListStatuses(page.entries)
+            .copy(listEntries = entries, nextOffset = page.nextOffset, loadedList = true)
+    }
+
+    private fun State.withCachedListStatuses(entries: List<TrackedAnime>): State =
+        withCachedProgress(entries.filter { it.status != null })
+
+    private fun State.withCachedProgress(entries: List<TrackedAnime>): State {
+        val confirmed = entries.associate { it.id to MyAnimeListProgress(it.status, it.watched) }
+        progressCache.update(confirmed)
+        return copy(progress = progress + confirmed)
     }
 
     private fun <T> authenticated(call: (String) -> T): T {
@@ -196,6 +282,7 @@ internal object MyAnimeListTracker {
             api.refresh(tokens.refresh)
         } catch (failure: MyAnimeListApi.Failure) {
             if (failure.httpCode !in listOf(400, 401, 403)) throw failure
+            progressCache.clear()
             vault.clear()
             session = null
             throw MyAnimeListApi.Failure("The MyAnimeList session expired. Connect again.")
@@ -239,12 +326,27 @@ class MyAnimeListCallbackActivity : Activity() {
     }
 }
 
+internal data class MyAnimeListAccount(val id: Long, val name: String)
+
 internal data class MyAnimeListTokens(val access: String, val refresh: String)
 
 internal data class TrackedAnime(
     val id: Int, val title: String, val total: Int, val watched: Int, val status: String?, val year: Int,
     val poster: String? = null, val genres: List<String> = emptyList(), val synopsis: String = "",
-    val season: String = "", val airing: String = ""
+    val season: String = "", val airing: String = "", val largePoster: String? = null,
+    val alternatives: List<String> = emptyList(), val information: AnimeInformation = AnimeInformation(),
+    val genreIds: Map<String, Int> = emptyMap()
+) {
+    val titles: List<String> get() = (listOf(title) + alternatives).map(String::trim)
+        .filter(String::isNotEmpty).distinct()
+}
+
+internal data class AnimeStudio(val id: Int, val name: String)
+
+internal data class AnimeInformation(
+    val studios: List<AnimeStudio> = emptyList(), val score: Double? = null,
+    val rank: Int = 0, val popularity: Int = 0, val type: String = "", val rating: String = "",
+    val source: String = "", val start: String = "", val end: String = "", val episodeSeconds: Int = 0
 )
 
 internal enum class Season { WINTER, SPRING, SUMMER, FALL }
@@ -280,8 +382,12 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
         return MyAnimeListTokens(field(result, "access_token", step), field(result, "refresh_token", step))
     }
 
-    fun profile(token: String): String =
-        field(request("Account", authorized(token).url(PROFILE_URL).build()), "name", "Account")
+    fun profile(token: String): MyAnimeListAccount {
+        val data = request("Account", authorized(token).url(PROFILE_URL).build())
+        val id = data.optLong("id")
+        if (id <= 0L) throw Failure("MyAnimeList did not return an account ID.")
+        return MyAnimeListAccount(id, field(data, "name", "Account"))
+    }
 
     fun listEntries(token: String, status: String, offset: Int): Page =
         list(token, "My List", "users/@me/animelist", offset, "list_status,$TITLE_FIELDS") {
@@ -310,7 +416,8 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
 
     fun details(token: String, id: Int): TrackedAnime {
         val url = "https://api.myanimelist.net/v2/anime/$id".toHttpUrl().newBuilder()
-            .addQueryParameter("fields", "my_list_status,$TITLE_FIELDS,genres,synopsis,status").build()
+            .addQueryParameter("fields", "my_list_status,$TITLE_FIELDS,genres,synopsis,status,studios," +
+                "mean,rank,popularity,media_type,rating,source,start_date,end_date,average_episode_duration").build()
         val data = request("Show details", authorized(token).url(url).build())
         return parseAnime(data, data.optJSONObject("my_list_status"))
             ?.takeIf { it.id == id } ?: throw Failure("MyAnimeList returned incomplete show details.")
@@ -337,13 +444,43 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
         val title = node.optString("title")
         if (id <= 0 || title.isBlank()) return null
         val season = node.optJSONObject("start_season")
+        val picture = node.optJSONObject("main_picture")
+        val alternatives = node.optJSONObject("alternative_titles")
+        val synonyms = alternatives?.optJSONArray("synonyms")?.let { values ->
+            (0 until values.length()).mapNotNull { values.opt(it) as? String }
+        }.orEmpty()
         val genres = node.optJSONArray("genres")?.let { values ->
             (0 until values.length()).mapNotNull { values.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank) }
         }.orEmpty()
+        val genreIds = node.optJSONArray("genres")?.let { values ->
+            (0 until values.length()).mapNotNull { index ->
+                val genre = values.optJSONObject(index) ?: return@mapNotNull null
+                val id = genre.optInt("id")
+                val name = genre.optString("name")
+                if (id > 0 && name.isNotBlank()) name to id else null
+            }.toMap()
+        }.orEmpty()
         return TrackedAnime(id, title, node.optInt("num_episodes"), listStatus?.optInt("num_episodes_watched") ?: 0,
             listStatus?.optString("status")?.takeIf(String::isNotBlank), season?.optInt("year") ?: 0,
-            node.optJSONObject("main_picture")?.optString("medium")?.takeIf(String::isNotBlank),
-            genres, node.optString("synopsis"), season?.optString("season").orEmpty(), node.optString("status"))
+            picture?.optString("medium")?.takeIf(String::isNotBlank),
+            genres, node.optString("synopsis"), season?.optString("season").orEmpty(), node.optString("status"),
+            largePoster = picture?.optString("large")?.takeIf(String::isNotBlank),
+            alternatives = listOfNotNull(alternatives?.opt("en") as? String, alternatives?.opt("ja") as? String) + synonyms,
+            information = AnimeInformation(
+                studios = node.optJSONArray("studios")?.let { values ->
+                    (0 until values.length()).mapNotNull { index ->
+                        val studio = values.optJSONObject(index) ?: return@mapNotNull null
+                        val studioId = studio.optInt("id")
+                        val name = studio.optString("name")
+                        if (studioId > 0 && name.isNotBlank()) AnimeStudio(studioId, name) else null
+                    }
+                }.orEmpty(),
+                score = node.optDouble("mean").takeIf { it in 0.0..10.0 && it > 0 },
+                rank = node.optInt("rank"), popularity = node.optInt("popularity"),
+                type = node.opt("media_type") as? String ?: "", rating = node.opt("rating") as? String ?: "",
+                source = node.opt("source") as? String ?: "", start = node.opt("start_date") as? String ?: "",
+                end = node.opt("end_date") as? String ?: "", episodeSeconds = node.optInt("average_episode_duration")
+            ), genreIds = genreIds)
     }
 
     fun update(token: String, anime: TrackedAnime, watched: Int?, status: String? = null): TrackedAnime {
@@ -390,6 +527,6 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
     }
 
     private companion object {
-        const val TITLE_FIELDS = "num_episodes,start_season,main_picture"
+        const val TITLE_FIELDS = "num_episodes,start_season,main_picture,alternative_titles"
     }
 }

@@ -71,8 +71,8 @@ internal class BatteryPlaybackTrial {
                 )
             }
         }
-        if (first == null) first = reading
-        if (forecastStart == null) {
+        val started = first ?: reading.also { first = it }
+        if (forecastStart == null && timeMs - started.timeMs >= 10 * 60_000L) {
             estimators[0].estimate(BatteryEstimateMethod.CHARGE)?.drawMicroamps?.let { draw ->
                 forecastStart = ForecastStart(reading, draw)
             }

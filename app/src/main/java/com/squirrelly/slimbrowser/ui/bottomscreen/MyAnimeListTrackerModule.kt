@@ -29,7 +29,9 @@ internal class MyAnimeListTrackerModule(
         moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
             Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (incognito) Text(stringResource(R.string.tracker_module_incognito))
-                else MyAnimeListTrackerPanel(navigation)
+                else MyAnimeListTrackerPanel(navigation) { url ->
+                    if (services.supportsBottomBrowsing) services.openOnBottom(url) else services.openUrl(url)
+                }
             }
         }
 
