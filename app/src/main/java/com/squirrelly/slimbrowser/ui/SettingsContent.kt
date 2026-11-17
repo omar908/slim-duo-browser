@@ -770,14 +770,18 @@ class SettingsContent(
         toggle(R.string.bottom_screen_battery_accept_positive, preferences.positiveCurrent) { preferences.positiveCurrent = it }
         heading(R.string.settings_module_idle)
         column.addView(TextView(this).apply { setText(R.string.settings_module_idle_help) })
-        choices(R.string.settings_module_idle_after, ModuleDisplayPreferences.idleOptions,
-            { preferences.idleSeconds }, { preferences.idleSeconds = it }) {
+        fun idleTimeoutLabel(seconds: Int): String =
             when {
-                it == 0 -> getString(R.string.privacy_off)
-                it < 60 -> resources.getQuantityString(R.plurals.settings_module_seconds, it, it)
-                else -> resources.getQuantityString(R.plurals.settings_module_minutes, it / 60, it / 60)
+                seconds == ModuleDisplayPreferences.FOLLOW_BOTTOM -> getString(R.string.settings_module_idle_follow_bottom)
+                seconds == 0 -> getString(R.string.privacy_off)
+                seconds < 60 -> resources.getQuantityString(R.plurals.settings_module_seconds, seconds, seconds)
+                else -> resources.getQuantityString(R.plurals.settings_module_minutes, seconds / 60, seconds / 60)
             }
-        }
+        choices(R.string.settings_module_idle_after, ModuleDisplayPreferences.idleOptions,
+            { preferences.idleSeconds }, { preferences.idleSeconds = it }, ::idleTimeoutLabel)
+        choices(R.string.settings_module_idle_primary_after, listOf(ModuleDisplayPreferences.FOLLOW_BOTTOM) +
+            ModuleDisplayPreferences.idleOptions, { preferences.primaryIdleOverride },
+            { preferences.primaryIdleOverride = it }, ::idleTimeoutLabel)
         val idleSeconds = toggle(R.string.settings_module_idle_seconds, preferences.idleClockSeconds) {
             preferences.idleClockSeconds = it
         }

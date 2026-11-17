@@ -16,13 +16,23 @@ import android.widget.TextClock
 import android.widget.TextView
 import java.text.NumberFormat
 
-/** Dedicated display only. Keep the host attached so playback and battery trials continue. */
+/** One idle timer per display. Keep the host attached while the idle cover is visible. */
 internal class ModuleIdleDisplay(
     context: Context,
-    private val host: View
+    private val host: View,
+    private val primary: Boolean = false,
+    private val checkIdle: ((Boolean) -> Unit) -> Unit = { it(true) }
 ) : FrameLayout(context) {
     private val preferences = ModuleDisplayPreferences(context)
-    private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> wake() }
+    private val preferenceListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
+        val affectsDisplay = when (key) {
+            ModuleDisplayPreferences.PRIMARY_TIMEOUT -> primary
+            ModuleDisplayPreferences.BOTTOM_TIMEOUT -> !primary ||
+                preferences.primaryIdleOverride == ModuleDisplayPreferences.FOLLOW_BOTTOM
+            else -> true
+        }
+        if (affectsDisplay) wake()
+    }
     private val clock = TextClock(context).apply {
         textSize = 26f
         setTextColor(Color.LTGRAY)
@@ -45,7 +55,8 @@ internal class ModuleIdleDisplay(
     private var touchInProgress = false
     private var wakeGesture = false
     private var wakeKey: Int? = null
-    private var windowFocused = false
+    private var active = true
+    private var generation = 0L
     private var position = 0
     private val idle = Runnable { showIdle() }
     private val move = Runnable { moveReadouts() }
@@ -57,13 +68,13 @@ internal class ModuleIdleDisplay(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        windowFocused = hasWindowFocus()
         preferences.idle.registerOnSharedPreferenceChangeListener(preferenceListener)
         scheduleIdle()
     }
 
     override fun onDetachedFromWindow() {
         preferences.idle.unregisterOnSharedPreferenceChangeListener(preferenceListener)
+        generation++
         removeCallbacks(idle)
         removeCallbacks(move)
         overlay.animate().cancel()
@@ -71,22 +82,41 @@ internal class ModuleIdleDisplay(
         super.onDetachedFromWindow()
     }
 
-    override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
-        super.onWindowFocusChanged(hasWindowFocus)
-        windowFocused = hasWindowFocus
-        if (hasWindowFocus) scheduleIdle() else removeCallbacks(idle)
+    fun setActive(enabled: Boolean) {
+        active = enabled
+        if (!enabled) {
+            touchInProgress = false
+            wakeGesture = false
+            wakeKey = null
+        }
+        wake()
     }
 
     override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        if (primary) return super.dispatchTouchEvent(event)
+        val handled = trackTouch(event) || super.dispatchTouchEvent(event)
+        finishUnhandledTouch(event, handled)
+        return handled
+    }
+
+    fun finishUnhandledTouch(event: MotionEvent, handled: Boolean) {
+        if (!handled && event.actionMasked == MotionEvent.ACTION_DOWN) {
+            touchInProgress = false
+            scheduleIdle()
+        }
+    }
+
+    /** The primary Activity calls this before its edge gesture handler. */
+    fun trackTouch(event: MotionEvent): Boolean {
         if (event.actionMasked == MotionEvent.ACTION_DOWN) {
             touchInProgress = true
+            generation++
             removeCallbacks(idle)
             wakeGesture = overlay.visibility == VISIBLE
             if (wakeGesture) wake()
         }
-        val handled = wakeGesture || super.dispatchTouchEvent(event)
-        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL ||
-            (event.actionMasked == MotionEvent.ACTION_DOWN && !handled)) {
+        val handled = wakeGesture
+        if (event.actionMasked == MotionEvent.ACTION_UP || event.actionMasked == MotionEvent.ACTION_CANCEL) {
             wakeGesture = false
             touchInProgress = false
             scheduleIdle()
@@ -117,16 +147,26 @@ internal class ModuleIdleDisplay(
     }
 
     private fun scheduleIdle() {
+        generation++
         removeCallbacks(idle)
-        val timeout = preferences.idleSeconds
-        if (timeout > 0 && isAttachedToWindow && windowFocused &&
+        val timeout = if (primary) preferences.primaryIdleSeconds else preferences.idleSeconds
+        if (timeout > 0 && active && isAttachedToWindow &&
             !touchInProgress && overlay.visibility != VISIBLE) {
             postDelayed(idle, timeout * 1_000L)
         }
     }
 
     private fun showIdle() {
-        if (!windowFocused || touchInProgress) return
+        if (!active || !isAttachedToWindow || touchInProgress) return
+        val pending = generation
+        checkIdle { allowed ->
+            if (pending == generation) {
+                if (allowed) displayCover() else scheduleIdle()
+            }
+        }
+    }
+
+    private fun displayCover() {
         clock.visibility = if (preferences.idleClock) VISIBLE else GONE
         clock.showSeconds(preferences.idleClockSeconds)
         updateBattery()

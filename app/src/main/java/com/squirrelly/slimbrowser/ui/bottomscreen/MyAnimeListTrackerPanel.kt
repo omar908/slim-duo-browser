@@ -1,6 +1,7 @@
 package com.squirrelly.slimbrowser.ui.bottomscreen
 
 import android.content.ClipboardManager
+import android.content.ClipData
 import android.content.Context
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
@@ -18,6 +19,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
@@ -375,18 +377,29 @@ private fun TrackerMenu(label: String, enabled: Boolean = true,
 @Composable
 private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draft: EpisodeDraft?,
                          setDraft: (EpisodeDraft) -> Unit, openDetails: (() -> Unit)? = null) {
+    val context = LocalContext.current
+    val copyTitle = stringResource(R.string.tracker_copy_title)
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = if (full) 10.dp else 0.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
             val titleClick = if (openDetails != null) Modifier.clickable(enabled = !busy, onClick = openDetails)
                 else Modifier
-            Column(Modifier.fillMaxWidth().then(titleClick).padding(vertical = 4.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(anime.title, style = if (full) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
-                val metadata = listOfNotNull(anime.year.takeIf { it > 0 }?.toString(),
-                    anime.total.takeIf { it > 0 }?.let { stringResource(R.string.tracker_episode_total, it) },
-                    anime.status?.let { animeStatusLabel(it) })
-                if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f).then(titleClick).padding(vertical = 4.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(anime.title, style = if (full) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
+                    val metadata = listOfNotNull(anime.year.takeIf { it > 0 }?.toString(),
+                        anime.total.takeIf { it > 0 }?.let { stringResource(R.string.tracker_episode_total, it) },
+                        anime.status?.let { animeStatusLabel(it) })
+                    if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
+                }
+                IconButton(onClick = {
+                    context.getSystemService(ClipboardManager::class.java)
+                        ?.setPrimaryClip(ClipData.newPlainText(copyTitle, anime.title))
+                    if (android.os.Build.VERSION.SDK_INT < 33) {
+                        android.widget.Toast.makeText(context, R.string.tracker_title_copied, android.widget.Toast.LENGTH_SHORT).show()
+                    }
+                }) { Icon(painterResource(R.drawable.ic_copy), contentDescription = copyTitle) }
             }
             if (anime.status == null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {

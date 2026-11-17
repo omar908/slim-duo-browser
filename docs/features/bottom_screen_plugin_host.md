@@ -249,11 +249,11 @@ A third Thor run measured a 2.0-point drop and 100,352 µAh over 20 minutes. Bot
 
 Automatic starts with smoothed live current and prefers observed charge drop once it can estimate from at least 10 minutes of readings and a measurable drop. If the charge trend becomes unavailable, Automatic falls back to smoothed live current when possible, then reported average current or observed percentage drop. The estimate method is saved. Calibration readings are in memory and reset when the module host stops or the device is plugged in. Thor validation of the Automatic transition is pending.
 
-## OLED backgrounds and dedicated-screen idle mode
+## OLED backgrounds and screen idle mode
 
 In dark mode, the module and Settings backgrounds use pure black. **Settings → Appearance → Module display** groups the clock, battery, and idle preferences. Clock and battery long-press shortcuts edit the same preferences.
 
-Idle mode applies to the dedicated bottom screen and defaults to Off. The timeout choices are 5, 10, and 30 seconds, or 1, 2, 5, and 10 minutes. The idle screen can show a clock with optional seconds, battery percentage, both, or neither. The readouts start centered and shift together every 30 seconds with a 2.2-second transition. The interval gives the readouts time to sit still between moves.
+The main screen and the dedicated bottom screen track inactivity independently. The bottom timeout defaults to Off. The main screen follows the bottom timeout by default and can use a separate setting, including Off. The timeout choices are 5, 10, and 30 seconds, or 1, 2, 5, and 10 minutes. The main screen defers idling during fullscreen video and active video detected in the top document. The idle screen can show a clock with optional seconds, battery percentage, both, or neither. The readouts start centered and shift together every 30 seconds with a 2.2-second transition. The interval gives the readouts time to sit still between moves.
 
 Thor testing confirmed that the lower screen goes idle during top-screen playback and that tapping it restores the same module. The idle overlay keeps the module host attached, so battery comparison sampling can continue through idle. A regression test verifies that the wake tap does not activate the control underneath.
 
@@ -272,7 +272,7 @@ Both screens also offer **Copy link text** when WebView supplies a nonblank labe
 **Open link in incognito** is available from regular browsing on both screens. It foregrounds the private activity and opens the destination in a new active private tab on both cold and warm launches. The handoff supplies only the destination URL as page data. **Copy link text** trims leading and trailing whitespace while preserving the text between them. Targeted regression tests cover the URL-only handoff, private tab selection, and trimmed clipboard text. Thor testing confirmed that the handoff opens a new active private tab and that copied link text has its extra whitespace trimmed.
 ## Shared History and saved-page Shortcuts
 
-Both regular browser screens record visits in the same History list and retain separate Back and Forward stacks. Incognito uses its existing private History. On the dedicated display, **Open below** on a History entry opens it in Browse.
+Both regular browser screens record visits in the same History list and retain separate Back and Forward stacks. Incognito uses its existing private History. Long press a History entry or tap **Link actions** to open the browser's shared link menu. **Copy link text** copies the saved page title. The menu offers **Open link on bottom screen** when Browse is available.
 
 Thor testing confirmed shared History and the saved-page Shortcuts grid. Tap a tile to open below, or long-press for Open above, Edit, Pin or Unpin, and Delete. Saved labels and URLs persist. The icon cache reuses favicons supplied by either regular WebView during browsing and uses a generic fallback when an icon is missing. Incognito displays an unavailable message and does not load saved shortcuts.
 
@@ -289,5 +289,9 @@ Tracker offers text-first **Minimal** and poster-based **Full** views with the s
 Thor testing confirmed that a staged episode count survives a switch between Minimal and Full, and that returning from details preserves the Discover genre filter and scroll position. The release build and targeted tests passed, including mocked seasonal pagination, show details, and list updates.
 
 Tracker retains its selected tab, open show, filters, scroll positions, and episode drafts across module switches and backgrounding within the same browser session. Thor testing confirmed that Tracker resumes where it was left and that prefilled text fields show edits while typing. Show details also supports list status changes and a separate **Remove from My List** action with confirmation.
+
+The copy icon beside a show title copies the name from a list or the show details.
+
+Thor and Pixel testing confirmed the dark-mode dialog surfaces, shared History link actions, and Tracker title copying. Thor testing also confirmed that each display can idle and wake independently. The release build and 18 targeted tests passed.
 
 Thor testing confirmed that the **Watching** tab dropdown switches between Watching, Completed, On hold, Dropped, and Plan to Watch. Refresh and pagination use the selected status, and each list is sorted by its most recent updates.
