@@ -17,8 +17,9 @@ internal class TenraiTrackerCatalog(private val http: OkHttpClient) : TrackerCat
             .addQueryParameter("sfw", "true")
             .addQueryParameter("order_by", "members")
             .addQueryParameter("sort", "desc")
+        query.airing?.let { url.addQueryParameter("status", it.value) }
         when (query.kind) {
-            CatalogKind.TITLE -> url.addQueryParameter("q", query.label)
+            CatalogKind.TITLE -> query.label.takeIf(String::isNotBlank)?.let { url.addQueryParameter("q", it) }
             CatalogKind.GENRE -> url.addQueryParameter("genres", query.id.toString())
             CatalogKind.STUDIO -> url.addQueryParameter("producers", query.id.toString())
             CatalogKind.CHARACTER -> url.addQueryParameter("characters", query.id.toString())
@@ -37,6 +38,30 @@ internal class TenraiTrackerCatalog(private val http: OkHttpClient) : TrackerCat
         }.distinctBy { it.id }
         val next = if (response.optJSONObject("pagination")?.optBoolean("has_next_page") == true) page + 1 else null
         return TrackerCatalog.Page(entries, next)
+    }
+
+    override fun find(kind: CatalogKind, name: String): List<CatalogQuery> {
+        val path = when (kind) {
+            CatalogKind.STUDIO -> "producers"
+            CatalogKind.VOICE_ACTOR -> "people"
+            else -> error("Unsupported catalog name lookup: $kind")
+        }
+        val url = "$BASE_URL/$path".toHttpUrl().newBuilder()
+            .addQueryParameter("q", name).addQueryParameter("limit", "25")
+        if (kind == CatalogKind.VOICE_ACTOR) {
+            url.addQueryParameter("credit", "voice").addQueryParameter("sfw", "true")
+        }
+        return read(url.build()).results().objects().mapNotNull { item ->
+            val id = item.optInt("mal_id")
+            val label = if (kind == CatalogKind.STUDIO) {
+                val titles = item.optJSONArray("titles").objects()
+                (titles.firstOrNull { it.optString("type") == "Default" } ?: titles.firstOrNull())
+                    ?.opt("title") as? String
+            } else {
+                item.opt("name") as? String
+            }
+            if (id > 0 && !label.isNullOrBlank()) CatalogQuery(kind, label, id) else null
+        }.distinctBy { it.id }
     }
 
     override fun cast(animeId: Int): List<AnimeCast> =

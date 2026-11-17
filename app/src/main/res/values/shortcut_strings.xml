@@ -107,4 +107,15 @@
     <string name="shortcut_delete_confirm">Delete shortcut?</string>
     <string name="shortcut_delete_pinned_confirm">Delete pinned shortcut?</string>
     <string name="shortcut_delete_pinned">Delete pinned shortcut</string>
+    <string name="tracker_back_to_show">Back to %1$s</string>
+    <string name="tracker_catalog_query_label">%1$s: %2$s</string>
+    <string name="tracker_catalog_genre">Genre</string>
+    <string name="tracker_catalog_studio">Studio</string>
+    <string name="tracker_catalog_character">Character</string>
+    <string name="tracker_catalog_voice_actor">Voice actor</string>
+    <string name="tracker_catalog_any_airing">Any airing status</string>
+    <string name="tracker_catalog_upcoming">Upcoming</string>
+    <string name="tracker_catalog_progress_unknown">MyAnimeList status unknown</string>
+    <string name="tracker_catalog_not_on_list">Not on My List</string>
+    <string name="tracker_catalog_progress">%1$s · %2$d watched</string>
 </resources>

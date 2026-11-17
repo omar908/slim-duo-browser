@@ -319,3 +319,7 @@ Thor and Pixel testing confirmed the dark-mode dialog surfaces, shared History l
 Thor testing confirmed that the **Watching** tab dropdown switches between Watching, Completed, On hold, Dropped, and Plan to Watch. Refresh and pagination use the selected status, and each list is sorted by its most recent updates.
 
 Thor validation confirmed that Tenrai Catalog search and cast lookups work in Tracker.
+
+Tracker stores confirmed MyAnimeList list status and episode progress locally by account ID. Opening a show, loading a My List page, or making a confirmed list edit updates the cache. A show missing from a page keeps its last known progress. Catalog uses the cached status and count by MyAnimeList anime ID, and shows a question mark when membership is unknown. The cache survives restarts and is cleared on disconnect, account change, or session expiry.
+
+Thor validation confirmed direct Catalog searches by anime title, studio, and voice actor, including selecting studio and actor results.

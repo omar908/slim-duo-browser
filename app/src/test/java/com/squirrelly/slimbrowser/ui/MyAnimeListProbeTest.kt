@@ -73,9 +73,9 @@ class MyAnimeListProbeTest {
         val requests = mutableListOf<Request>()
         val responses = listOf(
             """{"access_token":"original","refresh_token":"renew"}""",
-            """{"name":"test-user"}""",
+            """{"id":123,"name":"test-user"}""",
             """{"access_token":"replacement","refresh_token":"next"}""",
-            """{"name":"test-user"}"""
+            """{"id":123,"name":"test-user"}"""
         )
         val client = OkHttpClient.Builder().addInterceptor { chain ->
             val request = chain.request()
@@ -86,9 +86,9 @@ class MyAnimeListProbeTest {
 
         val api = MyAnimeListApi(client)
         val tokens = api.exchange("callback-code", "pkce-verifier")
-        assertEquals("test-user", api.profile(tokens.access))
+        assertEquals("test-user", api.profile(tokens.access).name)
         val refreshed = api.refresh(tokens.refresh)
-        assertEquals("test-user", api.profile(refreshed.access))
+        assertEquals(com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListAccount(123L, "test-user"), api.profile(refreshed.access))
         assertEquals(listOf("POST", "GET", "POST", "GET"), requests.map { it.method })
         assertEquals(listOf("/v1/oauth2/token", "/v2/users/@me", "/v1/oauth2/token", "/v2/users/@me"),
             requests.map { it.url.encodedPath })

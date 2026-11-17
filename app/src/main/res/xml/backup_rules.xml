@@ -4,5 +4,6 @@
     <include domain="file" path="."/>
     <include domain="sharedpref" path="."/>
     <include domain="database" path="."/>
+    <exclude domain="sharedpref" path="myanimelist_progress.xml"/>
     <exclude domain="database" path="history_incognito.db"/>
 </full-backup-content>

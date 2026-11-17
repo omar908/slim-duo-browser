@@ -41,6 +41,34 @@ class TrackerCatalogTest {
         }
         assertEquals("Catalog returned an incomplete response.", failure.message)
     }
+    @Test fun nameResultsResolveToMalIdsAndAiringFilterAppliesToTheirAnime() {
+        val requests = mutableListOf<Request>()
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val data = when (request.url.encodedPath) {
+                "/v1/producers" -> """{"data":[{"mal_id":14,"titles":[{"type":"Default","title":"Sunrise"}]}]}"""
+                "/v1/people" -> """{"data":[{"mal_id":14,"name":"Hayashibara, Megumi"}]}"""
+                else -> """{"data":[{"mal_id":1,"title":"Cowboy Bebop"}]}"""
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(data.toResponseBody()).build()
+        }.build()
+        val catalog = TenraiTrackerCatalog(client)
+        val studio = catalog.find(CatalogKind.STUDIO, "Sunrise").single()
+        assertEquals(CatalogQuery(CatalogKind.STUDIO, "Sunrise", 14), studio)
+        val actor = catalog.find(CatalogKind.VOICE_ACTOR, "Megumi Hayashibara").single()
+        assertEquals(CatalogQuery(CatalogKind.VOICE_ACTOR, "Hayashibara, Megumi", 14), actor)
+        assertEquals("Megumi Hayashibara", requests[1].url.queryParameter("q"))
+        assertEquals("voice", requests[1].url.queryParameter("credit"))
+        assertEquals("true", requests[1].url.queryParameter("sfw"))
+        val airing = com.squirrelly.slimbrowser.ui.bottomscreen.CatalogAiring.FINISHED
+        assertEquals(1, catalog.search(actor.copy(airing = airing), 2).entries.single().id)
+        assertEquals("14", requests[2].url.queryParameter("voice_actors"))
+        assertEquals("complete", requests[2].url.queryParameter("status"))
+        assertEquals("2", requests[2].url.queryParameter("page"))
+    }
+
     @Test fun catalogAndCastUsePublicLookupsAndPreserveMalIds() {
         val requests = mutableListOf<Request>()
         val anime = """{"mal_id":42,"title":"A Show"}"""

@@ -47,6 +47,31 @@ internal class TrackerNavigationState {
     var genre by mutableStateOf<String?>(null)
     var catalogMode by mutableStateOf(false)
     var catalogText by mutableStateOf(TextFieldValue())
+    var catalogKind by mutableStateOf(CatalogKind.TITLE)
+    var catalogAiring by mutableStateOf<CatalogAiring?>(null)
+    private data class CatalogOrigin(
+        val anime: TrackedAnime, val tab: TrackerTab, val catalogMode: Boolean, val scroll: LazyListState,
+        val expandedInformation: Boolean, val expandedCast: Boolean
+    )
+    private var catalogOrigin by mutableStateOf<CatalogOrigin?>(null)
+    val catalogOriginTitle: String? get() = catalogOrigin?.anime?.title
+
+    fun rememberCatalogOrigin() {
+        val anime = selected ?: return
+        catalogOrigin = CatalogOrigin(anime, tab, catalogMode, detailsPosition, expandedInformation, expandedCast)
+    }
+
+    fun returnToCatalogOrigin(): TrackedAnime? {
+        val origin = catalogOrigin ?: return null
+        catalogOrigin = null
+        selected = origin.anime
+        tab = origin.tab
+        catalogMode = origin.catalogMode
+        detailsPosition = origin.scroll
+        expandedInformation = origin.expandedInformation
+        expandedCast = origin.expandedCast
+        return origin.anime
+    }
     var selected by mutableStateOf<TrackedAnime?>(null)
         private set
     val drafts = mutableStateMapOf<Int, EpisodeDraft>()
@@ -81,6 +106,9 @@ internal class TrackerNavigationState {
             genre = null
             catalogMode = false
             catalogText = TextFieldValue()
+            catalogKind = CatalogKind.TITLE
+            catalogAiring = null
+            catalogOrigin = null
             closeDetails()
             drafts.clear()
             listPositions = TrackerTab.entries.associateWith { LazyListState() }
@@ -91,6 +119,7 @@ internal class TrackerNavigationState {
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal: (String) -> Unit) {
     val context = LocalContext.current
@@ -137,13 +166,14 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
 
     val openDetails = navigation.selected
     fun openCatalog(query: CatalogQuery) {
+        navigation.rememberCatalogOrigin()
         catalogText = if (query.kind == CatalogKind.TITLE) TextFieldValue(query.label, TextRange(query.label.length))
             else TextFieldValue()
         catalogMode = true
         tab = TrackerTab.DISCOVER
         navigation.closeDetails()
         uiScope.launch { navigation.catalogPosition.scrollToItem(0) }
-        MyAnimeListTracker.searchCatalog(query)
+        MyAnimeListTracker.searchCatalog(query.copy(airing = navigation.catalogAiring))
     }
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically) {
@@ -272,14 +302,51 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
                 }
                 TrackerTab.DISCOVER -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     if (catalogVisible) {
+                        navigation.catalogOriginTitle?.let { title ->
+                            ModuleButton(enabled = !state.busy, onClick = {
+                                navigation.returnToCatalogOrigin()?.let { anime ->
+                                    if (state.details?.id != anime.id) MyAnimeListTracker.details(anime.id)
+                                }
+                            }) { Text(stringResource(R.string.tracker_back_to_show, title)) }
+                        }
                         ModuleButton(onClick = { catalogMode = false }) {
                             Text(stringResource(R.string.tracker_back_to_seasonal))
                         }
-                        state.catalogQuery?.takeUnless { it.kind == CatalogKind.TITLE }?.let {
-                            Text(it.label, style = MaterialTheme.typography.titleSmall)
+                        state.catalogQuery?.takeIf { it.label.isNotBlank() }?.let {
+                            Text(stringResource(R.string.tracker_catalog_query_label, catalogKindLabel(it.kind), it.label),
+                                style = MaterialTheme.typography.titleSmall)
                         }
-                        TrackerSearch(catalogText, state.busy, { catalogText = it }) {
-                            openCatalog(CatalogQuery(CatalogKind.TITLE, it.trim().take(120)))
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            TrackerMenu(catalogKindLabel(navigation.catalogKind), enabled = !state.busy) { close ->
+                                listOf(CatalogKind.TITLE, CatalogKind.STUDIO, CatalogKind.VOICE_ACTOR).forEach { kind ->
+                                    DropdownMenuItem(text = { Text(catalogKindLabel(kind)) }, onClick = {
+                                        navigation.catalogKind = kind
+                                        catalogText = TextFieldValue()
+                                        close()
+                                    })
+                                }
+                            }
+                            TrackerMenu(catalogAiringLabel(navigation.catalogAiring), enabled = !state.busy &&
+                                state.catalogNameLookup == null) { close ->
+                                (listOf(null) + CatalogAiring.entries).forEach { airing ->
+                                    DropdownMenuItem(text = { Text(catalogAiringLabel(airing)) }, onClick = {
+                                        navigation.catalogAiring = airing
+                                        close()
+                                        uiScope.launch { scroll.scrollToItem(0) }
+                                        MyAnimeListTracker.searchCatalog(
+                                            (state.catalogQuery ?: CatalogQuery(CatalogKind.TITLE, "")).copy(airing = airing))
+                                    })
+                                }
+                            }
+                        }
+                        TrackerSearch(catalogText, state.busy, { catalogText = it },
+                            label = catalogKindLabel(navigation.catalogKind)) { text ->
+                            uiScope.launch { scroll.scrollToItem(0) }
+                            val name = text.trim().take(120)
+                            when (val kind = navigation.catalogKind) {
+                                CatalogKind.TITLE -> openCatalog(CatalogQuery(kind, name))
+                                else -> MyAnimeListTracker.findCatalogNames(kind, name)
+                            }
                         }
                     } else {
                         DiscoverFilters(season, state.seasonal, genre, state.busy,
@@ -305,18 +372,40 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
                 MyAnimeListTracker.searchCatalog(catalogQuery, state.nextCatalogPage ?: 1)
             }) { openMal(catalogQuery.malUrl()) }
         }
-        if (entries.isEmpty() && !state.busy) item(key = "empty") {
+        val nameLookup = state.catalogNameLookup
+        if (catalogVisible && nameLookup != null) {
+            if (catalogFailure != null) item(key = "name_lookup_failure") {
+                CatalogFallback(catalogFailure, !state.busy, {
+                    MyAnimeListTracker.findCatalogNames(nameLookup.first, nameLookup.second)
+                }) { openMal(catalogNameMalUrl(nameLookup.first, nameLookup.second)) }
+            } else if (state.catalogNameResults.isEmpty() && !state.busy) item(key = "name_lookup_empty") {
+                Text(stringResource(R.string.shortcut_tracker_no_matches))
+            }
+            items(state.catalogNameResults, key = { "name_${it.id}" }) { match ->
+                ModuleButton(enabled = !state.busy, onClick = { openCatalog(match) }) { Text(match.label) }
+            }
+        }
+        if (entries.isEmpty() && !state.busy && !(catalogVisible && catalogFailure != null)) item(key = "empty") {
             when (tab) {
                 TrackerTab.WATCHING -> if (state.loadedList) Text(stringResource(R.string.tracker_empty_list))
                 TrackerTab.SEARCH -> if (searchResults != null) Text(stringResource(R.string.shortcut_tracker_no_matches))
                 TrackerTab.DISCOVER -> if (if (catalogVisible) state.catalogResults != null else state.season != null) {
                     Text(stringResource(R.string.shortcut_tracker_no_matches))
+                    if (catalogVisible && catalogQuery != null) {
+                        if (catalogQuery.airing != null) ModuleButton(onClick = {
+                            navigation.catalogAiring = null
+                            MyAnimeListTracker.searchCatalog(catalogQuery.copy(airing = null))
+                        }) { Text(stringResource(R.string.tracker_catalog_any_airing)) }
+                        ModuleButton(onClick = { openMal(catalogQuery.malUrl()) }) {
+                            Text(stringResource(R.string.tracker_open_mal))
+                        }
+                    }
                 }
             }
         }
         items(entries, key = { it.id }) { anime ->
             TrackerEntry(anime, full, state.busy, drafts[anime.id], { drafts[anime.id] = it },
-                openMal = openMal, viewPoster = { poster = anime }, catalogOnly = catalogVisible) {
+                openMal = openMal, viewPoster = { poster = anime }, catalogOnly = catalogVisible, catalogProgress = state.progress[anime.id]) {
                 navigation.openDetails(anime)
                 MyAnimeListTracker.details(anime.id)
             }
@@ -382,7 +471,8 @@ private fun TrackerStatusEditor(anime: TrackedAnime, busy: Boolean) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun TrackerSearch(query: TextFieldValue, busy: Boolean, setQuery: (TextFieldValue) -> Unit, submit: (String) -> Unit) {
+private fun TrackerSearch(query: TextFieldValue, busy: Boolean, setQuery: (TextFieldValue) -> Unit,
+                          label: String = stringResource(R.string.shortcut_tracker_title_query), submit: (String) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     var emptyClipboard by remember { mutableStateOf(false) }
@@ -402,7 +492,7 @@ private fun TrackerSearch(query: TextFieldValue, busy: Boolean, setQuery: (TextF
     }
     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
         OutlinedTextField(query, { setQuery(it); emptyClipboard = false }, modifier = Modifier.fillMaxWidth(),
-            singleLine = true, label = { Text(stringResource(R.string.shortcut_tracker_title_query)) },
+            singleLine = true, label = { Text(label) },
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
             keyboardActions = KeyboardActions(onSearch = { search(query.text) }))
         if (emptyClipboard) Text(stringResource(R.string.shortcut_clipboard_empty))
@@ -464,13 +554,14 @@ private fun TrackerMenu(label: String, enabled: Boolean = true,
 @Composable
 private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draft: EpisodeDraft?,
                          setDraft: (EpisodeDraft) -> Unit, openMal: (String) -> Unit,
-                         viewPoster: () -> Unit, catalogOnly: Boolean = false, openDetails: (() -> Unit)? = null) {
+                         viewPoster: () -> Unit, catalogOnly: Boolean = false, catalogProgress: MyAnimeListProgress? = null,
+                         openDetails: (() -> Unit)? = null) {
     val context = LocalContext.current
     val anchor = LocalView.current
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = if (full) 10.dp else 0.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Column(Modifier.fillMaxWidth().clickable { showTrackerTitles(anchor, anime) }
+            Column(Modifier.clickable { showTrackerTitles(anchor, anime) }
                 .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(anime.title,
@@ -480,8 +571,9 @@ private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draf
                     anime.status?.let { animeStatusLabel(it) })
                 if (metadata.isNotEmpty()) Text(metadata.joinToString(" · "), style = MaterialTheme.typography.bodySmall)
             }
-            if (catalogOnly) return@Column
-            if (anime.status == null) {
+            if (catalogOnly) {
+                CatalogProgressPill(catalogProgress)
+            } else if (anime.status == null) {
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     ModuleButton(enabled = !busy, onClick = { MyAnimeListTracker.save(anime, null, "watching") }) {
                         Text(stringResource(R.string.shortcut_tracker_add))
@@ -495,11 +587,11 @@ private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draf
     }
     val content: @Composable () -> Unit = {
         val railWidth = 60.dp
-        Box(Modifier.fillMaxWidth().heightIn(min = 120.dp)) {
+        val detailsClick = if (openDetails == null) Modifier else Modifier.clickable(enabled = !busy, onClick = openDetails)
+        Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).then(detailsClick)) {
             Box(Modifier.fillMaxWidth().padding(end = railWidth + 8.dp)) { body() }
-            val railClick = if (openDetails == null) Modifier else Modifier.clickable(enabled = !busy, onClick = openDetails)
             Box(Modifier.matchParentSize()) {
-                Column(Modifier.align(Alignment.CenterEnd).width(railWidth).fillMaxHeight().then(railClick),
+                Column(Modifier.align(Alignment.CenterEnd).width(railWidth).fillMaxHeight(),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 if (openDetails != null) {
                     IconButton(modifier = Modifier.size(56.dp), enabled = !busy, onClick = openDetails) {
@@ -622,4 +714,40 @@ private fun TrackerPoster(url: String?, modifier: Modifier) {
     val image = bitmap
     if (image != null) Image(image.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
     else Surface(modifier, color = MaterialTheme.colorScheme.surfaceVariant) {}
+}
+
+@Composable
+private fun catalogKindLabel(kind: CatalogKind): String = stringResource(when (kind) {
+    CatalogKind.TITLE -> R.string.shortcut_tracker_title_query
+    CatalogKind.GENRE -> R.string.tracker_catalog_genre
+    CatalogKind.STUDIO -> R.string.tracker_catalog_studio
+    CatalogKind.CHARACTER -> R.string.tracker_catalog_character
+    CatalogKind.VOICE_ACTOR -> R.string.tracker_catalog_voice_actor
+})
+
+@Composable
+private fun catalogAiringLabel(airing: CatalogAiring?): String = stringResource(when (airing) {
+    null -> R.string.tracker_catalog_any_airing
+    CatalogAiring.AIRING -> R.string.tracker_airing
+    CatalogAiring.FINISHED -> R.string.tracker_finished_airing
+    CatalogAiring.UPCOMING -> R.string.tracker_catalog_upcoming
+})
+
+@Composable
+private fun CatalogProgressPill(progress: MyAnimeListProgress?) {
+    val status = progress?.status
+    val unknown = stringResource(R.string.tracker_catalog_progress_unknown)
+    val label = when {
+        progress == null -> "?"
+        status == null -> stringResource(R.string.tracker_catalog_not_on_list)
+        else -> stringResource(R.string.tracker_catalog_progress, animeStatusLabel(status), progress.watched)
+    }
+    Surface(
+        modifier = if (progress == null) Modifier.semantics { contentDescription = unknown } else Modifier,
+        shape = MaterialTheme.shapes.extraLarge,
+        color = MaterialTheme.colorScheme.surfaceVariant
+    ) {
+        Text(label, Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
+            style = MaterialTheme.typography.labelMedium)
+    }
 }

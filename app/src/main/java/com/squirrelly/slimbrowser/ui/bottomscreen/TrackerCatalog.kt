@@ -3,7 +3,13 @@ package com.squirrelly.slimbrowser.ui.bottomscreen
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
 internal enum class CatalogKind { TITLE, GENRE, STUDIO, CHARACTER, VOICE_ACTOR }
-internal data class CatalogQuery(val kind: CatalogKind, val label: String, val id: Int = 0) {
+internal enum class CatalogAiring(val value: String) {
+    AIRING("airing"), FINISHED("complete"), UPCOMING("upcoming")
+}
+
+internal data class CatalogQuery(
+    val kind: CatalogKind, val label: String, val id: Int = 0, val airing: CatalogAiring? = null
+) {
     fun malUrl(): String = when (kind) {
         CatalogKind.TITLE -> "https://myanimelist.net/anime.php".toHttpUrl().newBuilder()
             .addQueryParameter("q", label).build().toString()
@@ -22,5 +28,14 @@ internal interface TrackerCatalog {
     class Failure(message: String) : Exception(message)
 
     fun search(query: CatalogQuery, page: Int): Page
+    fun find(kind: CatalogKind, name: String): List<CatalogQuery>
     fun cast(animeId: Int): List<AnimeCast>
 }
+
+internal fun catalogNameMalUrl(kind: CatalogKind, name: String): String =
+    if (kind == CatalogKind.VOICE_ACTOR) {
+        "https://myanimelist.net/people.php".toHttpUrl().newBuilder()
+            .addQueryParameter("q", name).build().toString()
+    } else {
+        "https://myanimelist.net/anime/producer"
+    }
