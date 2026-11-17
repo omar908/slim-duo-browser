@@ -192,6 +192,26 @@ class BottomScreenModuleHostTest {
         assertEquals("settings", reopened.defaultModule)
     }
 
+    @Test fun pinnedModuleOrderStaysSeparateFromRegularModulesAndDefault() {
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<Context>()
+        val prefs = ModulePreferences(context)
+        prefs.defaultModule = "settings"
+        prefs.pinnedModules = setOf("links", "browse")
+        val order = listOf("links", "settings", "browse", "history")
+        val pinned = prefs.pinnedModules
+        val moved = moveTileInGroup(order, "browse", "links") { it in pinned }
+        assertEquals(listOf("browse", "settings", "links", "history"), moved)
+        assertEquals(moved, moveTileInGroup(moved, "browse", "settings") { it in pinned })
+        prefs.saveOrder(moved)
+
+        val restored = ModulePreferences(context)
+        assertEquals(pinned, restored.pinnedModules)
+        assertEquals("settings", restored.defaultModule)
+        val (top, rest) = restored.orderedIds(order).partition { it in restored.pinnedModules }
+        assertEquals(listOf("browse", "links"), top)
+        assertEquals(listOf("settings", "history"), rest)
+    }
+
     @Test fun linkActionFeedbackAppearsInTheModuleHost() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val activity = controller.get()

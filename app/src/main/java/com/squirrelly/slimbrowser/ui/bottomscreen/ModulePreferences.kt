@@ -21,4 +21,8 @@ internal class ModulePreferences(context: Context) {
     fun saveOrder(ids: List<String>) {
         prefs.edit().putString("module_order", JSONArray(ids).toString()).apply()
     }
+
+    var pinnedModules: Set<String>
+        get() = prefs.getStringSet("pinned_modules", emptySet()).orEmpty().toSet()
+        set(value) { prefs.edit().putStringSet("pinned_modules", value.toSet()).apply() }
 }

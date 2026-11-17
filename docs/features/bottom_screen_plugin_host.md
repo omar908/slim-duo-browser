@@ -69,6 +69,10 @@ Thor and Pixel testing confirmed that the shared grid opens and switches modules
 
 **Reorder** in the launcher lets you select a module tile and tap its destination. The saved order applies to both hosts and is independent of the startup default. New modules are appended to a saved order.
 
+Long press a module tile to pin or unpin it. The launcher and Shortcuts use the same pinned grid layout, with a full-width divider between pinned and regular tiles. Each row belongs to one section, and reordering stays within that section.
+
+Thor and Pixel testing confirmed separate pinned and regular rows in the launcher and in both Shortcuts tabs, plus module pinning and reordering. The release build and targeted module-host and shortcut tests passed.
+
 Thor and Pixel testing confirmed the standalone Tracker tile, saved tile reordering, and battery display in the updated header.
 
 Site controls receives an injected profile command facade, observable tab/page context, and
