@@ -89,7 +89,10 @@ class FilterSourceRepository(private val cache: FilterSourceCache,
                     key = compiledCache.key(sources, candidates)
                     val cached = compiledCache.read(key, sources, candidates)
                     if (cached != null) {
-                        snapshot = cached
+                        val reused = if (cached.rules.healthError == null)
+                            reuseSnapshot(cached.records, cached.reports) else null
+                        snapshot = reused ?: cached
+                        if (reused != null && cached.rules !== reused.rules) cached.rules.close()
                         cached.records.forEach { (id, record) -> validated[id] = record to cached.reports.getValue(id) }
                         restored = true
                         return@synchronized
@@ -271,12 +274,15 @@ class FilterSourceRepository(private val cache: FilterSourceCache,
     private fun compose(records: Map<String, CachedFilterSource>, reports: Map<String, FilterSourceReport>) = ActiveFilterSnapshot(
         compiler(records.values.map { FilterRuleInput(it.id, it.format, rawText = it.text) }, false), records, reports)
 
-    private fun composeOrReuse(records: Map<String, CachedFilterSource>, reports: Map<String, FilterSourceReport>): ActiveFilterSnapshot {
+    private fun composeOrReuse(records: Map<String, CachedFilterSource>, reports: Map<String, FilterSourceReport>) =
+        reuseSnapshot(records, reports) ?: compose(records, reports)
+
+    private fun reuseSnapshot(records: Map<String, CachedFilterSource>, reports: Map<String, FilterSourceReport>): ActiveFilterSnapshot? {
         val current = snapshot
-        val sameContent = current.rules.healthError == null && current.records.keys == records.keys && records.all { (id, value) ->
+        val sameContent = current.rules.healthError == null && current.records.keys.toList() == records.keys.toList() && records.all { (id, value) ->
             current.records[id]?.let { it.format == value.format && it.text == value.text } == true
         }
-        return if (sameContent) ActiveFilterSnapshot(current.rules, records, reports) else compose(records, reports)
+        return if (sameContent) ActiveFilterSnapshot(current.rules, records, reports) else null
     }
     private fun recoverCompilation(reason: String) {
         validated.clear()

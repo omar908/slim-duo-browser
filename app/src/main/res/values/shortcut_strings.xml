@@ -48,6 +48,8 @@
     <string name="tracker_retry_details">Reload show details</string>
     <string name="tracker_episode_total">%1$d episodes</string>
     <string name="tracker_count">Count</string>
+    <string name="tracker_copy_title">Copy title</string>
+    <string name="tracker_title_copied">Title copied</string>
     <string name="tracker_save_watched">Save %1$d watched</string>
     <string name="tracker_plan_to_watch">Plan to Watch</string>
     <string name="tracker_list_status">MyAnimeList status</string>

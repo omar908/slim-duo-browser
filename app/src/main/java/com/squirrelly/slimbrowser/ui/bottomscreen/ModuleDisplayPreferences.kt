@@ -24,8 +24,16 @@ internal class ModuleDisplayPreferences(context: Context) {
         get() = battery.getBoolean("positive_current", false)
         set(value) { battery.edit().putBoolean("positive_current", value).apply() }
     var idleSeconds: Int
-        get() = idle.getInt("timeout", 0).takeIf { it in idleOptions } ?: 0
-        set(value) { idle.edit().putInt("timeout", value).apply() }
+        get() = idle.getInt(BOTTOM_TIMEOUT, 0).takeIf { it in idleOptions } ?: 0
+        set(value) { idle.edit().putInt(BOTTOM_TIMEOUT, value).apply() }
+    var primaryIdleOverride: Int
+        get() = idle.getInt(PRIMARY_TIMEOUT, FOLLOW_BOTTOM).takeIf { it in idleOptions } ?: FOLLOW_BOTTOM
+        set(value) {
+            val change = idle.edit()
+            if (value == FOLLOW_BOTTOM) change.remove(PRIMARY_TIMEOUT) else change.putInt(PRIMARY_TIMEOUT, value)
+            change.apply()
+        }
+    val primaryIdleSeconds: Int get() = primaryIdleOverride.takeUnless { it == FOLLOW_BOTTOM } ?: idleSeconds
     var idleClock: Boolean
         get() = idle.getBoolean("clock", true)
         set(value) { idle.edit().putBoolean("clock", value).apply() }
@@ -37,6 +45,9 @@ internal class ModuleDisplayPreferences(context: Context) {
         set(value) { idle.edit().putBoolean("battery", value).apply() }
 
     companion object {
+        const val BOTTOM_TIMEOUT = "timeout"
+        const val PRIMARY_TIMEOUT = "primary_timeout"
+        const val FOLLOW_BOTTOM = -1
         val refreshOptions = listOf(1, 5, 10, 30, 60)
         val idleOptions = listOf(0, 5, 10, 30, 60, 120, 300, 600)
     }

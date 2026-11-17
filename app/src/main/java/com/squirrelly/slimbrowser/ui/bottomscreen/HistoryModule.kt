@@ -1,7 +1,6 @@
 package com.squirrelly.slimbrowser.ui.bottomscreen
 
 import android.content.Context
-import android.text.format.DateUtils
 import android.view.View
 import android.view.ViewGroup
 import androidx.compose.foundation.layout.Arrangement
@@ -23,6 +22,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
@@ -53,6 +54,7 @@ internal class HistoryModule(
 
 @Composable
 private fun HistoryContent(history: HistoryManager, services: BottomScreenServices) {
+    val anchor = LocalView.current
     var query by remember { mutableStateOf("") }
     var domain by remember { mutableStateOf<String?>(null) }
     var deleteDomain by remember { mutableStateOf<String?>(null) }
@@ -140,19 +142,12 @@ private fun HistoryContent(history: HistoryManager, services: BottomScreenServic
                             }) { Text(if (section in collapsed) "▸ $section" else "▾ $section") }
                         }
                         if (section == null || section !in collapsed) items(entries) { page ->
+                        val actions = { services.showLinkActions(page.url, page.title, anchor) }
                         ModuleListItem(
                             headlineContent = { Text(page.title.ifBlank { page.url }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = { Text(page.url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            trailingContent = {
-                                if (services.supportsBottomBrowsing) {
-                                    ModuleButton(onClick = { services.openOnBottom(page.url) }) {
-                                        Text(androidx.compose.ui.res.stringResource(R.string.shortcut_open_below))
-                                    }
-                                } else {
-                                    Text(DateUtils.getRelativeTimeSpanString(page.timestamp, System.currentTimeMillis(),
-                                        DateUtils.MINUTE_IN_MILLIS).toString())
-                                }
-                            },
+                            trailingContent = { ModuleButton(onClick = actions) { Text(stringResource(R.string.link_actions_title)) } },
+                            onLongClick = actions,
                             onClick = { services.openUrl(page.url) }
                         )
                         }

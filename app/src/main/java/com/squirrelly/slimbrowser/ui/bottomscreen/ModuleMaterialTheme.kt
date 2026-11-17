@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.appcompat.view.ContextThemeWrapper
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.PressInteraction
 import androidx.compose.foundation.gestures.awaitEachGesture
@@ -134,7 +135,8 @@ internal fun moduleComposeView(
 
 @Composable
 internal fun ModuleMaterialTheme(content: @Composable () -> Unit) {
-    val defaults = if (isSystemInDarkTheme()) darkColorScheme() else lightColorScheme()
+    val dark = isSystemInDarkTheme()
+    val defaults = if (dark) darkColorScheme() else lightColorScheme()
     val surface = colorResource(R.color.module_surface)
     MaterialTheme(
         colorScheme = defaults.copy(
@@ -143,6 +145,7 @@ internal fun ModuleMaterialTheme(content: @Composable () -> Unit) {
             primaryContainer = colorResource(R.color.module_primary_container),
             onPrimaryContainer = colorResource(R.color.module_on_primary_container),
             surface = surface,
+            surfaceTint = if (dark) surface else defaults.surfaceTint,
             onSurface = colorResource(R.color.module_on_surface),
             background = surface,
             onBackground = colorResource(R.color.module_on_surface),
@@ -154,12 +157,14 @@ internal fun ModuleMaterialTheme(content: @Composable () -> Unit) {
     )
 }
 
+@OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 internal fun ModuleListItem(
     headlineContent: @Composable () -> Unit,
     supportingContent: @Composable () -> Unit,
     trailingContent: (@Composable () -> Unit)? = null,
     selected: Boolean = false,
+    onLongClick: (() -> Unit)? = null,
     onClick: () -> Unit
 ) {
     ListItem(
@@ -170,6 +175,8 @@ internal fun ModuleListItem(
             containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
             headlineColor = if (selected) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface
         ),
-        modifier = Modifier.padding(bottom = 4.dp).clip(MaterialTheme.shapes.large).clickable(onClick = onClick)
+        modifier = Modifier.padding(bottom = 4.dp).clip(MaterialTheme.shapes.large)
+            .then(if (onLongClick == null) Modifier.clickable(onClick = onClick)
+                else Modifier.combinedClickable(onLongClick = onLongClick, onClick = onClick))
     )
 }

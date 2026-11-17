@@ -36,6 +36,8 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.SingleDisplayBrowseModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutStore
 import com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutsModule
 import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTrackerModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleIdleDisplay
+import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleLinkAction
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenServices
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenViewModel
 import com.squirrelly.slimbrowser.ui.bottomscreen.BrowserPageState
@@ -102,6 +104,7 @@ open class MainActivity : AppCompatActivity() {
     private var navigatorBottomSheet: BottomSheetBehavior<View>? = null
     private lateinit var linkNavigatorAdapter: LinkNavigatorAdapter
     private var bottomScreenPresentation: BottomScreenPresentation? = null
+    private lateinit var primaryIdleDisplay: ModuleIdleDisplay
     private var browseModule: BrowseModule? = null
     private val shortcutStore by lazy { ShortcutStore(applicationContext, activityScope) }
     private var moduleSheet: com.google.android.material.bottomsheet.BottomSheetDialog? = null
@@ -135,6 +138,10 @@ open class MainActivity : AppCompatActivity() {
                 if (url.isNotBlank()) loadBrowserUrl(url)
             }
             override fun openOnBottom(url: String) = openLinkOnBottomScreen(url)
+            override fun showLinkActions(url: String, text: String?, anchor: View,
+                                         extra: List<ModuleLinkAction>, feedback: (Int) -> Unit) {
+                this@MainActivity.showLinkActions(url, text, anchor, extra = extra, feedback = feedback)
+            }
         }
     }
 
@@ -189,7 +196,9 @@ open class MainActivity : AppCompatActivity() {
         val themeMode = prefs.getInt("theme_mode", androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM)
         androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(themeMode)
 
-        setContentView(R.layout.activity_main)
+        val browserContent = layoutInflater.inflate(R.layout.activity_main, null)
+        primaryIdleDisplay = ModuleIdleDisplay(this, browserContent, primary = true, checkIdle = ::checkPrimaryIdle)
+        setContentView(primaryIdleDisplay)
 
         if (isIncognito) {
             applyIncognitoUI() 
@@ -790,6 +799,7 @@ open class MainActivity : AppCompatActivity() {
                 val customViewContainer = findViewById<android.widget.FrameLayout>(R.id.customViewContainer)
                 customViewContainer.addView(view)
                 customViewContainer.visibility = View.VISIBLE
+                primaryIdleDisplay.wake()
                 view?.requestFocus()
                 // The opaque custom view covers the browser. Keep WebView attached and visible
                 // underneath so the secondary Playback module can still query its renderer.
@@ -995,7 +1005,9 @@ open class MainActivity : AppCompatActivity() {
 
     internal fun showLinkActions(url: String, text: String? = null) = showLinkActions(url, text, null)
 
-    private fun showLinkActions(url: String, text: String?, lowerView: View?, lowerIsCurrent: () -> Boolean = { true }) {
+    private fun showLinkActions(url: String, text: String?, sourceView: View?, sourceIsCurrent: () -> Boolean = { true },
+                                foregroundOpened: () -> Unit = {}, extra: List<ModuleLinkAction> = emptyList(),
+                                feedback: ((Int) -> Unit)? = null) {
         if (url.toHttpUrlOrNull() == null) return
         val labelText = text?.trim()?.takeIf { it.isNotEmpty() }
         val labels = mutableListOf(R.string.link_open_new_tab, R.string.link_open_background_tab, R.string.link_copy)
@@ -1006,18 +1018,26 @@ open class MainActivity : AppCompatActivity() {
         if (!isIncognito) labels.add(R.string.link_open_incognito)
         val page = requestPage
         linkActionsDialog?.dismiss()
-        linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(lowerView?.context ?: this)
+        linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(sourceView?.context ?: this)
             .setTitle(R.string.link_actions_title)
-            .setItems(labels.map { getString(it) }.toTypedArray()) { _, choice ->
-                if (tearingDown || (lowerView == null && page != requestPage) ||
-                    (lowerView != null && !lowerIsCurrent())) return@setItems
+            .setItems((labels + extra.map { it.label }).map { getString(it) }.toTypedArray()) { _, choice ->
+                if (tearingDown || (sourceView == null && page != requestPage) ||
+                    (sourceView != null && (!sourceView.isAttachedToWindow || !sourceIsCurrent()))) return@setItems
+                if (choice >= labels.size) {
+                    extra[choice - labels.size].run()
+                    return@setItems
+                }
                 when (labels[choice]) {
                     R.string.link_open_new_tab, R.string.link_open_background_tab -> {
                         val foreground = labels[choice] == R.string.link_open_new_tab
                         TabManager.addTab(url, select = foreground)
                         if (!isIncognito) TabManager.saveState(this)
                         refreshTabsUI()
-                        if (foreground) loadBrowserUrl(url)
+                        if (foreground) {
+                            loadBrowserUrl(url)
+                            feedback?.invoke(R.string.link_new_tab_opened)
+                            foregroundOpened()
+                        } else if (feedback != null) feedback(R.string.link_background_tab_added)
                         else android.widget.Toast.makeText(this, R.string.link_background_tab_added,
                             android.widget.Toast.LENGTH_SHORT).show()
                     }
@@ -1031,32 +1051,40 @@ open class MainActivity : AppCompatActivity() {
                             }
                         }
                         getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
-                        if (android.os.Build.VERSION.SDK_INT < 33) {
-                            val notice = if (copyText) R.string.link_text_copied else R.string.link_copied
+                        val notice = if (copyText) R.string.link_text_copied else R.string.link_copied
+                        if (feedback != null) feedback(notice)
+                        else if (android.os.Build.VERSION.SDK_INT < 33) {
                             android.widget.Toast.makeText(this, notice, android.widget.Toast.LENGTH_SHORT).show()
                         }
                     }
-                    R.string.link_open_bottom_screen -> openLinkOnBottomScreen(url)
-                    R.string.link_open_incognito -> startActivity(Intent(this, IncognitoActivity::class.java).apply {
-                        action = IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
-                        data = android.net.Uri.parse(url)
-                    })
+                    R.string.link_open_bottom_screen -> {
+                        openLinkOnBottomScreen(url)
+                        feedback?.invoke(R.string.link_bottom_opened)
+                    }
+                    R.string.link_open_incognito -> {
+                        startActivity(Intent(this, IncognitoActivity::class.java).apply {
+                            action = IncognitoActivity.ACTION_OPEN_PRIVATE_TAB
+                            data = android.net.Uri.parse(url)
+                        })
+                        feedback?.invoke(R.string.link_incognito_opened)
+                        foregroundOpened()
+                    }
                 }
             }.create().also { dialog ->
                 val detachListener = object : View.OnAttachStateChangeListener {
                     override fun onViewAttachedToWindow(view: View) = Unit
                     override fun onViewDetachedFromWindow(view: View) { dialog.dismiss() }
                 }
-                if (lowerView != null) {
+                if (sourceView != null) {
                     dialog.window?.apply {
                         setType(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
-                        attributes = attributes.apply { token = lowerView.applicationWindowToken }
+                        attributes = attributes.apply { token = sourceView.applicationWindowToken }
                     }
-                    lowerView.addOnAttachStateChangeListener(detachListener)
+                    sourceView.addOnAttachStateChangeListener(detachListener)
                 }
                 if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 dialog.setOnDismissListener {
-                    lowerView?.removeOnAttachStateChangeListener(detachListener)
+                    sourceView?.removeOnAttachStateChangeListener(detachListener)
                     if (linkActionsDialog === dialog) linkActionsDialog = null
                 }
                 dialog.show()
@@ -1504,6 +1532,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onStart() {
         super.onStart()
+        primaryIdleDisplay.setActive(true)
         // onStop dismisses the companion and stops monitoring. Re-evaluate displays on
         // every foreground entry, including returning to this existing Activity.
         if (::displayModeHelper.isInitialized) {
@@ -1531,6 +1560,7 @@ open class MainActivity : AppCompatActivity() {
     override fun onStop() {
         linkActionsDialog?.dismiss()
         resetEdgeTouch()
+        primaryIdleDisplay.setActive(false)
         super.onStop()
         moduleSheet?.dismiss()
         dismissBottomScreen(retainBrowse = true)
@@ -1579,6 +1609,32 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun dispatchTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (!::primaryIdleDisplay.isInitialized) return super.dispatchTouchEvent(event)
+        val handled = primaryIdleDisplay.trackTouch(event) || dispatchBrowserTouchEvent(event)
+        primaryIdleDisplay.finishUnhandledTouch(event, handled)
+        return handled
+    }
+
+    private fun checkPrimaryIdle(result: (Boolean) -> Unit) {
+        if (customView != null || moduleSheet?.isShowing == true) {
+            result(false)
+            return
+        }
+        if (!::webView.isInitialized || !webView.settings.javaScriptEnabled) {
+            result(true)
+            return
+        }
+        val source = webView
+        val url = source.url
+        source.evaluateJavascript(
+            "Array.from(document.querySelectorAll('video')).some(v => !v.paused && !v.ended)"
+        ) { playing ->
+            result(source === webView && source.url == url && customView == null &&
+                moduleSheet?.isShowing != true && playing != "true")
+        }
+    }
+
+    private fun dispatchBrowserTouchEvent(event: android.view.MotionEvent): Boolean {
         if (!::gestureTargets.isInitialized) return super.dispatchTouchEvent(event)
         val density = resources.displayMetrics.density
         when (event.actionMasked) {
@@ -1887,6 +1943,11 @@ open class MainActivity : AppCompatActivity() {
                 override fun openUrl(url: String) {
                     bottomScreenServices.openUrl(url)
                     dialog.dismiss()
+                }
+                override fun showLinkActions(url: String, text: String?, anchor: View,
+                                             extra: List<ModuleLinkAction>, feedback: (Int) -> Unit) {
+                    this@MainActivity.showLinkActions(url, text, anchor, foregroundOpened = { dialog.dismiss() },
+                        extra = extra, feedback = feedback)
                 }
             },
             bottomScreenViewModel.selectedModuleId

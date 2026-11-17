@@ -63,6 +63,7 @@
     <string name="playback_cc_off">Off</string>
     <string name="bottom_screen_battery_remaining">Battery %1$s, approximately %2$s remaining (%3$s)</string>
     <string name="bottom_screen_battery_charge">Battery %1$s</string>
+    <string name="bottom_screen_battery_plugged">Battery %1$s, plugged in</string>
     <string name="bottom_screen_battery_estimate">~%1$s left (%2$s)</string>
     <string name="bottom_screen_battery_duration">%1$02dh %2$02dm</string>
     <string name="bottom_screen_battery_combined">%1$s · %2$s</string>
