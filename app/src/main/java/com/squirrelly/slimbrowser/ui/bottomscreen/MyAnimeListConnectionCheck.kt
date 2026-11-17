@@ -40,7 +40,14 @@ internal object MyAnimeListTracker {
         val searchResults: List<TrackedAnime>? = null,
         val season: AnimeSeason? = null,
         val seasonal: List<TrackedAnime> = emptyList(),
-        val details: TrackedAnime? = null
+        val details: TrackedAnime? = null,
+        val catalogQuery: CatalogQuery? = null,
+        val catalogResults: List<TrackedAnime>? = null,
+        val nextCatalogPage: Int? = null,
+        val catalogFailure: String? = null,
+        val castFor: Int? = null,
+        val cast: List<AnimeCast> = emptyList(),
+        val castFailure: String? = null
     )
     private data class Attempt(val state: String, val verifier: String, val started: Long)
 
@@ -51,6 +58,10 @@ internal object MyAnimeListTracker {
     private val api by lazy {
         MyAnimeListApi(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
             .retryOnConnectionFailure(false).build())
+    }
+    private val catalog: TrackerCatalog by lazy {
+        TenraiTrackerCatalog(OkHttpClient.Builder().followRedirects(false).followSslRedirects(false)
+            .callTimeout(8, java.util.concurrent.TimeUnit.SECONDS).build())
     }
     private var attempt: Attempt? = null
     private var session: MyAnimeListTokens? = null
@@ -141,6 +152,42 @@ internal object MyAnimeListTracker {
 
     fun discover(season: AnimeSeason) = runRequest { state ->
         state.copy(season = season, seasonal = authenticated { api.seasonal(it, season) })
+    }
+
+    fun searchCatalog(query: CatalogQuery, page: Int = 1) {
+        val state = updates.value
+        if (state.busy) return
+        updates.value = if (page == 1) state.copy(catalogQuery = query, catalogResults = null,
+            nextCatalogPage = null, catalogFailure = null) else state.copy(catalogFailure = null)
+        runRequest {
+            try {
+                val result = catalog.search(query, page)
+                val entries = if (page == 1) result.entries else (it.catalogResults.orEmpty() + result.entries).distinctBy { anime -> anime.id }
+                it.copy(catalogResults = entries, nextCatalogPage = result.next)
+            } catch (failure: TrackerCatalog.Failure) {
+                it.copy(catalogFailure = failure.message)
+            }
+        }
+    }
+
+    fun loadMoreCatalog() {
+        val state = updates.value
+        val query = state.catalogQuery ?: return
+        val page = state.nextCatalogPage ?: return
+        searchCatalog(query, page)
+    }
+
+    fun loadCast(id: Int) {
+        val state = updates.value
+        if (state.busy) return
+        updates.value = state.copy(castFor = id, cast = emptyList(), castFailure = null)
+        runRequest {
+            try {
+                it.copy(cast = catalog.cast(id))
+            } catch (failure: TrackerCatalog.Failure) {
+                it.copy(castFailure = failure.message)
+            }
+        }
     }
 
     fun details(id: Int) = runRequest { state ->
@@ -245,7 +292,8 @@ internal data class TrackedAnime(
     val id: Int, val title: String, val total: Int, val watched: Int, val status: String?, val year: Int,
     val poster: String? = null, val genres: List<String> = emptyList(), val synopsis: String = "",
     val season: String = "", val airing: String = "", val largePoster: String? = null,
-    val alternatives: List<String> = emptyList(), val information: AnimeInformation = AnimeInformation()
+    val alternatives: List<String> = emptyList(), val information: AnimeInformation = AnimeInformation(),
+    val genreIds: Map<String, Int> = emptyMap()
 ) {
     val titles: List<String> get() = (listOf(title) + alternatives).map(String::trim)
         .filter(String::isNotEmpty).distinct()
@@ -358,6 +406,14 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
         val genres = node.optJSONArray("genres")?.let { values ->
             (0 until values.length()).mapNotNull { values.optJSONObject(it)?.optString("name")?.takeIf(String::isNotBlank) }
         }.orEmpty()
+        val genreIds = node.optJSONArray("genres")?.let { values ->
+            (0 until values.length()).mapNotNull { index ->
+                val genre = values.optJSONObject(index) ?: return@mapNotNull null
+                val id = genre.optInt("id")
+                val name = genre.optString("name")
+                if (id > 0 && name.isNotBlank()) name to id else null
+            }.toMap()
+        }.orEmpty()
         return TrackedAnime(id, title, node.optInt("num_episodes"), listStatus?.optInt("num_episodes_watched") ?: 0,
             listStatus?.optString("status")?.takeIf(String::isNotBlank), season?.optInt("year") ?: 0,
             picture?.optString("medium")?.takeIf(String::isNotBlank),
@@ -378,7 +434,7 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
                 type = node.opt("media_type") as? String ?: "", rating = node.opt("rating") as? String ?: "",
                 source = node.opt("source") as? String ?: "", start = node.opt("start_date") as? String ?: "",
                 end = node.opt("end_date") as? String ?: "", episodeSeconds = node.optInt("average_episode_duration")
-            ))
+            ), genreIds = genreIds)
     }
 
     fun update(token: String, anime: TrackedAnime, watched: Int?, status: String? = null): TrackedAnime {

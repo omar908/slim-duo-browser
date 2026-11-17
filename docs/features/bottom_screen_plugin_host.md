@@ -308,10 +308,14 @@ Thor testing confirmed that a staged episode count survives a switch between Min
 
 Tracker retains its selected tab, open show, filters, scroll positions, and episode drafts across module switches and backgrounding within the same browser session. Thor testing confirmed that Tracker resumes where it was left and that prefilled text fields show edits while typing. Show details also supports list status changes and a separate **Remove from My List** action with confirmation.
 
-Tracker's **Home** tab groups the list status selector and Refresh list above the entries. The copy icon copies the main title, while tapping the title opens a list of available names that can be copied individually. Full view opens a larger poster with pan and pinch zoom. The **Info** button opens show details, and **MAL** opens the show's website in Browse where available. Expanded show information provides metadata, seasonal genre browsing, studio links, and a link to MyAnimeList's cast page.
+Tracker's **Home** tab groups the list status selector and Refresh list above the entries. Tapping the title opens a list of names that can be copied individually. Full view opens a larger poster with pan, pinch zoom, and double-tap zoom at the tapped point. The **Info** button and unused tile space open details, and **MAL** opens the show's website in Browse where available. Staged episode differences and Save fit on the episode row when space permits. The removal button opens a confirmation dialog.
+
+**Discover** opens to seasonal browsing through MyAnimeList. **Search catalog** opens a separate view for all-season searches, and details can open catalog results by genre, studio, character, or voice actor. Cast and catalog reads use [Tenrai's public API](https://api.tenrai.org/documentation) without sending MyAnimeList credentials. The TrackerCatalog interface keeps provider requests and response parsing separate from Tracker and uses MyAnimeList IDs for entries and cast. To switch providers, implement that interface and replace the adapter selected by MyAnimeListTracker. A failed lookup offers Retry and a link to the corresponding page on MyAnimeList. Search, list status, and progress use MyAnimeList directly. Expanded information and cast stay open when Tracker is remounted within the browser session.
 
 Thor testing confirmed the Tracker Home and detail refinements and playback-aware main-screen idle. The release build and targeted battery, Tracker, and idle tests passed.
 
 Thor and Pixel testing confirmed the dark-mode dialog surfaces, shared History link actions, and Tracker title copying. Thor testing also confirmed that each display can idle and wake independently. The release build and 18 targeted tests passed.
 
 Thor testing confirmed that the **Watching** tab dropdown switches between Watching, Completed, On hold, Dropped, and Plan to Watch. Refresh and pagination use the selected status, and each list is sorted by its most recent updates.
+
+Thor validation confirmed that Tenrai Catalog search and cast lookups work in Tracker.

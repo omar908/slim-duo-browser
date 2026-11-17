@@ -1,0 +1,76 @@
+package com.squirrelly.slimbrowser.ui
+
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogKind
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogQuery
+import com.squirrelly.slimbrowser.ui.bottomscreen.TenraiTrackerCatalog
+import com.squirrelly.slimbrowser.ui.bottomscreen.TrackerCatalog
+import okhttp3.OkHttpClient
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.Protocol
+import okhttp3.Request
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [33])
+class TrackerCatalogTest {
+    @Test fun fallbacksOpenTheCorrespondingMalPageAndEncodeSearchText() {
+        val search = CatalogQuery(CatalogKind.TITLE, "A & B #日本").malUrl().toHttpUrl()
+        assertEquals("myanimelist.net", search.host)
+        assertEquals("/anime.php", search.encodedPath)
+        assertEquals("A & B #日本", search.queryParameter("q"))
+        assertEquals("/anime/genre/8", CatalogQuery(CatalogKind.GENRE, "Drama", 8).malUrl().toHttpUrl().encodedPath)
+        assertEquals("/anime/producer/2", CatalogQuery(CatalogKind.STUDIO, "Studio", 2).malUrl().toHttpUrl().encodedPath)
+        assertEquals("/character/8", CatalogQuery(CatalogKind.CHARACTER, "Character", 8).malUrl().toHttpUrl().encodedPath)
+        assertEquals("/people/9", CatalogQuery(CatalogKind.VOICE_ACTOR, "Actor", 9).malUrl().toHttpUrl().encodedPath)
+    }
+
+    @Test fun missingCatalogDataIsAFailureInsteadOfAnEmptyList() {
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body("""{"message":"unexpected response"}""".toResponseBody()).build()
+        }.build()
+        val catalog = TenraiTrackerCatalog(client)
+        val failure = assertThrows(TrackerCatalog.Failure::class.java) {
+            catalog.search(CatalogQuery(CatalogKind.TITLE, "Example"), 1)
+        }
+        assertEquals("Catalog returned an incomplete response.", failure.message)
+    }
+    @Test fun catalogAndCastUsePublicLookupsAndPreserveMalIds() {
+        val requests = mutableListOf<Request>()
+        val anime = """{"mal_id":42,"title":"A Show"}"""
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            val request = chain.request()
+            requests += request
+            val data = when (request.url.encodedPath) {
+                "/v1/anime/42/characters" -> """{"data":[{"character":{"mal_id":8,"name":"Character"},
+                    "voice_actors":[{"person":{"mal_id":9,"name":"Actor"},"language":"Japanese"}]}]}"""
+                else -> """{"data":[$anime],"pagination":{"has_next_page":true}}"""
+            }
+            Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body(data.toResponseBody()).build()
+        }.build()
+        val catalog = TenraiTrackerCatalog(client)
+        assertEquals(3, catalog.search(CatalogQuery(CatalogKind.GENRE, "Drama", 8), 2).next)
+        assertEquals("8", requests[0].url.queryParameter("genres"))
+        assertEquals("2", requests[0].url.queryParameter("page"))
+        assertEquals(42, catalog.search(CatalogQuery(CatalogKind.STUDIO, "Studio", 2), 1).entries.single().id)
+        assertEquals("2", requests[1].url.queryParameter("producers"))
+        assertEquals(42, catalog.search(CatalogQuery(CatalogKind.TITLE, "A & B"), 1).entries.single().id)
+        assertEquals("A & B", requests[2].url.queryParameter("q"))
+        val member = catalog.cast(42).single()
+        assertEquals(8, member.character.id)
+        assertEquals("Japanese", member.actors.single().language)
+        assertEquals(42, catalog.search(CatalogQuery(CatalogKind.CHARACTER, member.character.name, 8), 1).entries.single().id)
+        assertEquals(42, catalog.search(CatalogQuery(CatalogKind.VOICE_ACTOR, member.actors.single().name, 9), 1).entries.single().id)
+        assertEquals("8", requests[4].url.queryParameter("characters"))
+        assertEquals("9", requests[5].url.queryParameter("voice_actors"))
+        assertTrue(requests.all { it.method == "GET" && it.url.host == "api.tenrai.org" &&
+            it.header("Authorization") == null && it.header("Cookie") == null && it.header("X-API-Key") == null })
+    }
+}

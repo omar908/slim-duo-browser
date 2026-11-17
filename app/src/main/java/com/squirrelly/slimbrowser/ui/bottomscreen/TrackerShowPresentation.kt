@@ -7,6 +7,7 @@ import android.view.View
 import android.view.WindowManager
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.MaterialTheme
@@ -19,6 +20,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import com.squirrelly.slimbrowser.R
@@ -32,13 +34,16 @@ internal fun copyTrackerTitle(context: Context, value: String) {
 }
 
 internal fun showTrackerTitles(anchor: View, anime: TrackedAnime) {
-    if (!anchor.isAttachedToWindow) return
     val names = anime.titles
-    val dialog = androidx.appcompat.app.AlertDialog.Builder(anchor.context)
+    showTrackerDialog(anchor, androidx.appcompat.app.AlertDialog.Builder(anchor.context)
         .setTitle(R.string.tracker_show_titles)
         .setItems(names.toTypedArray()) { _, index -> copyTrackerTitle(anchor.context, names[index]) }
-        .setNegativeButton(android.R.string.cancel, null)
-        .create()
+        .setNegativeButton(android.R.string.cancel, null))
+}
+
+internal fun showTrackerDialog(anchor: View, builder: androidx.appcompat.app.AlertDialog.Builder) {
+    if (!anchor.isAttachedToWindow) return
+    val dialog = builder.create()
     val detach = object : View.OnAttachStateChangeListener {
         override fun onViewAttachedToWindow(view: View) = Unit
         override fun onViewDetachedFromWindow(view: View) { dialog.dismiss() }
@@ -70,17 +75,31 @@ internal fun TrackerPosterViewer(anime: TrackedAnime, close: () -> Unit) {
         }
     }
     BoxWithConstraints(Modifier.fillMaxSize().clipToBounds(), contentAlignment = Alignment.Center) {
-        val transform = rememberTransformableState { zoom, pan, _ ->
-            scale = (scale * zoom).coerceIn(1f, 5f)
-            val image = bitmap ?: return@rememberTransformableState
+        fun clampPan(candidate: Offset): Offset {
+            val image = bitmap ?: return Offset.Zero
             val fit = minOf(constraints.maxWidth.toFloat() / image.width, constraints.maxHeight.toFloat() / image.height)
             val limitX = ((image.width * fit * scale - constraints.maxWidth) / 2).coerceAtLeast(0f)
             val limitY = ((image.height * fit * scale - constraints.maxHeight) / 2).coerceAtLeast(0f)
-            offset = Offset((offset.x + pan.x).coerceIn(-limitX, limitX), (offset.y + pan.y).coerceIn(-limitY, limitY))
+            return Offset(candidate.x.coerceIn(-limitX, limitX), candidate.y.coerceIn(-limitY, limitY))
+        }
+        val transform = rememberTransformableState { zoom, pan, _ ->
+            scale = (scale * zoom).coerceIn(1f, 5f)
+            offset = clampPan(offset + pan)
         }
         val image = bitmap
         when {
-            image != null -> Box(Modifier.fillMaxSize().transformable(transform)) {
+            image != null -> Box(Modifier.fillMaxSize().pointerInput(anime.id, image, constraints) {
+                detectTapGestures(onDoubleTap = { point ->
+                    if (scale > 1f) {
+                        scale = 1f
+                        offset = Offset.Zero
+                    } else {
+                        val center = Offset(size.width / 2f, size.height / 2f)
+                        scale = 2.5f
+                        offset = clampPan((center - point) * (scale - 1f))
+                    }
+                })
+            }.transformable(transform)) {
                 Image(image.asImageBitmap(), anime.title,
                     Modifier.fillMaxSize().graphicsLayer {
                         scaleX = scale
@@ -97,12 +116,11 @@ internal fun TrackerPosterViewer(anime: TrackedAnime, close: () -> Unit) {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun TrackerShowInformation(anime: TrackedAnime, onGenre: (String) -> Unit, openMal: (String) -> Unit,
-                                    enabled: Boolean) {
-    var expanded by remember(anime.id) { mutableStateOf(false) }
+internal fun TrackerShowInformation(anime: TrackedAnime, expanded: Boolean, setExpanded: (Boolean) -> Unit,
+                                    onCatalog: (CatalogQuery) -> Unit, enabled: Boolean) {
     Text(stringResource(R.string.tracker_synopsis), style = MaterialTheme.typography.titleMedium)
     Text(anime.synopsis.ifBlank { stringResource(R.string.tracker_no_synopsis) })
-    ModuleButton(onClick = { expanded = !expanded }, active = expanded) {
+    ModuleButton(onClick = { setExpanded(!expanded) }, active = expanded) {
         Text(stringResource(if (expanded) R.string.tracker_hide_information else R.string.tracker_show_information))
     }
     if (!expanded) return
@@ -122,7 +140,11 @@ internal fun TrackerShowInformation(anime: TrackedAnime, onGenre: (String) -> Un
         Text(stringResource(R.string.tracker_genres), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             anime.genres.forEach { genre ->
-                ModuleButton(enabled = enabled, onClick = { onGenre(genre) }) { Text(genre) }
+                val id = anime.genreIds[genre]
+                if (id == null) Text(genre)
+                else ModuleButton(enabled = enabled, onClick = { onCatalog(CatalogQuery(CatalogKind.GENRE, genre, id)) }) {
+                    Text(genre)
+                }
             }
         }
     }
@@ -130,11 +152,30 @@ internal fun TrackerShowInformation(anime: TrackedAnime, onGenre: (String) -> Un
         Text(stringResource(R.string.tracker_studios), style = MaterialTheme.typography.titleSmall)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             info.studios.forEach { studio ->
-                ModuleButton(onClick = { openMal("https://myanimelist.net/anime/producer/${studio.id}") }) { Text(studio.name) }
+                ModuleButton(enabled = enabled, onClick = { onCatalog(CatalogQuery(CatalogKind.STUDIO, studio.name, studio.id)) }) {
+                    Text(studio.name)
+                }
             }
         }
     }
-    ModuleButton(onClick = { openMal("https://myanimelist.net/anime/${anime.id}/_/characters") }) {
-        Text(stringResource(R.string.tracker_cast))
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+internal fun TrackerCastRow(entry: AnimeCast, enabled: Boolean, onCatalog: (CatalogQuery) -> Unit) {
+    val character = entry.character
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        ModuleButton(enabled = enabled, onClick = {
+            onCatalog(CatalogQuery(CatalogKind.CHARACTER, character.name, character.id))
+        }) { Text(character.name, style = MaterialTheme.typography.titleSmall) }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            entry.actors.forEach { actor ->
+                ModuleButton(enabled = enabled, onClick = {
+                    onCatalog(CatalogQuery(CatalogKind.VOICE_ACTOR, actor.name, actor.id))
+                }) {
+                    Text(if (actor.language.isBlank()) actor.name else "${actor.name} · ${actor.language}")
+                }
+            }
+        }
     }
 }
