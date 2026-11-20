@@ -136,6 +136,25 @@ open class MainActivity : AppCompatActivity() {
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
             override val page = bottomScreenViewModel.page
+            override fun inspectNowPlaying(result: (com.squirrelly.slimbrowser.ui.bottomscreen.NowPlayingPage?) -> Unit) {
+                val view = webView
+                val url = view.url ?: return result(null)
+                if (android.net.Uri.parse(url).scheme !in listOf("https", "http")) return result(null)
+                val title = view.title.orEmpty()
+                browserPlayback.update(BrowserPlayback.Action.STATUS) { playback ->
+                    if (tearingDown || webView !== view || view.url != url) {
+                        result(null)
+                    } else if (!view.settings.javaScriptEnabled) {
+                        result(com.squirrelly.slimbrowser.ui.bottomscreen.NowPlayingPage(url, title))
+                    } else {
+                        view.evaluateJavascript(com.squirrelly.slimbrowser.ui.bottomscreen.NowPlaying.script) { raw ->
+                            if (tearingDown || webView !== view || view.url != url) result(null)
+                            else result(com.squirrelly.slimbrowser.ui.bottomscreen.NowPlaying.decode(
+                                url, title, raw, playback?.paused == false))
+                        }
+                    }
+                }
+            }
             override val supportsBottomBrowsing: Boolean
                 get() = currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY
             override fun openUrl(url: String) {
@@ -1946,6 +1965,8 @@ open class MainActivity : AppCompatActivity() {
         val host = com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost(
             toolsContext, this, bottomScreenModules + SingleDisplayBrowseModule, object : BottomScreenServices {
                 override val page = bottomScreenServices.page
+                override fun inspectNowPlaying(result: (com.squirrelly.slimbrowser.ui.bottomscreen.NowPlayingPage?) -> Unit) =
+                    bottomScreenServices.inspectNowPlaying(result)
                 override fun openUrl(url: String) {
                     bottomScreenServices.openUrl(url)
                     dialog.dismiss()

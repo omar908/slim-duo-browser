@@ -118,4 +118,15 @@
     <string name="tracker_catalog_progress_unknown">MyAnimeList status unknown</string>
     <string name="tracker_catalog_not_on_list">Not on My List</string>
     <string name="tracker_catalog_progress">%1$s · %2$d watched</string>
+    <string name="tracker_now_playing">Now Playing</string>
+    <string name="tracker_now_playing_reading">Reading the top page…</string>
+    <string name="tracker_now_playing_active">Video detected. Confirm the title to search MyAnimeList.</string>
+    <string name="tracker_now_playing_page">Confirm the title from the top page, or enter it below.</string>
+    <string name="tracker_now_playing_episode">Page suggests episode %1$d. Confirm the matching show and update progress manually.</string>
+    <string name="tracker_settings">Tracker settings</string>
+    <string name="tracker_presentation">Appearance</string>
+    <string name="tracker_seasonal">Seasonal</string>
+    <string name="tracker_catalog">Catalog</string>
+    <string name="tracker_filters">Filters</string>
+    <string name="tracker_remove_filter">Remove filter</string>
 </resources>

@@ -29,6 +29,12 @@ class BottomScreenModuleHostTest {
 
     private class Services : BottomScreenServices {
         override val page = MutableLiveData(BrowserPageState())
+        var inspections = 0
+        val nowPlaying = NowPlayingPage("https://example.com/watch", "Example Episode 7")
+        override fun inspectNowPlaying(result: (NowPlayingPage?) -> Unit) {
+            inspections++
+            result(nowPlaying)
+        }
         var openedUrl: String? = null
         override fun openUrl(url: String) { openedUrl = url }
     }
@@ -37,9 +43,11 @@ class BottomScreenModuleHostTest {
         override val titleRes = R.string.bottom_screen_links
         var updates = 0
         lateinit var owner: LifecycleOwner
+        lateinit var mountedServices: BottomScreenServices
         override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                                 services: BottomScreenServices): View {
             owner = lifecycleOwner
+            mountedServices = services
             val text = TextView(context)
             services.page.observe(lifecycleOwner) {
                 updates++
@@ -47,6 +55,24 @@ class BottomScreenModuleHostTest {
             }
             text.setOnClickListener { services.openUrl("https://example.com/$id") }
             return text
+        }
+    }
+
+    @Test fun nowPlayingUsesTheBrowserServiceThroughTheModuleHost() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
+        val services = Services()
+        val module = Module("tracker")
+        val host = BottomScreenModuleHost(ContextThemeWrapper(controller.get(), R.style.Theme_SlimBrowser),
+            owner, listOf(module), services, module.id) {}
+        try {
+            var snapshot: NowPlayingPage? = null
+            module.mountedServices.inspectNowPlaying { snapshot = it }
+            assertEquals(1, services.inspections)
+            assertSame(services.nowPlaying, snapshot)
+        } finally {
+            host.close()
+            controller.pause().stop().destroy()
         }
     }
 

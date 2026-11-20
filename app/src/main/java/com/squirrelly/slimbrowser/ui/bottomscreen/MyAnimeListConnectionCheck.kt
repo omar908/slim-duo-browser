@@ -41,17 +41,22 @@ internal object MyAnimeListTracker {
         val season: AnimeSeason? = null,
         val seasonal: List<TrackedAnime> = emptyList(),
         val details: TrackedAnime? = null,
-        val catalogQuery: CatalogQuery? = null,
-        val catalogNameLookup: Pair<CatalogKind, String>? = null,
-        val catalogNameResults: List<CatalogQuery> = emptyList(),
-        val catalogResults: List<TrackedAnime>? = null,
-        val nextCatalogPage: Int? = null,
-        val catalogFailure: String? = null,
+        val lookups: Map<CatalogKind, CatalogState> = emptyMap(),
+        val catalogBrowse: CatalogState = CatalogState(),
+        val catalogGenres: List<CatalogGenre>? = null,
+        val catalogGenreFailure: String? = null,
         val castFor: Int? = null,
         val cast: List<AnimeCast> = emptyList(),
         val castFailure: String? = null,
         val progress: Map<Int, MyAnimeListProgress> = emptyMap()
-    )
+    ) {
+        fun catalog(scope: CatalogScope, kind: CatalogKind): CatalogState =
+            if (scope == CatalogScope.BROWSE) catalogBrowse else lookups[kind] ?: CatalogState()
+
+        fun withCatalog(scope: CatalogScope, kind: CatalogKind, value: CatalogState): State =
+            if (scope == CatalogScope.BROWSE) copy(catalogBrowse = value)
+            else copy(lookups = lookups + (kind to value))
+    }
     private data class Attempt(val state: String, val verifier: String, val started: Long)
 
     private val updates = MutableStateFlow(State())
@@ -165,19 +170,20 @@ internal object MyAnimeListTracker {
         state.withCachedListStatuses(entries).copy(season = season, seasonal = entries)
     }
 
-    fun searchCatalog(query: CatalogQuery, page: Int = 1) {
+    fun searchCatalog(query: CatalogQuery, page: Int = 1, scope: CatalogScope = CatalogScope.SEARCH) {
         val state = updates.value
         if (state.busy) return
-        updates.value = if (page == 1) state.copy(catalogQuery = query, catalogResults = null,
-            catalogNameLookup = null, catalogNameResults = emptyList(),
-            nextCatalogPage = null, catalogFailure = null) else state.copy(catalogFailure = null)
+        val previous = state.catalog(scope, query.kind)
+        val pending = if (page == 1) CatalogState(query = query) else previous.copy(failure = null)
+        updates.value = state.withCatalog(scope, query.kind, pending)
         runRequest {
             try {
                 val result = catalog.search(query, page)
-                val entries = if (page == 1) result.entries else (it.catalogResults.orEmpty() + result.entries).distinctBy { anime -> anime.id }
-                it.copy(catalogResults = entries, nextCatalogPage = result.next)
+                val entries = if (page == 1) result.entries else
+                    (previous.entries.orEmpty() + result.entries).distinctBy { anime -> anime.id }
+                it.withCatalog(scope, query.kind, pending.copy(entries = entries, nextPage = result.next))
             } catch (failure: TrackerCatalog.Failure) {
-                it.copy(catalogFailure = failure.message)
+                it.withCatalog(scope, query.kind, pending.copy(failure = failure.message))
             }
         }
     }
@@ -185,22 +191,34 @@ internal object MyAnimeListTracker {
     fun findCatalogNames(kind: CatalogKind, name: String) {
         val state = updates.value
         if (state.busy) return
-        updates.value = state.copy(catalogQuery = null, catalogResults = null, nextCatalogPage = null,
-            catalogNameLookup = kind to name, catalogNameResults = emptyList(), catalogFailure = null)
+        val pending = CatalogState(nameLookup = kind to name)
+        updates.value = state.withCatalog(CatalogScope.SEARCH, kind, pending)
         runRequest {
             try {
-                it.copy(catalogNameResults = catalog.find(kind, name))
+                it.withCatalog(CatalogScope.SEARCH, kind, pending.copy(names = catalog.find(kind, name)))
             } catch (failure: TrackerCatalog.Failure) {
-                it.copy(catalogFailure = failure.message)
+                it.withCatalog(CatalogScope.SEARCH, kind, pending.copy(failure = failure.message))
             }
         }
     }
 
-    fun loadMoreCatalog() {
-        val state = updates.value
-        val query = state.catalogQuery ?: return
-        val page = state.nextCatalogPage ?: return
-        searchCatalog(query, page)
+    fun loadMoreCatalog(scope: CatalogScope, kind: CatalogKind) {
+        val current = updates.value.catalog(scope, kind)
+        val query = current.query ?: return
+        val page = current.nextPage ?: return
+        searchCatalog(query, page, scope)
+    }
+
+    fun restoreLookup(kind: CatalogKind, snapshot: CatalogState) {
+        if (!updates.value.busy) updates.value = updates.value.withCatalog(CatalogScope.SEARCH, kind, snapshot)
+    }
+
+    fun loadCatalogGenres() = runRequest { state ->
+        try {
+            state.copy(catalogGenres = catalog.genres(), catalogGenreFailure = null)
+        } catch (failure: TrackerCatalog.Failure) {
+            state.copy(catalogGenreFailure = failure.message)
+        }
     }
 
     fun loadCast(id: Int) {

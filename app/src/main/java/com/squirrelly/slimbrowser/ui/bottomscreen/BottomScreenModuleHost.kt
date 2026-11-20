@@ -58,6 +58,9 @@ class BottomScreenModuleHost(
         feedbackView = null
     }
     private val moduleServices = object : BottomScreenServices by services {
+        override fun inspectNowPlaying(result: (NowPlayingPage?) -> Unit) =
+            services.inspectNowPlaying(result)
+
         override fun showLinkActions(url: String, text: String?, anchor: View,
                                      extra: List<ModuleLinkAction>, feedback: (Int) -> Unit) {
             services.showLinkActions(url, text, anchor, extra) { message ->

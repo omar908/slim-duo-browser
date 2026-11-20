@@ -27,9 +27,9 @@ internal class MyAnimeListTrackerModule(
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View =
         moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
-            Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (incognito) Text(stringResource(R.string.tracker_module_incognito))
-                else MyAnimeListTrackerPanel(navigation) { url ->
+                else MyAnimeListTrackerPanel(navigation, inspectNowPlaying = services::inspectNowPlaying) { url ->
                     if (services.supportsBottomBrowsing) services.openOnBottom(url) else services.openUrl(url)
                 }
             }

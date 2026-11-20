@@ -1,5 +1,10 @@
 package com.squirrelly.slimbrowser.ui
 
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogState
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogScope
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogGenre
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogAiring
+import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTracker
 import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogKind
 import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogQuery
 import com.squirrelly.slimbrowser.ui.bottomscreen.TenraiTrackerCatalog
@@ -19,6 +24,42 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class TrackerCatalogTest {
+    @Test fun browsingAndEachLookupKeepIndependentResultsFiltersAndPagination() {
+        val browse = CatalogState(
+            query = CatalogQuery(CatalogKind.GENRE, "Action", 1, CatalogAiring.AIRING),
+            entries = emptyList(), nextPage = 3)
+        val studio = CatalogState(query = CatalogQuery(CatalogKind.STUDIO, "Sunrise", 14), nextPage = 2)
+        val actor = CatalogState(nameLookup = CatalogKind.VOICE_ACTOR to "Megumi")
+        val state = MyAnimeListTracker.State()
+            .withCatalog(CatalogScope.BROWSE, CatalogKind.TITLE, browse)
+            .withCatalog(CatalogScope.SEARCH, CatalogKind.STUDIO, studio)
+            .withCatalog(CatalogScope.SEARCH, CatalogKind.VOICE_ACTOR, actor)
+        assertSame(browse, state.catalog(CatalogScope.BROWSE, CatalogKind.VOICE_ACTOR))
+        assertSame(studio, state.catalog(CatalogScope.SEARCH, CatalogKind.STUDIO))
+        assertSame(actor, state.catalog(CatalogScope.SEARCH, CatalogKind.VOICE_ACTOR))
+        val failed = state.withCatalog(CatalogScope.SEARCH, CatalogKind.STUDIO,
+            studio.copy(failure = "Unavailable"))
+        assertEquals(3, failed.catalogBrowse.nextPage)
+        assertEquals(CatalogAiring.AIRING, failed.catalogBrowse.query?.airing)
+        assertSame(actor, failed.lookups[CatalogKind.VOICE_ACTOR])
+    }
+
+    @Test fun genreOptionsUsePublicMalIdsAndRejectIncompleteRecords() {
+        var request: Request? = null
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            request = chain.request()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1)
+                .code(200).message("OK").body("""{"data":[
+                    {"mal_id":8,"name":"Drama"},{"mal_id":1,"name":"Action"},
+                    {"mal_id":8,"name":"Drama"},{"mal_id":0,"name":"Invalid"}]}""".toResponseBody()).build()
+        }.build()
+        assertEquals(listOf(CatalogGenre(1, "Action"), CatalogGenre(8, "Drama")),
+            TenraiTrackerCatalog(client).genres())
+        assertEquals("/v1/genres/anime", request!!.url.encodedPath)
+        assertNull(request!!.header("Authorization"))
+        assertNull(request!!.header("Cookie"))
+    }
+
     @Test fun fallbacksOpenTheCorrespondingMalPageAndEncodeSearchText() {
         val search = CatalogQuery(CatalogKind.TITLE, "A & B #日本").malUrl().toHttpUrl()
         assertEquals("myanimelist.net", search.host)

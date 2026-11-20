@@ -310,7 +310,7 @@ Tracker retains its selected tab, open show, filters, scroll positions, and epis
 
 Tracker's **Home** tab groups the list status selector and Refresh list above the entries. Tapping the title opens a list of names that can be copied individually. Full view opens a larger poster with pan, pinch zoom, and double-tap zoom at the tapped point. The **Info** button and unused tile space open details, and **MAL** opens the show's website in Browse where available. Staged episode differences and Save fit on the episode row when space permits. The removal button opens a confirmation dialog.
 
-**Discover** opens to seasonal browsing through MyAnimeList. **Search catalog** opens a separate view for all-season searches, and details can open catalog results by genre, studio, character, or voice actor. Cast and catalog reads use [Tenrai's public API](https://api.tenrai.org/documentation) without sending MyAnimeList credentials. The TrackerCatalog interface keeps provider requests and response parsing separate from Tracker and uses MyAnimeList IDs for entries and cast. To switch providers, implement that interface and replace the adapter selected by MyAnimeListTracker. A failed lookup offers Retry and a link to the corresponding page on MyAnimeList. Search, list status, and progress use MyAnimeList directly. Expanded information and cast stay open when Tracker is remounted within the browser session.
+**Search** provides title, studio, and voice actor lookup, and details can open related results by genre, studio, character, or voice actor. **Discover** switches between Seasonal browsing through MyAnimeList and Catalog browsing through Tenrai. Cast and catalog reads use [Tenrai's public API](https://api.tenrai.org/documentation) without sending MyAnimeList credentials. The TrackerCatalog interface keeps provider requests and response parsing separate from Tracker and uses MyAnimeList IDs for entries and cast. To switch providers, implement that interface and replace the adapter selected by MyAnimeListTracker. A failed lookup offers Retry and a link to the corresponding page on MyAnimeList. Search, list status, and progress use MyAnimeList directly. Expanded information and cast stay open when Tracker is remounted within the browser session.
 
 Thor testing confirmed the Tracker Home and detail refinements and playback-aware main-screen idle. The release build and targeted battery, Tracker, and idle tests passed.
 
@@ -327,3 +327,30 @@ Thor validation confirmed direct Catalog searches by anime title, studio, and vo
 Thor validation confirmed that official MAL Search updates Catalog progress, Tracker's search field reflects edits, and Full mode shows character and voice actor portraits.
 
 Tracker keeps the native search editor above the scrolling MAL Search and Catalog results. It requests inline keyboard editing. Episode counts use a Compose field, and Thor testing confirmed they stay visible after scrolling away and back. The removal confirmation and show names dialogs use a pure-black background with a thin white border. The names list uses inset dividers.
+
+### Now Playing prototype
+
+Tracker's **Now Playing** action requests a snapshot from the primary browser page. The browser reads the page title, up to four H1 headings, Open Graph title, Media Session title, and selected-item text. Playback status uses the existing frame-aware controller. Detection runs when requested and supports ordinary sites without site-specific selectors.
+
+Tracker suggests cleaned titles and an episode hint when the page explicitly names an episode. The title can be edited before searching the official MAL API. The user selects the matching show and saves episode progress through the existing controls. Detection never writes progress. MAL authorization and account data stay in Tracker.
+
+A paused video, inaccessible frame, missing metadata, or disabled JavaScript can reduce the available clues. Page titles remain available as a fallback, and the user can enter a title. Embedded player metadata can be generic, and sequels or similarly named shows need confirmation. Scripts read only a small set of public page metadata and do not inspect the complete page body.
+
+For Thor validation, play an Anikoto episode above, open Tracker below, and tap Now Playing. Check the suggested title and episode, edit the title if needed, search, and open the correct show. Confirm that progress remains unchanged until Save. Repeat with another site and after navigating to another episode.
+The module host explicitly forwards Now Playing inspection to its browser services. Regression coverage invokes inspection through the mounted module's services, and Android coverage opens Tracker through the host on primary and secondary displays. This covers the forwarding path used by the release APK.
+
+Thor Logcat identified a ClassCastException in the initial release's Now Playing service route. The host now explicitly forwards inspection, and the host-level regression reproduced the missing implementation before the fix. Thor testing confirmed the corrected Now Playing action opens successfully.
+
+Tracker's navigation prototype uses a 48 dp vertical rail with Home, Search, Discover, Now Playing, and Tracker settings. Discover uses a compass icon. The current destination has a filled background, and long-pressing an icon shows its label. The rail scrolls when the available height cannot fit all five actions.
+
+Tracker settings contains the shared Minimal/Full choice and account Disconnect action. The same navigation and core actions apply to both modes and both display hosts. Search input stays above the scrolling results, while episode hints scroll with the relevant results and details. Navigation retains queries, list positions, and unsaved episode drafts. Opening a destination from the rail returns to its list.
+
+Thor and Pixel testing confirmed the vertical sidebar prototype, including navigation, Tracker settings, and the compact content layout. Now Playing, shared Minimal/Full controls, and the existing Tracker actions are validated on both devices. The release build, 31 targeted JVM tests, and three Android integration tests passed.
+
+The unified Search/Discover prototype keeps title search on the official MAL API and resolves studio and voice actor names through Tenrai. Each lookup type retains its own input, filters, results, and scroll position within the browser session. Entry shortcuts open Search with a labeled context and a return action that restores the originating entry and lookup snapshot.
+
+Discover has a compact Seasonal/Catalog switch. Seasonal filters expose season and genre. Catalog initially browses popular entries and supports genre and airing-status filters. Genre options load from Tenrai when filters are first opened. Active filters appear as removable chips. Seasonal and Catalog retain independent filters, results, pagination, and scroll positions.
+
+Thor and Pixel testing confirmed unified Search, Discover filters, and retention of queries, filters, results, and scroll positions across view and module switches.
+
+The unified Search/Discover release build passed with 35 targeted JVM regressions and three Android integration tests covering normal and Thor-sized secondary displays. Live Tenrai genre retrieval and combined genre/airing filtering were also verified.
