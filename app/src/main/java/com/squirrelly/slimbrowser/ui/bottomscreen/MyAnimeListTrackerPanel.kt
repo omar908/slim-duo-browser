@@ -327,17 +327,14 @@ private fun TrackerBody(
                         Text(stringResource(R.string.tracker_retry_details))
                     }
                 }
-                if (details != null && details.related.isNotEmpty()) {
-                    item { Text(stringResource(R.string.tracker_related), style = MaterialTheme.typography.titleMedium) }
-                    items(details.related, key = { "related_${it.anime.id}" }) { related ->
-                        TrackerRelatedRow(related, full, !state.busy, onClick = {
-                            navigation.openRelated(details, related.anime)
-                            MyAnimeListTracker.details(related.anime.id)
-                        })
-                    }
-                }
                 if (details != null && navigation.expandedCast) {
-                    if (state.castFor == details.id) {
+                    if (state.busy && (state.castFor != details.id || state.cast.isEmpty())) item(key = "cast_loading") {
+                        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            Text(stringResource(R.string.tracker_cast_loading))
+                        }
+                    } else if (state.castFor == details.id) {
                         val error = state.castFailure
                         when {
                             error != null -> item {
@@ -354,6 +351,15 @@ private fun TrackerBody(
                         ModuleButton(onClick = { MyAnimeListTracker.loadCast(details.id) }) {
                             Text(stringResource(R.string.tracker_retry_cast))
                         }
+                    }
+                }
+                if (details != null && details.related.isNotEmpty()) {
+                    item { Text(stringResource(R.string.tracker_related), style = MaterialTheme.typography.titleMedium) }
+                    items(details.related, key = { "related_${it.anime.id}" }) { related ->
+                        TrackerRelatedRow(related, full, !state.busy, onClick = {
+                            navigation.openRelated(details, related.anime)
+                            MyAnimeListTracker.details(related.anime.id)
+                        })
                     }
                 }
             }

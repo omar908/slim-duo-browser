@@ -131,13 +131,16 @@ class NowPlayingInstrumentedTest {
             for (attempt in 0 until 500) {
                 instrumentation.runOnMainSync {
                     val navigation = initialNavigation.get(activity) as? kotlinx.coroutines.Job
-                    ready = navigation?.isActive != true && web.url == "about:blank" && web.progress == 100
+                    ready = navigation?.isActive != true
                 }
                 if (ready) break
                 Thread.sleep(20)
             }
             assertTrue("Initial browser navigation must finish before installing the controlled page", ready)
             instrumentation.runOnMainSync {
+                // The fixture replaces the initial page; do not depend on that page's
+                // network progress or WebView's transient about:blank reporting.
+                web.stopLoading()
                 web.loadDataWithBaseURL("https://fixture.example/watch",
                     "<html><head><title>Watch Example Episode 7</title></head><body><h1>Example</h1><video></video></body></html>",
                     "text/html", "utf-8", "https://fixture.example/watch")

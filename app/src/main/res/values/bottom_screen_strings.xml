@@ -116,4 +116,5 @@
     <string name="bottom_screen_browse_close_icon">×</string>
     <string name="bottom_screen_browse_close">Close lower page</string>
     <string name="bottom_screen_browse_open_shortcuts">Open Shortcuts</string>
+    <string name="bottom_screen_browse_return_source">Return to %1$s</string>
 </resources>
