@@ -6,20 +6,26 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
-import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.size
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.PlainTooltipBox
+import androidx.compose.material3.PlainTooltipState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.squirrelly.slimbrowser.R
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import kotlinx.coroutines.launch
 
 internal fun trackerDiscussionEpisode(anime: TrackedAnime, detected: Int?): Int =
     (detected?.takeIf { it > 0 } ?: anime.watched.takeIf { it > 0 } ?: 1)
@@ -38,22 +44,28 @@ internal fun trackerRedditUrl(anime: TrackedAnime, episode: Int): String {
         .addQueryParameter("t", "all").build().toString()
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TrackerRedditButton(anime: TrackedAnime, detected: Int? = null,
-                                 compact: Boolean = false, open: (String) -> Unit) {
+                                 open: (String) -> Unit) {
     val anchor = LocalView.current
-    val action = { showTrackerReddit(anchor, anime, detected, open) }
-    if (compact) {
-        val (interaction, pressed) = rememberModuleButtonFeedback()
-        TextButton(onClick = action, interactionSource = interaction,
-            modifier = Modifier.size(56.dp, 48.dp).moduleImmediateFeedback(interaction)
-                .semantics { contentDescription = anchor.context.getString(R.string.tracker_reddit) },
-            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
-                containerColor = if (pressed) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent),
-            contentPadding = PaddingValues(0.dp)) {
-            Text(stringResource(R.string.tracker_reddit_short), style = MaterialTheme.typography.labelMedium)
+    val tooltip = remember { PlainTooltipState() }
+    val scope = rememberCoroutineScope()
+    val action = {
+        scope.launch { tooltip.dismiss() }
+        showTrackerReddit(anchor, anime, detected, open)
+    }
+    val label = stringResource(R.string.tracker_reddit)
+    val (interaction, pressed) = rememberModuleButtonFeedback()
+    PlainTooltipBox(tooltip = { Text(label) }, tooltipState = tooltip, containerColor = MaterialTheme.colorScheme.surfaceVariant,
+        contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
+        IconButton(onClick = action, interactionSource = interaction,
+            modifier = Modifier.tooltipAnchor().size(56.dp, 48.dp).moduleImmediateFeedback(interaction),
+            colors = IconButtonDefaults.iconButtonColors(
+                containerColor = if (pressed) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)) {
+            Icon(painterResource(R.drawable.ic_reddit), label, Modifier.size(28.dp))
         }
-    } else ModuleButton(onClick = action) { Text(stringResource(R.string.tracker_reddit)) }
+    }
 }
 
 internal fun showTrackerReddit(anchor: View, anime: TrackedAnime, detected: Int?, open: (String) -> Unit) {

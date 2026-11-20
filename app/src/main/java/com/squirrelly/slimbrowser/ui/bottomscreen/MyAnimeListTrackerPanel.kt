@@ -307,13 +307,12 @@ private fun TrackerBody(
                 }
                 item {
                     TrackerEntry(anime, full, state.busy || details == null, drafts[anime.id], { drafts[anime.id] = it },
-                        openMal = openMal, viewPoster = { viewPoster(anime) })
+                        openMal = openMal, viewPoster = { viewPoster(anime) }, detectedEpisode = navigation.nowPlayingEpisode)
                 }
                 if (details != null) item {
                     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (details.status != null) TrackerStatusEditor(details, state.busy)
                         if (details.airing.isNotBlank()) Text(animeStatusLabel(details.airing))
-                        TrackerRedditButton(details, navigation.nowPlayingEpisode, open = openMal)
                         TrackerShowInformation(details, navigation.expandedInformation, { navigation.expandedInformation = it },
                             onCatalog = ::openCatalog, enabled = !state.busy)
                         ModuleButton(enabled = !state.busy, active = navigation.expandedCast, onClick = {
@@ -805,9 +804,9 @@ internal fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, dra
                     contentPadding = PaddingValues(0.dp)) {
                     Text(stringResource(R.string.tracker_mal), style = MaterialTheme.typography.titleMedium)
                 }
-                if (openDetails != null) TrackerRedditButton(
+                TrackerRedditButton(
                     if (catalogOnly && catalogProgress != null) anime.copy(watched = catalogProgress.watched) else anime,
-                    detectedEpisode, compact = true, open = openMal)
+                    detectedEpisode, open = openMal)
                 }
             }
         }

@@ -30,8 +30,10 @@ class TrackerEntryActionsTest {
     @Test fun fullListRedditUsesSavedProgressWithoutSavingTheEpisodeDraft() = checkEntry(full = true)
     @Test fun minimalCatalogRedditUsesCachedProgress() = checkEntry(full = false, catalog = true)
     @Test fun nowPlayingListRedditUsesTheDetectedEpisode() = checkEntry(full = false, detected = 6)
+    @Test fun fullDetailsRedditUsesTheSameActionRailAndDetectedEpisode() = checkEntry(full = true, detected = 6, details = true)
+    @Test fun minimalDetailsRedditUsesTheSameActionRailAndSavedProgress() = checkEntry(full = false, details = true)
 
-    private fun checkEntry(full: Boolean, catalog: Boolean = false, detected: Int? = null) {
+    private fun checkEntry(full: Boolean, catalog: Boolean = false, detected: Int? = null, details: Boolean = false) {
         val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         try {
             val activity = controller.get()
@@ -43,7 +45,7 @@ class TrackerEntryActionsTest {
                         full, false, EpisodeDraft(3, TextFieldValue("9")), { fail("Reddit must not edit progress") },
                         openMal = { opened = it }, viewPoster = {}, catalogOnly = catalog,
                         catalogProgress = if (catalog) MyAnimeListProgress("watching", 5) else null,
-                        detectedEpisode = detected, openDetails = { detailsOpened = true })
+                        detectedEpisode = detected, openDetails = if (details) null else ({ detailsOpened = true }))
                 }
             }
             activity.setContentView(view)
@@ -53,6 +55,13 @@ class TrackerEntryActionsTest {
                 .invoke(owner) as SemanticsOwner
             val nodes = nodes(semantics.rootSemanticsNode)
             val reddit = nodes.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Reddit discussion") == true }
+            val longPress = reddit.config.getOrNull(SemanticsActions.OnLongClick)?.action
+            assertNotNull("Reddit must expose a long-press tooltip action", longPress)
+            assertTrue(longPress!!.invoke())
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            assertNull("Long press must not open the episode confirmation", ShadowDialog.getLatestDialog())
+            assertNull(opened)
+            assertFalse(detailsOpened)
             assertTrue(reddit.config[SemanticsActions.OnClick].action!!.invoke())
             val dialog = ShadowDialog.getLatestDialog() as AlertDialog
             val editor = (dialog.window!!.decorView as android.view.ViewGroup).descendants

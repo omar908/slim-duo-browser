@@ -73,7 +73,8 @@ class NowPlayingInstrumentedTest {
                         onDismiss = {},
                         search = { submitted.set(it) })
                 }
-                activity.setContentView(view)
+                // Keep browser chrome attached while its asynchronous WebView callbacks finish.
+                activity.addContentView(view, ViewGroup.LayoutParams(-1, -1))
             }
             instrumentation.waitForIdleSync()
             onView(allOf(isAssignableFrom(TrackerInlineEditText::class.java), isDisplayed()))
@@ -125,12 +126,17 @@ class NowPlayingInstrumentedTest {
                 web = MainActivity::class.java.getDeclaredField("webView").apply { isAccessible = true }
                     .get(activity) as WebView
             }
-            for (attempt in 0 until 150) {
-                var ready = false
-                instrumentation.runOnMainSync { ready = web.url == "about:blank" && web.progress == 100 }
+            val initialNavigation = MainActivity::class.java.getDeclaredField("navigationJob").apply { isAccessible = true }
+            var ready = false
+            for (attempt in 0 until 500) {
+                instrumentation.runOnMainSync {
+                    val navigation = initialNavigation.get(activity) as? kotlinx.coroutines.Job
+                    ready = navigation?.isActive != true && web.url == "about:blank" && web.progress == 100
+                }
                 if (ready) break
                 Thread.sleep(20)
             }
+            assertTrue("Initial browser navigation must finish before installing the controlled page", ready)
             instrumentation.runOnMainSync {
                 web.loadDataWithBaseURL("https://fixture.example/watch",
                     "<html><head><title>Watch Example Episode 7</title></head><body><h1>Example</h1><video></video></body></html>",
@@ -288,10 +294,26 @@ class NowPlayingInstrumentedTest {
                 Thread.sleep(20)
             }
             assertTrue("Entry action fixture must finish composing", actionsReady.get())
-            clickAction("Reddit discussion")
             fun dialogViews(): List<android.view.View> = android.view.inspector.WindowInspector.getGlobalWindowViews()
                 .filter { it.display?.displayId == (virtualDisplay?.display?.displayId ?: view.display.displayId) }
                 .filterIsInstance<ViewGroup>().flatMap { it.descendants.toList() }
+            instrumentation.runOnMainSync {
+                assertTrue(invokeTrackerOwnerAction(view.getChildAt(0), "Reddit discussion", longPress = true))
+            }
+            var tooltipVisible = false
+            for (attempt in 0 until 100) {
+                instrumentation.runOnMainSync {
+                    tooltipVisible = dialogViews().any { trackerOwnerHasText(it, "Reddit discussion") }
+                }
+                if (tooltipVisible) break
+                Thread.sleep(20)
+            }
+            assertTrue("Reddit long press must show its tooltip on the module display", tooltipVisible)
+            instrumentation.runOnMainSync {
+                assertTrue("Tooltip must not open the episode editor", dialogViews().filterIsInstance<TrackerInlineEditText>().isEmpty())
+                assertFalse(openedDetails.get())
+            }
+            clickAction("Reddit discussion")
             instrumentation.runOnMainSync {
                 val views = dialogViews()
                 assertEquals("7", views.filterIsInstance<TrackerInlineEditText>().single().text.toString())
@@ -337,16 +359,25 @@ class NowPlayingInstrumentedTest {
         return invokeTrackerOwnerAction(view.getChildAt(0), label)
     }
 
-    private fun invokeTrackerOwnerAction(owner: android.view.View, label: String): Boolean {
+    private fun invokeTrackerOwnerAction(owner: android.view.View, label: String, longPress: Boolean = false): Boolean {
         val method = owner.javaClass.methods.firstOrNull { it.name.startsWith("getSemanticsOwner") } ?: return false
         val semantics = method
             .invoke(owner) as SemanticsOwner
         fun clickNode(node: SemanticsNode): Boolean {
             val matches = node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true ||
                 node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true
-            if (matches) node.config.getOrNull(SemanticsActions.OnClick)?.action?.let { return it.invoke() }
+            if (matches) node.config.getOrNull(if (longPress) SemanticsActions.OnLongClick else SemanticsActions.OnClick)
+                ?.action?.let { return it.invoke() }
             return node.children.any { clickNode(it) }
         }
         return clickNode(semantics.rootSemanticsNode)
+    }
+
+    private fun trackerOwnerHasText(owner: android.view.View, label: String): Boolean {
+        val method = owner.javaClass.methods.firstOrNull { it.name.startsWith("getSemanticsOwner") } ?: return false
+        val semantics = method.invoke(owner) as SemanticsOwner
+        fun contains(node: SemanticsNode): Boolean =
+            node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == label } == true || node.children.any(::contains)
+        return contains(semantics.rootSemanticsNode)
     }
 }
