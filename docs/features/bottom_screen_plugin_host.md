@@ -353,4 +353,20 @@ Discover has a compact Seasonal/Catalog switch. Seasonal filters expose season a
 
 Thor and Pixel testing confirmed unified Search, Discover filters, and retention of queries, filters, results, and scroll positions across view and module switches.
 
+### Related shows and episode discussions prototype
+
+Show details request `related_anime` from the official MAL API. **Related seasons & shows** lists the relationship label and title, including sequels, prequels and other relationships supplied by MAL. Selecting one opens the existing details view and fetches its own current My List status. Add to Watching, Plan to Watch, progress, status and removal continue to use the existing explicit actions. Opening a relationship never changes My List. Back restores the source entry's information expansion, scroll position and unsaved episode draft, then refreshes its account data. The detected Now Playing episode is not applied to a related show.
+
+**Reddit discussion** opens a confirmation with an editable episode number. The initial value uses the detected Now Playing episode when available, then saved watched progress, then episode 1. It does not assume the next episode has been watched. Confirming searches r/anime's Episode discussions using up to three MAL title aliases and the selected episode. This is a browser search, not a verified direct thread link; title variants and season-versus-absolute episode numbering can require adjusting the search. The dialog states this explicitly. It makes no Reddit API calls, requires no additional credentials and never updates MAL progress. On Thor the existing URL route opens Browse below, leaving top playback intact; on a single screen it opens in the main browser.
+
+The community's [published flair definitions](https://github.com/r-anime/public-wiki/blob/main/subreddit_information_and_rule_reasoning.md) identify Episode as the discussion-thread flair. Search uses Reddit's documented [title, flair and Boolean operators](https://support.reddithelp.com/hc/en-us/articles/19696541895316-Available-search-features). Exact-thread resolution remains a possible follow-up if a reliable mapping becomes available.
+
+Thor testing confirmed the related-show prototype works. Related entries currently show their relationship and title; adding a poster alongside the title is a requested follow-up, using the available MAL image and retaining the Minimal/Full presentation choices.
+
+Reddit lookup had mixed results on Thor. Simplifying the generated query to the first show name followed by `episode X` found the intended discussion. The current multi-alias, fielded Boolean query is therefore not considered reliably validated. Follow-up work should verify Reddit's supported syntax in the actual browser search flow and prefer the simpler query that succeeded on-device. Automated URL tests validate construction, not Reddit's search results.
+
+Pixel validation remains pending. Open an entry with known sequels, open one, add it explicitly if desired and return to verify the original scroll position and draft. Confirm an existing related entry shows its own saved progress. Check both Minimal and Full, module switches and a show without relationships. Check Reddit cancellation and ensure neither opening a relationship nor Reddit changes progress. Repeat Reddit result validation on both devices after refining the query.
+
+Automated validation passed with 43 targeted JVM tests, debug/release builds and three Android integration tests. Coverage includes malformed/duplicate/self relationships, bounded relationship parsing, independent membership and explicit additions, source navigation/draft restoration, episode validation and encoded Reddit search. The Android tests exercise the attached Reddit confirmation on normal and Thor-sized secondary-display hosts. Now Playing detection and episode inference are unchanged.
+
 The unified Search/Discover release build passed with 35 targeted JVM regressions and three Android integration tests covering normal and Thor-sized secondary displays. Live Tenrai genre retrieval and combined genre/airing filtering were also verified.

@@ -19,6 +19,42 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class TrackerNavigationStateTest {
+    @Test fun relatedDetailsRestoreSourcePositionDraftAndEpisodeHintWithoutWritingProgress() {
+        val navigation = TrackerNavigationState()
+        val source = TrackedAnime(42, "Season one", 12, 3, "watching", 2026)
+        val sequel = TrackedAnime(43, "Season two", 12, 0, null, 2026)
+        navigation.openDetails(source)
+        navigation.nowPlayingEpisode = 4
+        navigation.expandedInformation = true
+        val position = navigation.detailsPosition
+        val draft = EpisodeDraft(3, TextFieldValue("4"))
+        navigation.drafts[42] = draft
+        navigation.openRelated(source, sequel)
+        assertEquals(sequel, navigation.selected)
+        assertNull(navigation.nowPlayingEpisode)
+        assertFalse(navigation.expandedInformation)
+        assertNotSame(position, navigation.detailsPosition)
+        assertEquals(source, navigation.backFromDetails())
+        assertEquals(source, navigation.restoredDetails)
+        assertSame(position, navigation.detailsPosition)
+        assertTrue(navigation.expandedInformation)
+        assertEquals(4, navigation.nowPlayingEpisode)
+        assertEquals(draft, navigation.drafts[42])
+        assertNull(navigation.backFromDetails())
+        assertNull(navigation.selected)
+        assertNull(navigation.restoredDetails)
+    }
+
+    @Test fun changingDestinationsClearsRelatedNavigation() {
+        val navigation = TrackerNavigationState()
+        val source = TrackedAnime(42, "Season one", 12, 3, "watching", 2026)
+        navigation.openDetails(source)
+        navigation.openRelated(source, source.copy(id = 43))
+        navigation.selectTab(TrackerTab.SEARCH)
+        assertNull(navigation.backFromDetails())
+        assertNull(navigation.selected)
+    }
+
     @Test fun returningFromALookupRestoresTheSourceQueryAndFilterSnapshot() {
         val navigation = TrackerNavigationState()
         navigation.tab = TrackerTab.SEARCH

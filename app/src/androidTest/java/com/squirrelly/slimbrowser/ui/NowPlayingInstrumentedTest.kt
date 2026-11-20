@@ -37,6 +37,7 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.NowPlayingPage
 import com.squirrelly.slimbrowser.ui.bottomscreen.NowPlayingSuggestion
 import com.squirrelly.slimbrowser.ui.bottomscreen.TrackerInlineEditText
 import com.squirrelly.slimbrowser.ui.bottomscreen.moduleComposeView
+import com.squirrelly.slimbrowser.ui.bottomscreen.showTrackerReddit
 import org.hamcrest.Matchers.allOf
 import org.junit.Assert.*
 import org.junit.Rule
@@ -226,6 +227,33 @@ class NowPlayingInstrumentedTest {
                     .check(matches(withText("Example")))
                 onView(allOf(withText("Cancel"), isDisplayed())).perform(click())
             }
+            val discussion = AtomicReference<String>()
+            instrumentation.runOnMainSync {
+                showTrackerReddit(view, TrackedAnime(42, "Example", 12, 3, "watching", 2026), 7) {
+                    discussion.set(it)
+                }
+            }
+            instrumentation.waitForIdleSync()
+            assertNull("Opening the confirmation must not navigate", discussion.get())
+            if (secondary) {
+                instrumentation.runOnMainSync {
+                    val roots = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                        .filter { it.display?.displayId == virtualDisplay!!.display.displayId }
+                    val views = roots.filterIsInstance<ViewGroup>().flatMap { it.descendants.toList() }
+                    val editor = views.filterIsInstance<TrackerInlineEditText>().single()
+                    assertTrue(editor.isShown)
+                    assertEquals("7", editor.text.toString())
+                    editor.setText("6")
+                    assertTrue(views.filterIsInstance<android.widget.Button>()
+                        .single { it.text.toString() == "Search r/anime" }.performClick())
+                }
+            } else {
+                onView(allOf(isAssignableFrom(TrackerInlineEditText::class.java), isDisplayed()))
+                    .check(matches(withText("7")))
+                    .perform(androidx.test.espresso.action.ViewActions.replaceText("6"))
+                onView(allOf(withText("Search r/anime"), isDisplayed())).perform(click())
+            }
+            assertTrue(discussion.get().contains("Episode%206"))
         } finally {
             instrumentation.runOnMainSync {
                 mountedHost?.close()

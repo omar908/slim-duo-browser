@@ -105,6 +105,30 @@ internal class TrackerNavigationState {
     var catalogPosition = LazyListState()
         private set
     private var account: String? = null
+    private data class DetailsOrigin(val anime: TrackedAnime, val scroll: LazyListState,
+        val information: Boolean, val cast: Boolean, val episode: Int?)
+    private val relatedOrigins = ArrayDeque<DetailsOrigin>()
+    var restoredDetails by mutableStateOf<TrackedAnime?>(null)
+        private set
+
+    fun openRelated(source: TrackedAnime, target: TrackedAnime) {
+        relatedOrigins.addLast(DetailsOrigin(source, detailsPosition, expandedInformation, expandedCast, nowPlayingEpisode))
+        openDetails(target)
+        // A detected episode belongs to the source show, not its sequel or prequel.
+        nowPlayingEpisode = null
+    }
+
+    fun backFromDetails(): TrackedAnime? {
+        val origin = relatedOrigins.removeLastOrNull()
+        if (origin == null) { closeDetails(); return null }
+        selected = origin.anime
+        restoredDetails = origin.anime
+        detailsPosition = origin.scroll
+        expandedInformation = origin.information
+        expandedCast = origin.cast
+        nowPlayingEpisode = origin.episode
+        return origin.anime
+    }
 
     fun position(tab: TrackerTab): LazyListState =
         if (tab == TrackerTab.SEARCH) searches.getValue(searchKind).position else listPositions.getValue(tab)
@@ -120,6 +144,7 @@ internal class TrackerNavigationState {
     }
 
     fun openDetails(anime: TrackedAnime) {
+        restoredDetails = null
         expandedInformation = false
         expandedCast = false
         detailsPosition = LazyListState()
@@ -127,6 +152,8 @@ internal class TrackerNavigationState {
     }
 
     fun closeDetails() {
+        restoredDetails = null
+        relatedOrigins.clear()
         selected = null
         expandedInformation = false
         expandedCast = false
@@ -260,8 +287,11 @@ private fun TrackerBody(
         MyAnimeListTracker.searchCatalog(query.copy(airing = navigation.lookupAiring))
     }
     if (openDetails != null) {
-        ModuleButton(onClick = navigation::closeDetails) { Text(stringResource(R.string.tracker_back)) }
+        ModuleButton(enabled = !state.busy, onClick = {
+            navigation.backFromDetails()?.let { MyAnimeListTracker.details(it.id) }
+        }) { Text(stringResource(R.string.tracker_back)) }
         val details = state.details?.takeIf { it.id == openDetails.id }
+            ?: navigation.restoredDetails?.takeIf { it.id == openDetails.id }
         val anime = details ?: openDetails
         LaunchedEffect(details?.id, details?.status) {
             if (details != null && details.status == null) drafts.remove(details.id)
@@ -279,6 +309,10 @@ private fun TrackerBody(
                     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         if (details.status != null) TrackerStatusEditor(details, state.busy)
                         if (details.airing.isNotBlank()) Text(animeStatusLabel(details.airing))
+                        val anchor = LocalView.current
+                        ModuleButton(onClick = { showTrackerReddit(anchor, details, navigation.nowPlayingEpisode, openMal) }) {
+                            Text(stringResource(R.string.tracker_reddit))
+                        }
                         TrackerShowInformation(details, navigation.expandedInformation, { navigation.expandedInformation = it },
                             onCatalog = ::openCatalog, enabled = !state.busy)
                         ModuleButton(enabled = !state.busy, active = navigation.expandedCast, onClick = {
@@ -294,6 +328,20 @@ private fun TrackerBody(
                 } else if (!state.busy) item {
                     ModuleButton(onClick = { MyAnimeListTracker.details(anime.id) }) {
                         Text(stringResource(R.string.tracker_retry_details))
+                    }
+                }
+                if (details != null && details.related.isNotEmpty()) {
+                    item { Text(stringResource(R.string.tracker_related), style = MaterialTheme.typography.titleMedium) }
+                    items(details.related, key = { "related_${it.anime.id}" }) { related ->
+                        ModuleButton(enabled = !state.busy, onClick = {
+                            navigation.openRelated(details, related.anime)
+                            MyAnimeListTracker.details(related.anime.id)
+                        }) {
+                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+                                Text(related.relation, style = MaterialTheme.typography.labelMedium)
+                                Text(related.anime.title)
+                            }
+                        }
                     }
                 }
                 if (details != null && navigation.expandedCast) {

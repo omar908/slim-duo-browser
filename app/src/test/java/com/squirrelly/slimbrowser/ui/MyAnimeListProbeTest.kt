@@ -21,6 +21,62 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class MyAnimeListProbeTest {
+    @Test fun openingARelationshipLoadsItsOwnMembershipAndOnlyExplicitAddWrites() {
+        val requests = mutableListOf<Request>()
+        val responses = listOf(
+            """{"id":42,"title":"First","my_list_status":{"status":"completed","num_episodes_watched":12},
+                "related_anime":[{"node":{"id":43,"title":"Next"},"relation_type":"sequel"}]}""",
+            """{"id":43,"title":"Next","num_episodes":12}""",
+            """{"status":"plan_to_watch","num_episodes_watched":0}"""
+        )
+        val api = MyAnimeListApi(OkHttpClient.Builder().addInterceptor { chain ->
+            requests += chain.request()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(responses[requests.lastIndex].toResponseBody()).build()
+        }.build())
+        val source = api.details("access", 42)
+        val sequel = api.details("access", source.related.single().anime.id)
+        assertEquals(null, sequel.status)
+        assertEquals(0, sequel.watched)
+        assertEquals(listOf("GET", "GET"), requests.map { it.method })
+        val added = api.update("access", sequel, null, "plan_to_watch")
+        assertEquals("plan_to_watch", added.status)
+        assertEquals("/v2/anime/43/my_list_status", requests.last().url.encodedPath)
+        assertEquals(mapOf("status" to "plan_to_watch"), formFields(requests.last()))
+        assertEquals("Bearer access", requests.last().header("Authorization"))
+        assertEquals("completed", source.status)
+        assertTrue(sequel.related.isEmpty())
+    }
+
+    @Test fun relatedShowsUseOfficialIdsAndNeverInheritTheParentProgress() {
+        val requests = mutableListOf<Request>()
+        val response = """{"id":42,"title":"First season","my_list_status":{"status":"watching","num_episodes_watched":8},
+            "related_anime":[
+            {"node":{"id":43,"title":"Second season","main_picture":{"medium":"https://example.test/poster"},
+              "related_anime":[{"node":{"id":44,"title":"Nested"}}]},"relation_type":"sequel","relation_type_formatted":"Sequel"},
+            {"node":{"id":43,"title":"Duplicate"},"relation_type":"sequel"},
+            {"node":{"id":41,"title":"Origin"},"relation_type":"alternative_version"},
+            {"node":{"id":45,"title":"Other"}},
+            {"node":{"id":42,"title":"Self"}}, {"node":{"id":0,"title":"Invalid"}},
+            {"node":{"id":46}}, {}, null]}"""
+        val client = OkHttpClient.Builder().addInterceptor { chain ->
+            requests += chain.request()
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200)
+                .message("OK").body(response.toResponseBody()).build()
+        }.build()
+        val details = MyAnimeListApi(client).details("access", 42)
+        assertEquals(listOf(43, 41, 45), details.related.map { it.anime.id })
+        assertEquals(listOf("Sequel", "alternative version", "Related"), details.related.map { it.relation })
+        assertEquals("https://example.test/poster", details.related.first().anime.poster)
+        details.related.forEach {
+            assertEquals(0, it.anime.watched)
+            assertEquals(null, it.anime.status)
+            assertTrue(it.anime.related.isEmpty())
+        }
+        assertEquals("GET", requests.single().method)
+        assertTrue(requests.single().url.queryParameter("fields")!!.split(',').contains("related_anime"))
+    }
+
     @Test fun listFiltersKeepTheirStatusAndOffsetWhenLoadingMore() {
         val statuses = listOf("watching", "completed", "on_hold", "dropped", "plan_to_watch")
         val requests = mutableListOf<Request>()
