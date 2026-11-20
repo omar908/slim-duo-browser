@@ -38,6 +38,9 @@ import com.squirrelly.slimbrowser.ui.bottomscreen.NowPlayingSuggestion
 import com.squirrelly.slimbrowser.ui.bottomscreen.TrackerInlineEditText
 import com.squirrelly.slimbrowser.ui.bottomscreen.moduleComposeView
 import com.squirrelly.slimbrowser.ui.bottomscreen.showTrackerReddit
+import com.squirrelly.slimbrowser.ui.bottomscreen.TrackerEntry
+import com.squirrelly.slimbrowser.ui.bottomscreen.TrackerDetailsOverflow
+import com.squirrelly.slimbrowser.ui.bottomscreen.ModuleMaterialTheme
 import org.hamcrest.Matchers.allOf
 import org.junit.Assert.*
 import org.junit.Rule
@@ -86,6 +89,7 @@ class NowPlayingInstrumentedTest {
             }.commit()
         }
     }
+    @androidx.test.filters.SdkSuppress(minSdkVersion = 29)
     @Test fun trackerButtonInspectsTheActualTopWebViewAndOpensConfirmation() {
         inspectTopPage(secondary = false)
     }
@@ -260,7 +264,58 @@ class NowPlayingInstrumentedTest {
                     .perform(androidx.test.espresso.action.ViewActions.replaceText("6"))
                 onView(allOf(withText("Search r/anime"), isDisplayed())).perform(click())
             }
-            assertTrue(discussion.get().contains("Example%20episode%206"))
+            assertTrue(discussion.get().contains("Example%20episode%206%20discussion"))
+            val removed = java.util.concurrent.atomic.AtomicInteger()
+            val openedDetails = java.util.concurrent.atomic.AtomicBoolean()
+            val actionsReady = java.util.concurrent.atomic.AtomicBoolean()
+            instrumentation.runOnMainSync {
+                val anime = TrackedAnime(42, "Example", 12, 3, "watching", 2026)
+                view.setContent {
+                    androidx.compose.runtime.SideEffect { actionsReady.set(true) }
+                    ModuleMaterialTheme {
+                        androidx.compose.foundation.layout.Column {
+                            TrackerEntry(anime, full = secondary, busy = false, draft = null, setDraft = {},
+                                openMal = { discussion.set(it) }, viewPoster = {}, detectedEpisode = 7,
+                                openDetails = { openedDetails.set(true) })
+                            TrackerDetailsOverflow(anime, busy = false) { removed.incrementAndGet() }
+                        }
+                    }
+                }
+            }
+            for (attempt in 0 until 100) {
+                instrumentation.waitForIdleSync()
+                if (actionsReady.get()) break
+                Thread.sleep(20)
+            }
+            assertTrue("Entry action fixture must finish composing", actionsReady.get())
+            clickAction("Reddit discussion")
+            fun dialogViews(): List<android.view.View> = android.view.inspector.WindowInspector.getGlobalWindowViews()
+                .filter { it.display?.displayId == (virtualDisplay?.display?.displayId ?: view.display.displayId) }
+                .filterIsInstance<ViewGroup>().flatMap { it.descendants.toList() }
+            instrumentation.runOnMainSync {
+                val views = dialogViews()
+                assertEquals("7", views.filterIsInstance<TrackerInlineEditText>().single().text.toString())
+                assertFalse(openedDetails.get())
+                views.filterIsInstance<android.widget.Button>().single { it.text.toString() == "Cancel" }.performClick()
+            }
+            clickAction("Show actions")
+            var menuClicked = false
+            for (attempt in 0 until 100) {
+                instrumentation.runOnMainSync {
+                    menuClicked = dialogViews().any { invokeTrackerOwnerAction(it, "Remove from My List") }
+                }
+                if (menuClicked) break
+                Thread.sleep(20)
+            }
+            assertTrue("Overflow must expose Remove from My List", menuClicked)
+            instrumentation.waitForIdleSync()
+            instrumentation.runOnMainSync {
+                val views = dialogViews()
+                assertEquals(0, removed.get())
+                assertTrue(views.filterIsInstance<android.widget.TextView>().any { it.text.toString().contains("Example") })
+                views.filterIsInstance<android.widget.Button>().single { it.text.toString() == "Cancel" }.performClick()
+                assertEquals(0, removed.get())
+            }
         } finally {
             instrumentation.runOnMainSync {
                 mountedHost?.close()
@@ -279,8 +334,12 @@ class NowPlayingInstrumentedTest {
         }
     }
     private fun invokeTrackerAction(view: androidx.compose.ui.platform.ComposeView, label: String): Boolean {
-        val owner = view.getChildAt(0)
-        val semantics = owner.javaClass.methods.first { it.name.startsWith("getSemanticsOwner") }
+        return invokeTrackerOwnerAction(view.getChildAt(0), label)
+    }
+
+    private fun invokeTrackerOwnerAction(owner: android.view.View, label: String): Boolean {
+        val method = owner.javaClass.methods.firstOrNull { it.name.startsWith("getSemanticsOwner") } ?: return false
+        val semantics = method
             .invoke(owner) as SemanticsOwner
         fun clickNode(node: SemanticsNode): Boolean {
             val matches = node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label) == true ||

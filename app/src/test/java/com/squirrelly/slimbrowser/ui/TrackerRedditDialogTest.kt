@@ -39,7 +39,7 @@ class TrackerRedditDialogTest {
             editor.setText("5")
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
             assertFalse(dialog.isShowing)
-            assertEquals("Example episode 5", opened!!.toHttpUrl().queryParameter("q"))
+            assertEquals("Example episode 5 discussion", opened!!.toHttpUrl().queryParameter("q"))
             showTrackerReddit(anchor, show, null) { fail("Detaching must not open Reddit") }
             val detached = ShadowDialog.getLatestDialog()
             activity.setContentView(FrameLayout(activity))

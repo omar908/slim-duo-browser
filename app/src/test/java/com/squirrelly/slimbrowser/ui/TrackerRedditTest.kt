@@ -23,7 +23,7 @@ class TrackerRedditTest {
         assertEquals("/r/anime/search/", url.encodedPath)
         assertEquals("on", url.queryParameter("restrict_sr"))
         assertEquals("all", url.queryParameter("t"))
-        assertEquals("Show & friends episode 7", url.queryParameter("q"))
+        assertEquals("Show & friends episode 7 discussion", url.queryParameter("q"))
         assertEquals(4, url.querySize)
     }
 
@@ -32,7 +32,7 @@ class TrackerRedditTest {
             assertThrows(IllegalArgumentException::class.java) { trackerRedditUrl(show, episode) }
         }
         val url = trackerRedditUrl(show.copy(title = "  Re:ゼロ & Friends? #2\n Special  "), 1).toHttpUrl()
-        assertEquals("Re:ゼロ & Friends? #2 Special episode 1", url.queryParameter("q"))
+        assertEquals("Re:ゼロ & Friends? #2 Special episode 1 discussion", url.queryParameter("q"))
         assertEquals(null, url.fragment)
         assertEquals(4, url.querySize)
         assertNotNull(trackerRedditUrl(show.copy(total = 0), 99))

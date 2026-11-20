@@ -6,6 +6,18 @@ import android.view.View
 import android.widget.LinearLayout
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.size
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
 import com.squirrelly.slimbrowser.R
 import okhttp3.HttpUrl.Companion.toHttpUrl
 
@@ -20,10 +32,28 @@ internal fun trackerRedditUrl(anime: TrackedAnime, episode: Int): String {
     // can exclude threads whose title or tagging differs from MAL's metadata.
     val title = anime.title.trim().replace(Regex("\\s+"), " ")
     return "https://www.reddit.com/r/anime/search/".toHttpUrl().newBuilder()
-        .addQueryParameter("q", "$title episode $episode")
+        .addQueryParameter("q", "$title episode $episode discussion")
         .addQueryParameter("restrict_sr", "on")
         .addQueryParameter("sort", "relevance")
         .addQueryParameter("t", "all").build().toString()
+}
+
+@Composable
+internal fun TrackerRedditButton(anime: TrackedAnime, detected: Int? = null,
+                                 compact: Boolean = false, open: (String) -> Unit) {
+    val anchor = LocalView.current
+    val action = { showTrackerReddit(anchor, anime, detected, open) }
+    if (compact) {
+        val (interaction, pressed) = rememberModuleButtonFeedback()
+        TextButton(onClick = action, interactionSource = interaction,
+            modifier = Modifier.size(56.dp, 48.dp).moduleImmediateFeedback(interaction)
+                .semantics { contentDescription = anchor.context.getString(R.string.tracker_reddit) },
+            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                containerColor = if (pressed) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent),
+            contentPadding = PaddingValues(0.dp)) {
+            Text(stringResource(R.string.tracker_reddit_short), style = MaterialTheme.typography.labelMedium)
+        }
+    } else ModuleButton(onClick = action) { Text(stringResource(R.string.tracker_reddit)) }
 }
 
 internal fun showTrackerReddit(anchor: View, anime: TrackedAnime, detected: Int?, open: (String) -> Unit) {
