@@ -333,15 +333,10 @@ private fun TrackerBody(
                 if (details != null && details.related.isNotEmpty()) {
                     item { Text(stringResource(R.string.tracker_related), style = MaterialTheme.typography.titleMedium) }
                     items(details.related, key = { "related_${it.anime.id}" }) { related ->
-                        ModuleButton(enabled = !state.busy, onClick = {
+                        TrackerRelatedRow(related, full, !state.busy, onClick = {
                             navigation.openRelated(details, related.anime)
                             MyAnimeListTracker.details(related.anime.id)
-                        }) {
-                            Column(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
-                                Text(related.relation, style = MaterialTheme.typography.labelMedium)
-                                Text(related.anime.title)
-                            }
-                        }
+                        })
                     }
                 }
                 if (details != null && navigation.expandedCast) {
@@ -908,6 +903,22 @@ internal fun TrackerPoster(url: String?, modifier: Modifier) {
     val image = bitmap
     if (image != null) Image(image.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
     else Surface(modifier, color = MaterialTheme.colorScheme.surfaceVariant) {}
+}
+
+@Composable
+internal fun TrackerRelatedRow(related: RelatedAnime, full: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val posterDescription = stringResource(R.string.tracker_related_poster, related.anime.title)
+    ModuleButton(enabled = enabled, onClick = onClick) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (full) TrackerPoster(related.anime.poster ?: related.anime.largePoster,
+                Modifier.size(48.dp, 72.dp).semantics { contentDescription = posterDescription })
+            Column(Modifier.weight(1f)) {
+                Text(related.relation, style = MaterialTheme.typography.labelMedium)
+                Text(related.anime.title)
+            }
+        }
+    }
 }
 
 @Composable

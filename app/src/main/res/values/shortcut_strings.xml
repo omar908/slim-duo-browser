@@ -1,5 +1,6 @@
 <resources>
     <string name="tracker_related">Related seasons &amp; shows</string>
+    <string name="tracker_related_poster">Poster for %1$s</string>
     <string name="tracker_reddit">Reddit discussion</string>
     <string name="tracker_reddit_episode">Episode number</string>
     <string name="tracker_reddit_search">Search r/anime</string>

@@ -17,24 +17,24 @@ class TrackerRedditTest {
         assertEquals(1, trackerDiscussionEpisode(show.copy(watched = 0), null))
     }
 
-    @Test fun searchEncodesAliasesAndEpisodeInsideAnimeCommunity() {
+    @Test fun searchUsesPrimaryTitleAndEpisodeWithoutRequiredAliasesOrFlair() {
         val url = trackerRedditUrl(show, 7).toHttpUrl()
         assertEquals("www.reddit.com", url.host)
         assertEquals("/r/anime/search/", url.encodedPath)
         assertEquals("on", url.queryParameter("restrict_sr"))
         assertEquals("all", url.queryParameter("t"))
-        assertEquals("(title:\"Show & friends\" OR title:\"English title\" OR title:\"別名\") AND title:\"Episode 7\" AND flair:Episode",
-            url.queryParameter("q"))
+        assertEquals("Show & friends episode 7", url.queryParameter("q"))
         assertEquals(4, url.querySize)
     }
 
-    @Test fun invalidEpisodesCannotOpenSearchAndQuotesCannotEscapeTitlePhrase() {
+    @Test fun invalidEpisodesCannotOpenSearchAndTitlePunctuationStaysInTheQueryParameter() {
         listOf(-1, 0, 13).forEach { episode ->
             assertThrows(IllegalArgumentException::class.java) { trackerRedditUrl(show, episode) }
         }
-        val query = trackerRedditUrl(show.copy(title = "A\" OR author:other \\" , alternatives = emptyList()), 1)
-            .toHttpUrl().queryParameter("q")!!
-        assertEquals("(title:\"A  OR author:other\") AND title:\"Episode 1\" AND flair:Episode", query)
+        val url = trackerRedditUrl(show.copy(title = "  Re:ゼロ & Friends? #2\n Special  "), 1).toHttpUrl()
+        assertEquals("Re:ゼロ & Friends? #2 Special episode 1", url.queryParameter("q"))
+        assertEquals(null, url.fragment)
+        assertEquals(4, url.querySize)
         assertNotNull(trackerRedditUrl(show.copy(total = 0), 99))
     }
 }

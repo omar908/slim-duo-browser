@@ -183,10 +183,17 @@ class NowPlayingInstrumentedTest {
             }
             instrumentation.waitForIdleSync()
             fun clickAction(label: String) {
-                instrumentation.runOnMainSync {
-                    assertTrue("$label must be clickable", invokeTrackerAction(view, label))
+                // Main-loop idleness alone does not wait for Compose's next frame.
+                for (attempt in 0 until 100) {
+                    var clicked = false
+                    instrumentation.runOnMainSync { clicked = invokeTrackerAction(view, label) }
+                    if (clicked) {
+                        instrumentation.waitForIdleSync()
+                        return
+                    }
+                    Thread.sleep(20)
                 }
-                instrumentation.waitForIdleSync()
+                fail("$label must become clickable")
             }
             clickAction("Tracker settings")
             clickAction("Full")
@@ -253,7 +260,7 @@ class NowPlayingInstrumentedTest {
                     .perform(androidx.test.espresso.action.ViewActions.replaceText("6"))
                 onView(allOf(withText("Search r/anime"), isDisplayed())).perform(click())
             }
-            assertTrue(discussion.get().contains("Episode%206"))
+            assertTrue(discussion.get().contains("Example%20episode%206"))
         } finally {
             instrumentation.runOnMainSync {
                 mountedHost?.close()

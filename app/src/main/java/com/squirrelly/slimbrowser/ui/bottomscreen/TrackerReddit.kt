@@ -16,11 +16,11 @@ internal fun trackerDiscussionEpisode(anime: TrackedAnime, detected: Int?): Int 
 // Search is deliberate: a MAL ID does not identify a Reddit thread, and episode numbering can differ.
 internal fun trackerRedditUrl(anime: TrackedAnime, episode: Int): String {
     require(episode > 0 && (anime.total <= 0 || episode <= anime.total))
-    val titles = anime.titles.take(3).joinToString(" OR ") {
-        "title:\"${it.replace('"', ' ').replace('\\', ' ').trim()}\""
-    }
+    // Prefer the on-device successful plain query. Exact title phrases and a required flair
+    // can exclude threads whose title or tagging differs from MAL's metadata.
+    val title = anime.title.trim().replace(Regex("\\s+"), " ")
     return "https://www.reddit.com/r/anime/search/".toHttpUrl().newBuilder()
-        .addQueryParameter("q", "($titles) AND title:\"Episode $episode\" AND flair:Episode")
+        .addQueryParameter("q", "$title episode $episode")
         .addQueryParameter("restrict_sr", "on")
         .addQueryParameter("sort", "relevance")
         .addQueryParameter("t", "all").build().toString()
