@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.view.descendants
 import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogKind
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogState
 import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogQuery
 import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListProgress
 import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTracker
@@ -44,14 +45,15 @@ class TrackerCatalogRenderingTest {
             restored.setBoolean(tracker, true)
             updates.value = MyAnimeListTracker.State(
                 account = "test", loadedList = true,
-                catalogQuery = CatalogQuery(CatalogKind.TITLE, "Test"),
-                catalogResults = (1..30).map { TrackedAnime(it, "Show $it", 12, 0, null, 2025) },
+                lookups = mapOf(CatalogKind.STUDIO to CatalogState(
+                    query = CatalogQuery(CatalogKind.STUDIO, "Test", 14),
+                    entries = (1..30).map { TrackedAnime(it, "Show $it", 12, 0, null, 2025) })),
                 progress = mapOf(1 to MyAnimeListProgress("watching", 4), 2 to MyAnimeListProgress(null, 0))
             )
             val navigation = TrackerNavigationState().apply {
-                tab = TrackerTab.DISCOVER
-                catalogMode = true
-                catalogText = TextFieldValue("Test")
+                tab = TrackerTab.SEARCH
+                searchKind = CatalogKind.STUDIO
+                query = TextFieldValue("Test")
             }
             val activity = controller.get()
             val view = moduleComposeView(activity, "tracker-test", activity, activity) {
@@ -68,7 +70,7 @@ class TrackerCatalogRenderingTest {
             view.layout(0, 0, 360, 480)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
             val editor = view.descendants.filterIsInstance<TrackerInlineEditText>().single()
-            val scroll = navigation.catalogPosition
+            val scroll = navigation.position(TrackerTab.SEARCH)
             assertTrue(scroll.dispatchRawDelta(1800f) > 0f)
             assertTrue(scroll.firstVisibleItemIndex > 0)
             assertSame(editor, view.descendants.filterIsInstance<TrackerInlineEditText>().single())

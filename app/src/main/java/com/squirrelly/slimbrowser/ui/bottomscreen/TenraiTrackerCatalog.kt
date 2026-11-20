@@ -64,6 +64,13 @@ internal class TenraiTrackerCatalog(private val http: OkHttpClient) : TrackerCat
         }.distinctBy { it.id }
     }
 
+    override fun genres(): List<CatalogGenre> =
+        read("$BASE_URL/genres/anime".toHttpUrl()).results().objects().mapNotNull { item ->
+            val id = item.optInt("mal_id")
+            val name = item.optString("name")
+            if (id > 0 && name.isNotBlank()) CatalogGenre(id, name) else null
+        }.distinctBy { it.id }.sortedBy { it.name }
+
     override fun cast(animeId: Int): List<AnimeCast> =
         read("$BASE_URL/anime/$animeId/characters".toHttpUrl()).results().objects()
             .mapNotNull { item ->

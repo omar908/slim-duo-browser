@@ -7,6 +7,17 @@ internal enum class CatalogAiring(val value: String) {
     AIRING("airing"), FINISHED("complete"), UPCOMING("upcoming")
 }
 
+internal enum class CatalogScope { SEARCH, BROWSE }
+internal data class CatalogGenre(val id: Int, val name: String)
+internal data class CatalogState(
+    val query: CatalogQuery? = null,
+    val entries: List<TrackedAnime>? = null,
+    val nextPage: Int? = null,
+    val failure: String? = null,
+    val nameLookup: Pair<CatalogKind, String>? = null,
+    val names: List<CatalogQuery> = emptyList()
+)
+
 internal data class CatalogQuery(
     val kind: CatalogKind, val label: String, val id: Int = 0, val airing: CatalogAiring? = null
 ) {
@@ -31,6 +42,7 @@ internal interface TrackerCatalog {
 
     fun search(query: CatalogQuery, page: Int): Page
     fun find(kind: CatalogKind, name: String): List<CatalogQuery>
+    fun genres(): List<CatalogGenre>
     fun cast(animeId: Int): List<AnimeCast>
 }
 

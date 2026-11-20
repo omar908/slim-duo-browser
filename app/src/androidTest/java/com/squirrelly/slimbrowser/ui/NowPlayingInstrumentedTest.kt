@@ -17,6 +17,10 @@ import androidx.compose.ui.semantics.getOrNull
 import kotlinx.coroutines.flow.MutableStateFlow
 import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTracker
 import com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTrackerModule
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogState
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogGenre
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogQuery
+import com.squirrelly.slimbrowser.ui.bottomscreen.CatalogKind
 import com.squirrelly.slimbrowser.ui.bottomscreen.AnimeSeason
 import com.squirrelly.slimbrowser.ui.bottomscreen.TrackedAnime
 import com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost
@@ -144,7 +148,10 @@ class NowPlayingInstrumentedTest {
                 val anime = TrackedAnime(42, "Example", 12, 3, "watching", 2026)
                 updates.value = MyAnimeListTracker.State(account = "fixture", loadedList = true,
                     listEntries = listOf(anime), searchResults = listOf(anime),
-                    season = AnimeSeason.current(), seasonal = listOf(anime))
+                    season = AnimeSeason.current(), seasonal = listOf(anime),
+                    catalogGenres = listOf(CatalogGenre(1, "Action")),
+                    catalogBrowse = CatalogState(query = CatalogQuery(CatalogKind.TITLE, ""),
+                        entries = listOf(anime)))
                 if (secondary) {
                     reader = android.media.ImageReader.newInstance(1080, 1240, android.graphics.PixelFormat.RGBA_8888, 2)
                     reader!!.setOnImageAvailableListener({ it.acquireLatestImage()?.close() }, Handler(Looper.getMainLooper()))
@@ -187,6 +194,9 @@ class NowPlayingInstrumentedTest {
             assertFalse(displayPreferences.getBoolean("full_view", true))
             clickAction("Search")
             clickAction("Discover")
+            clickAction("Catalog")
+            clickAction("Filters")
+            clickAction("Seasonal")
             clickAction("Home")
             clickAction("Now Playing")
             for (attempt in 0 until 100) {

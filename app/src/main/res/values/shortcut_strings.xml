@@ -125,4 +125,8 @@
     <string name="tracker_now_playing_episode">Page suggests episode %1$d. Confirm the matching show and update progress manually.</string>
     <string name="tracker_settings">Tracker settings</string>
     <string name="tracker_presentation">Appearance</string>
+    <string name="tracker_seasonal">Seasonal</string>
+    <string name="tracker_catalog">Catalog</string>
+    <string name="tracker_filters">Filters</string>
+    <string name="tracker_remove_filter">Remove filter</string>
 </resources>
