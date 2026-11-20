@@ -14,6 +14,34 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class TrackerNavigationStateTest {
+    @Test fun sidebarNavigationKeepsDraftsQueriesAndListPositionsWhileLeavingDetails() {
+        val navigation = TrackerNavigationState()
+        navigation.bindAccount("viewer")
+        navigation.query = TextFieldValue("Example")
+        navigation.catalogText = TextFieldValue("Studio")
+        navigation.drafts[42] = EpisodeDraft(3, TextFieldValue("4"))
+        val searchPosition = navigation.position(TrackerTab.SEARCH)
+        navigation.openDetails(TrackedAnime(42, "Example", 12, 3, "watching", 2026))
+        navigation.settingsOpen = true
+
+        navigation.bindAccount("viewer")
+        assertTrue(navigation.settingsOpen)
+        assertNotNull(navigation.selected)
+
+        navigation.selectTab(TrackerTab.SEARCH)
+        assertFalse(navigation.settingsOpen)
+        assertNull(navigation.selected)
+        assertEquals(TrackerTab.SEARCH, navigation.tab)
+        assertEquals("Example", navigation.query.text)
+        assertEquals("Studio", navigation.catalogText.text)
+        assertEquals("4", navigation.drafts.getValue(42).input.text)
+        assertSame(searchPosition, navigation.position(TrackerTab.SEARCH))
+
+        navigation.settingsOpen = true
+        navigation.bindAccount(null)
+        assertFalse(navigation.settingsOpen)
+    }
+
     @Test fun catalogShortcutReturnsToSameShowAndDetailsPosition() {
         val navigation = TrackerNavigationState()
         navigation.tab = TrackerTab.SEARCH

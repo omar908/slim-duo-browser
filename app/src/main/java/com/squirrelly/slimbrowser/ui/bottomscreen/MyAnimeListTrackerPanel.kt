@@ -25,7 +25,6 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -42,10 +41,12 @@ internal data class EpisodeDraft(val baseline: Int, val input: TextFieldValue)
 
 // Owned by the module so closing a presentation or switching modules can dispose the view.
 internal class TrackerNavigationState {
+    var settingsOpen by mutableStateOf(false)
     var tab by mutableStateOf(TrackerTab.WATCHING)
     var query by mutableStateOf(TextFieldValue())
     var genre by mutableStateOf<String?>(null)
     var catalogMode by mutableStateOf(false)
+    var nowPlayingEpisode by mutableStateOf<Int?>(null)
     var catalogText by mutableStateOf(TextFieldValue())
     var catalogKind by mutableStateOf(CatalogKind.TITLE)
     var catalogAiring by mutableStateOf<CatalogAiring?>(null)
@@ -86,6 +87,12 @@ internal class TrackerNavigationState {
 
     fun position(tab: TrackerTab): LazyListState = listPositions.getValue(tab)
 
+    fun selectTab(choice: TrackerTab) {
+        settingsOpen = false
+        tab = choice
+        closeDetails()
+    }
+
     fun openDetails(anime: TrackedAnime) {
         expandedInformation = false
         expandedCast = false
@@ -101,9 +108,11 @@ internal class TrackerNavigationState {
 
     fun bindAccount(name: String?) {
         if (account != null && account != name) {
+            settingsOpen = false
             tab = TrackerTab.WATCHING
             query = TextFieldValue()
             genre = null
+            nowPlayingEpisode = null
             catalogMode = false
             catalogText = TextFieldValue()
             catalogKind = CatalogKind.TITLE
@@ -121,7 +130,11 @@ internal class TrackerNavigationState {
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal: (String) -> Unit) {
+internal fun MyAnimeListTrackerPanel(
+    navigation: TrackerNavigationState,
+    inspectNowPlaying: ((NowPlayingPage?) -> Unit) -> Unit = { it(null) },
+    openMal: (String) -> Unit
+) {
     val context = LocalContext.current
     val state by MyAnimeListTracker.result.collectAsState()
     val preferences = remember(context) {
@@ -130,13 +143,10 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
     var full by remember { mutableStateOf(preferences.getBoolean("full_view", false)) }
     var tab by navigation::tab
     var query by navigation::query
-    var genre by navigation::genre
     var catalogMode by navigation::catalogMode
-    var catalogText by navigation::catalogText
     var poster by remember { mutableStateOf<TrackedAnime?>(null) }
-    val drafts = navigation.drafts
-    val uiScope = rememberCoroutineScope()
     val account = state.account
+    var showNowPlaying by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { MyAnimeListTracker.restore(context) }
     LaunchedEffect(account) {
         navigation.bindAccount(account)
@@ -164,6 +174,50 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
         return
     }
 
+    if (showNowPlaying) {
+        NowPlayingDialog(inspectNowPlaying, onDismiss = { showNowPlaying = false }) { suggestion ->
+            showNowPlaying = false
+            navigation.closeDetails()
+            navigation.settingsOpen = false
+            navigation.nowPlayingEpisode = suggestion.episode
+            tab = TrackerTab.SEARCH
+            query = TextFieldValue(suggestion.title, TextRange(suggestion.title.length))
+            MyAnimeListTracker.search(suggestion.title)
+        }
+    }
+
+    Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+        TrackerSidebar(navigation, !state.busy, showNowPlaying, onNowPlaying = { showNowPlaying = true })
+        Divider(Modifier.fillMaxHeight().width(1.dp), color = MaterialTheme.colorScheme.outlineVariant)
+        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (navigation.settingsOpen) {
+                TrackerSettings(account, full, state.busy, onFullChange = {
+                    full = it
+                    preferences.edit().putBoolean("full_view", it).apply()
+                }, disconnect = MyAnimeListTracker::disconnect)
+            } else {
+                TrackerBody(navigation, state, full, viewPoster = { poster = it }, openMal = openMal)
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TrackerBody(
+    navigation: TrackerNavigationState,
+    state: MyAnimeListTracker.State,
+    full: Boolean,
+    viewPoster: (TrackedAnime) -> Unit,
+    openMal: (String) -> Unit
+) {
+    var tab by navigation::tab
+    var query by navigation::query
+    var genre by navigation::genre
+    var catalogMode by navigation::catalogMode
+    var catalogText by navigation::catalogText
+    val drafts = navigation.drafts
+    val uiScope = rememberCoroutineScope()
     val openDetails = navigation.selected
     fun openCatalog(query: CatalogQuery) {
         navigation.rememberCatalogOrigin()
@@ -173,33 +227,8 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
         uiScope.launch { navigation.catalogPosition.scrollToItem(0) }
         MyAnimeListTracker.searchCatalog(query.copy(airing = navigation.catalogAiring))
     }
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically) {
-        if (openDetails == null) {
-            Row(Modifier.weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically) {
-                Text(account, Modifier.weight(1f, fill = false), style = MaterialTheme.typography.titleMedium,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis)
-                ModuleButton(enabled = !state.busy, onClick = {
-                    MyAnimeListTracker.disconnect()
-                }) { Text(stringResource(R.string.shortcut_tracker_disconnect)) }
-            }
-        } else ModuleButton(onClick = navigation::closeDetails) { Text(stringResource(R.string.tracker_back)) }
-        TrackerMenu(stringResource(if (full) R.string.tracker_full else R.string.tracker_minimal)) { close ->
-            DropdownMenuItem(text = { Text(stringResource(R.string.tracker_minimal)) }, onClick = {
-                full = false
-                preferences.edit().putBoolean("full_view", false).apply()
-                close()
-            })
-            DropdownMenuItem(text = { Text(stringResource(R.string.tracker_full)) }, onClick = {
-                full = true
-                preferences.edit().putBoolean("full_view", true).apply()
-                close()
-            })
-        }
-    }
-
     if (openDetails != null) {
+        ModuleButton(onClick = navigation::closeDetails) { Text(stringResource(R.string.tracker_back)) }
         val details = state.details?.takeIf { it.id == openDetails.id }
         val anime = details ?: openDetails
         LaunchedEffect(details?.id, details?.status) {
@@ -207,9 +236,12 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
         }
         key(anime.id) {
             ModuleScrollableList(Modifier.fillMaxSize(), navigation.detailsPosition) {
+                navigation.nowPlayingEpisode?.let { episode ->
+                    item(key = "episode_hint") { TrackerEpisodeHint(episode) }
+                }
                 item {
                     TrackerEntry(anime, full, state.busy || details == null, drafts[anime.id], { drafts[anime.id] = it },
-                        openMal = openMal, viewPoster = { poster = anime })
+                        openMal = openMal, viewPoster = { viewPoster(anime) })
                 }
                 if (details != null) item {
                     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -257,12 +289,6 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
         return
     }
 
-    TabRow(selectedTabIndex = tab.ordinal) {
-        TrackerTab.entries.forEach { choice ->
-            Tab(selected = tab == choice, onClick = { tab = choice }, text = { Text(stringResource(choice.label)) })
-        }
-    }
-
     val season = state.season ?: AnimeSeason.current()
     val catalogVisible = tab == TrackerTab.DISCOVER && catalogMode
     val scroll = if (catalogVisible) navigation.catalogPosition else navigation.position(tab)
@@ -276,7 +302,7 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
 
     // Keep the native editor attached while the lazy results scroll.
     if (tab == TrackerTab.SEARCH) {
-        TrackerSearch(query, state.busy, { query = it }) {
+        TrackerSearch(query, state.busy, { query = it; navigation.nowPlayingEpisode = null }) {
             uiScope.launch { scroll.scrollToItem(0) }
             MyAnimeListTracker.search(it)
         }
@@ -371,6 +397,9 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
                 }
             }
         }
+        navigation.nowPlayingEpisode?.takeIf { tab == TrackerTab.SEARCH }?.let { episode ->
+            item(key = "episode_hint") { TrackerEpisodeHint(episode) }
+        }
         val catalogQuery = state.catalogQuery
         val catalogFailure = state.catalogFailure
         if (catalogVisible && catalogQuery != null && catalogFailure != null) item(key = "catalog_fallback") {
@@ -411,7 +440,7 @@ internal fun MyAnimeListTrackerPanel(navigation: TrackerNavigationState, openMal
         }
         items(entries, key = { it.id }) { anime ->
             TrackerEntry(anime, full, state.busy, drafts[anime.id], { drafts[anime.id] = it },
-                openMal = openMal, viewPoster = { poster = anime }, catalogOnly = catalogVisible, catalogProgress = state.progress[anime.id]) {
+                openMal = openMal, viewPoster = { viewPoster(anime) }, catalogOnly = catalogVisible, catalogProgress = state.progress[anime.id]) {
                 navigation.openDetails(anime)
                 MyAnimeListTracker.details(anime.id)
             }
@@ -756,4 +785,10 @@ private fun CatalogProgressPill(progress: MyAnimeListProgress?) {
         Text(label, Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
             style = MaterialTheme.typography.labelMedium)
     }
+}
+
+@Composable
+private fun TrackerEpisodeHint(episode: Int) {
+    Text(stringResource(R.string.tracker_now_playing_episode, episode),
+        style = MaterialTheme.typography.bodySmall)
 }

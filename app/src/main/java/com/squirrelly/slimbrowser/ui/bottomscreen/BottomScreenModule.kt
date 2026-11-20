@@ -24,6 +24,7 @@ data class BrowserPageState(
 /** Capabilities available to built-in modules; modules never receive the WebView or Activity. */
 interface BottomScreenServices {
     val page: LiveData<BrowserPageState>
+    fun inspectNowPlaying(result: (NowPlayingPage?) -> Unit) { result(null) }
     fun openUrl(url: String)
     val supportsBottomBrowsing: Boolean get() = false
     fun openOnBottom(url: String) = Unit

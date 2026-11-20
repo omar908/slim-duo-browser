@@ -62,6 +62,11 @@ class TrackerCatalogRenderingTest {
                 View.MeasureSpec.makeMeasureSpec(1500, View.MeasureSpec.EXACTLY))
             view.layout(0, 0, 1024, 1500)
             shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            // A narrow Pixel sheet must still leave a scrollable result viewport beside the rail.
+            view.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(480, View.MeasureSpec.EXACTLY))
+            view.layout(0, 0, 360, 480)
+            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
             val editor = view.descendants.filterIsInstance<TrackerInlineEditText>().single()
             val scroll = navigation.catalogPosition
             assertTrue(scroll.dispatchRawDelta(1800f) > 0f)

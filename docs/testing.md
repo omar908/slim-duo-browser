@@ -1,5 +1,38 @@
 # Running regression tests
 
+## Installing a signed release on the Thor
+
+Generate the signed release APK in `app/release` using the same signing key as the installed app.
+Connect the Thor, accept its USB debugging prompt, and run from the repository root:
+
+```powershell
+.\scripts\install-thor.ps1
+```
+
+CMD and Git Bash on Windows can use the launchers below. Both call the same PowerShell script
+and accept the same arguments, including `-WhatIf`, `-Serial`, and `-ApkPath`.
+
+```bat
+scripts\install-thor.cmd
+```
+
+```bash
+bash scripts/install-thor.sh
+```
+
+The script reads `app/release/app-release.apk`, finds the authorized Thor even when an emulator
+is also connected, and updates it with `adb install -r` to preserve app data. It finds ADB through
+PATH, the project SDK configuration, or the Android SDK environment variables. A failed update
+exits with an error.
+
+Use `-WhatIf` to check the selected APK and device before installation. Supply `-ApkPath` for
+another signed APK or `-Serial` to explicitly select a device:
+
+```powershell
+.\scripts\install-thor.ps1 -WhatIf
+.\scripts\install-thor.ps1 -Serial 55142efa -ApkPath .\app\release\app-release.apk
+```
+
 ## JVM suite
 
 Use JDK 17, Rust 1.99.1 and the Android SDK configured in `local.properties`. The suite uses
