@@ -160,7 +160,7 @@ open class MainActivity : AppCompatActivity() {
             override fun openUrl(url: String) {
                 if (url.isNotBlank()) loadBrowserUrl(url)
             }
-            override fun openOnBottom(url: String) = openLinkOnBottomScreen(url)
+            override fun openOnBottom(url: String) = openLinkOnBottomScreen(url, activeBrowseSource())
             override fun showLinkActions(url: String, text: String?, anchor: View,
                                          extra: List<ModuleLinkAction>, feedback: (Int) -> Unit) {
                 this@MainActivity.showLinkActions(url, text, anchor, extra = extra, feedback = feedback)
@@ -1081,7 +1081,9 @@ open class MainActivity : AppCompatActivity() {
                         }
                     }
                     R.string.link_open_bottom_screen -> {
-                        openLinkOnBottomScreen(url)
+                        val fromModule = sourceView != null && sourceView.display?.displayId == bottomScreenPresentation?.display?.displayId
+                        if (fromModule && bottomScreenViewModel.selectedModuleId == BrowseModule.ID) browseModule?.open(url)
+                        else openLinkOnBottomScreen(url, if (fromModule) activeBrowseSource() else null)
                         feedback?.invoke(R.string.link_bottom_opened)
                     }
                     R.string.link_open_incognito -> {
@@ -1114,10 +1116,16 @@ open class MainActivity : AppCompatActivity() {
             }
     }
 
-    private fun openLinkOnBottomScreen(url: String) {
+    private fun activeBrowseSource(): com.squirrelly.slimbrowser.ui.bottomscreen.BrowseReturnSource? =
+        bottomScreenModules.firstOrNull { it.id == bottomScreenViewModel.selectedModuleId }?.let {
+            com.squirrelly.slimbrowser.ui.bottomscreen.BrowseReturnSource(it.id, it.titleRes)
+        }
+
+    private fun openLinkOnBottomScreen(url: String,
+        source: com.squirrelly.slimbrowser.ui.bottomscreen.BrowseReturnSource? = null) {
         val presentation = bottomScreenPresentation?.takeIf { it.isShowing } ?: return
         val browse = browseModule ?: return
-        if (presentation.selectModule(BrowseModule.ID)) browse.open(url)
+        if (presentation.selectModule(BrowseModule.ID)) browse.openFrom(url, source)
     }
 
     private fun dismissBottomScreen(retainBrowse: Boolean = false) {
@@ -1886,7 +1894,10 @@ open class MainActivity : AppCompatActivity() {
                         linkActions = { url, text, view, current -> showLinkActions(url, text, view, current) },
                         visit = { url, title -> if (!tearingDown) historyManager.logVisit(url, title) },
                         cacheIcon = { url, icon -> if (!isIncognito && !tearingDown) shortcutStore.cacheIcon(url, icon) },
-                        openShortcuts = { openToolsModule(ShortcutsModule.ID) }
+                        openShortcuts = { openToolsModule(ShortcutsModule.ID) },
+                        returnToModule = { id ->
+                            if (bottomScreenModules.any { it.id == id }) openToolsModule(id)
+                        }
                     ) { request, page ->
                         interceptBrowserRequest(request, page, primary = false)
                     }

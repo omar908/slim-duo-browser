@@ -39,10 +39,12 @@ class BrowseModuleTest {
         val visits = mutableListOf<String>()
         val icons = ShortcutStore(context)
         var openedShortcuts = 0
+        var returnedTo: String? = null
         val browse = BrowseModule(profile, "Browser test", scope, {},
             visit = { url, _ -> visits.add(url) },
             cacheIcon = icons::cacheIcon,
-            openShortcuts = { openedShortcuts++ }
+            openShortcuts = { openedShortcuts++ },
+            returnToModule = { returnedTo = it }
         ) { _, _ -> null }
         val home = object : BottomScreenModule {
             override val id = "home"
@@ -58,7 +60,7 @@ class BrowseModuleTest {
         var host = newHost(home.id)
         try {
             val url = "https://example.com/lower"
-            browse.open(url)
+            browse.openFrom(url, BrowseReturnSource(home.id, home.titleRes))
             assertTrue(host.selectModule(browse.id))
             fun browseLayout(): ViewGroup {
                 val content = host.getChildAt(1) as ViewGroup
@@ -66,7 +68,13 @@ class BrowseModuleTest {
                 return container.getChildAt(0) as ViewGroup
             }
             fun webView(): WebView = browseLayout().getChildAt(2) as WebView
+            fun returnButton() = (browseLayout().getChildAt(1) as ViewGroup).getChildAt(0) as android.widget.Button
             val lower = webView()
+            assertEquals(context.getString(R.string.bottom_screen_browse_return_source, context.getString(home.titleRes)),
+                returnButton().text.toString())
+            assertEquals(View.VISIBLE, returnButton().visibility)
+            returnButton().performClick()
+            assertEquals(home.id, returnedTo)
             assertEquals(url, lower.url)
             val favicon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
             lower.webViewClient.onPageStarted(lower, url, favicon)
@@ -80,6 +88,7 @@ class BrowseModuleTest {
             assertSame(lower, webView())
             assertEquals(url, lower.url)
             assertEquals(180, lower.scrollY)
+            assertEquals(View.VISIBLE, returnButton().visibility)
             host.close()
             host = newHost(browse.id)
             assertSame(lower, webView())
@@ -93,6 +102,9 @@ class BrowseModuleTest {
             assertNotSame(lower, webView())
             assertNull(webView().url)
             assertFalse(webView().canGoBack())
+            returnedTo = null
+            returnButton().performClick()
+            assertEquals("Closing the lower page must preserve its source", home.id, returnedTo)
             val landing = browseLayout().getChildAt(3) as ViewGroup
             assertEquals(android.graphics.Color.BLACK,
                 (landing.background as android.graphics.drawable.ColorDrawable).color)
@@ -101,6 +113,19 @@ class BrowseModuleTest {
             assertTrue(host.selectModule(home.id))
             assertTrue(host.selectModule(browse.id))
             assertNull(webView().url)
+            browse.open("https://example.com/next")
+            assertEquals("Internal lower navigation must retain the return shortcut", View.VISIBLE, returnButton().visibility)
+            browse.openFrom("https://example.com/from-top", null)
+            assertEquals("A fresh unowned handoff must clear the old source", View.GONE, returnButton().visibility)
+            browse.openFrom("https://example.com/tracker", BrowseReturnSource("tracker", R.string.tracker_module_title))
+            assertTrue(returnButton().text.toString().contains(context.getString(R.string.tracker_module_title)))
+            browse.openFrom("javascript:alert(1)", null)
+            assertEquals(View.VISIBLE, returnButton().visibility)
+            returnedTo = null
+            returnButton().performClick()
+            assertEquals("tracker", returnedTo)
+            browse.openFrom("https://example.com/self", BrowseReturnSource(browse.id, browse.titleRes))
+            assertEquals("Browse cannot return to itself", View.GONE, returnButton().visibility)
         } finally {
             host.close()
             browse.close()

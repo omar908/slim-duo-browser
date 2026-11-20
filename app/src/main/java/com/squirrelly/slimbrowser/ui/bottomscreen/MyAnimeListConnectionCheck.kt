@@ -353,13 +353,15 @@ internal data class TrackedAnime(
     val poster: String? = null, val genres: List<String> = emptyList(), val synopsis: String = "",
     val season: String = "", val airing: String = "", val largePoster: String? = null,
     val alternatives: List<String> = emptyList(), val information: AnimeInformation = AnimeInformation(),
-    val genreIds: Map<String, Int> = emptyMap()
+    val genreIds: Map<String, Int> = emptyMap(), val related: List<RelatedAnime> = emptyList()
 ) {
     val titles: List<String> get() = (listOf(title) + alternatives).map(String::trim)
         .filter(String::isNotEmpty).distinct()
 }
 
 internal data class AnimeStudio(val id: Int, val name: String)
+
+internal data class RelatedAnime(val anime: TrackedAnime, val relation: String)
 
 internal data class AnimeInformation(
     val studios: List<AnimeStudio> = emptyList(), val score: Double? = null,
@@ -435,7 +437,7 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
     fun details(token: String, id: Int): TrackedAnime {
         val url = "https://api.myanimelist.net/v2/anime/$id".toHttpUrl().newBuilder()
             .addQueryParameter("fields", "my_list_status,$TITLE_FIELDS,genres,synopsis,status,studios," +
-                "mean,rank,popularity,media_type,rating,source,start_date,end_date,average_episode_duration").build()
+                "mean,rank,popularity,media_type,rating,source,start_date,end_date,average_episode_duration,related_anime").build()
         val data = request("Show details", authorized(token).url(url).build())
         return parseAnime(data, data.optJSONObject("my_list_status"))
             ?.takeIf { it.id == id } ?: throw Failure("MyAnimeList returned incomplete show details.")
@@ -457,7 +459,7 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
         return Page(entries, if (next.isBlank()) null else offset + limit)
     }
 
-    private fun parseAnime(node: JSONObject, listStatus: JSONObject?): TrackedAnime? {
+    private fun parseAnime(node: JSONObject, listStatus: JSONObject?, includeRelated: Boolean = true): TrackedAnime? {
         val id = node.optInt("id")
         val title = node.optString("title")
         if (id <= 0 || title.isBlank()) return null
@@ -498,7 +500,18 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
                 type = node.opt("media_type") as? String ?: "", rating = node.opt("rating") as? String ?: "",
                 source = node.opt("source") as? String ?: "", start = node.opt("start_date") as? String ?: "",
                 end = node.opt("end_date") as? String ?: "", episodeSeconds = node.optInt("average_episode_duration")
-            ), genreIds = genreIds)
+            ), genreIds = genreIds, related = if (!includeRelated) emptyList() else
+                node.optJSONArray("related_anime")?.let { values ->
+                    (0 until values.length()).mapNotNull { index ->
+                        val item = values.optJSONObject(index) ?: return@mapNotNull null
+                        val other = item.optJSONObject("node")?.let { parseAnime(it, null, false) }
+                            ?.takeIf { it.id != id } ?: return@mapNotNull null
+                        val label = (item.opt("relation_type_formatted") as? String)?.takeIf(String::isNotBlank)
+                            ?: (item.opt("relation_type") as? String)?.replace('_', ' ')?.takeIf(String::isNotBlank)
+                            ?: "Related"
+                        RelatedAnime(other, label)
+                    }.distinctBy { it.anime.id }
+                }.orEmpty())
     }
 
     fun update(token: String, anime: TrackedAnime, watched: Int?, status: String? = null): TrackedAnime {

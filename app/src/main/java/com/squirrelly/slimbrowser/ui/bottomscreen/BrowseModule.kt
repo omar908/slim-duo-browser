@@ -30,6 +30,9 @@ import kotlinx.coroutines.launch
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URLEncoder
 
+/** In-session destination captured when a module hands a page to Browse. */
+internal data class BrowseReturnSource(val moduleId: String, @androidx.annotation.StringRes val titleRes: Int)
+
 /** One lower-screen page per presentation. The host can detach this view without destroying it. */
 internal class BrowseModule(
     private val profile: PrivacyProfile,
@@ -40,6 +43,7 @@ internal class BrowseModule(
     private val visit: (String, String?) -> Unit = { _, _ -> },
     private val cacheIcon: (String, android.graphics.Bitmap) -> Unit = { _, _ -> },
     private val openShortcuts: () -> Unit = {},
+    private val returnToModule: (String) -> Unit = {},
     private val intercept: (WebResourceRequest, BrowserPageContext) -> WebResourceResponse?
 ) : BottomScreenModule, AutoCloseable {
     override val id = ID
@@ -52,6 +56,24 @@ internal class BrowseModule(
     private var browser: WebView? = null
     private var pendingUrl: String? = null
     private var navigation: Job? = null
+    private var returnSource: BrowseReturnSource? = null
+    private var sourceButton: MaterialButton? = null
+
+    fun openFrom(url: String, source: BrowseReturnSource?) {
+        if (url.toHttpUrlOrNull() == null) return
+        returnSource = source?.takeIf { it.moduleId.isNotBlank() && it.moduleId != ID }
+        syncSourceShortcut()
+        open(url)
+    }
+
+    private fun syncSourceShortcut() {
+        sourceButton?.apply {
+            val source = returnSource
+            visibility = if (source == null) View.GONE else View.VISIBLE
+            if (source != null) text = context.getString(R.string.bottom_screen_browse_return_source,
+                context.getString(source.titleRes))
+        }
+    }
 
     fun currentPage(): Pair<String, String>? {
         val view = browser ?: return null
@@ -152,6 +174,11 @@ internal class BrowseModule(
         val queued = button(R.string.bottom_screen_browse_queued) { queuedUrl?.let(::open) }.apply {
             visibility = View.GONE
         }
+        val returnButton = button(R.string.bottom_screen_browse_return_source) {
+            returnSource?.let { returnToModule(it.moduleId) }
+        }
+        sourceButton = returnButton
+        syncSourceShortcut()
         val landing = FrameLayout(themed).apply {
             setBackgroundColor(android.graphics.Color.BLACK)
             val shortcuts = button(R.string.bottom_screen_browse_open_shortcuts, openShortcuts).apply {
@@ -245,7 +272,12 @@ internal class BrowseModule(
                 addView(go)
                 addView(close)
             })
-            addView(queued)
+            addView(LinearLayout(themed).apply {
+                orientation = LinearLayout.VERTICAL
+                addView(returnButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT))
+                addView(queued)
+            })
             addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
             addView(landing, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         }
@@ -282,6 +314,8 @@ internal class BrowseModule(
 
     override fun close() {
         destroyBrowser()
+        returnSource = null
+        sourceButton = null
         root = null
         displayContext = null
     }

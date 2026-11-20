@@ -1,4 +1,13 @@
 <resources>
+    <string name="tracker_related">Related seasons &amp; shows</string>
+    <string name="tracker_cast_loading">Loading characters &amp; voice actors…</string>
+    <string name="tracker_related_poster">Poster for %1$s</string>
+    <string name="tracker_reddit">Reddit discussion</string>
+    <string name="tracker_details_actions">Show actions</string>
+    <string name="tracker_reddit_episode">Episode number</string>
+    <string name="tracker_reddit_search">Search r/anime</string>
+    <string name="tracker_reddit_explanation">Search r/anime episode discussions for %1$s. Confirm the episode before opening. Titles and season numbering may differ; this opens search results.</string>
+    <string name="tracker_reddit_invalid_episode">Enter a valid episode number for this show.</string>
     <string name="shortcut_title">Shortcuts</string>
     <string name="shortcut_incognito">Shortcuts are unavailable in incognito.</string>
     <string name="shortcut_name">Name</string>

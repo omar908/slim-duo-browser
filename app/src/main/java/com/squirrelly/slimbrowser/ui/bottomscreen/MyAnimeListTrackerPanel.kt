@@ -105,6 +105,30 @@ internal class TrackerNavigationState {
     var catalogPosition = LazyListState()
         private set
     private var account: String? = null
+    private data class DetailsOrigin(val anime: TrackedAnime, val scroll: LazyListState,
+        val information: Boolean, val cast: Boolean, val episode: Int?)
+    private val relatedOrigins = ArrayDeque<DetailsOrigin>()
+    var restoredDetails by mutableStateOf<TrackedAnime?>(null)
+        private set
+
+    fun openRelated(source: TrackedAnime, target: TrackedAnime) {
+        relatedOrigins.addLast(DetailsOrigin(source, detailsPosition, expandedInformation, expandedCast, nowPlayingEpisode))
+        openDetails(target)
+        // A detected episode belongs to the source show, not its sequel or prequel.
+        nowPlayingEpisode = null
+    }
+
+    fun backFromDetails(): TrackedAnime? {
+        val origin = relatedOrigins.removeLastOrNull()
+        if (origin == null) { closeDetails(); return null }
+        selected = origin.anime
+        restoredDetails = origin.anime
+        detailsPosition = origin.scroll
+        expandedInformation = origin.information
+        expandedCast = origin.cast
+        nowPlayingEpisode = origin.episode
+        return origin.anime
+    }
 
     fun position(tab: TrackerTab): LazyListState =
         if (tab == TrackerTab.SEARCH) searches.getValue(searchKind).position else listPositions.getValue(tab)
@@ -120,6 +144,7 @@ internal class TrackerNavigationState {
     }
 
     fun openDetails(anime: TrackedAnime) {
+        restoredDetails = null
         expandedInformation = false
         expandedCast = false
         detailsPosition = LazyListState()
@@ -127,6 +152,8 @@ internal class TrackerNavigationState {
     }
 
     fun closeDetails() {
+        restoredDetails = null
+        relatedOrigins.clear()
         selected = null
         expandedInformation = false
         expandedCast = false
@@ -260,9 +287,16 @@ private fun TrackerBody(
         MyAnimeListTracker.searchCatalog(query.copy(airing = navigation.lookupAiring))
     }
     if (openDetails != null) {
-        ModuleButton(onClick = navigation::closeDetails) { Text(stringResource(R.string.tracker_back)) }
         val details = state.details?.takeIf { it.id == openDetails.id }
+            ?: navigation.restoredDetails?.takeIf { it.id == openDetails.id }
         val anime = details ?: openDetails
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically) {
+            ModuleButton(enabled = !state.busy, onClick = {
+                navigation.backFromDetails()?.let { MyAnimeListTracker.details(it.id) }
+            }) { Text(stringResource(R.string.tracker_back)) }
+            if (details?.status != null) TrackerDetailsOverflow(details, state.busy)
+        }
         LaunchedEffect(details?.id, details?.status) {
             if (details != null && details.status == null) drafts.remove(details.id)
         }
@@ -273,7 +307,7 @@ private fun TrackerBody(
                 }
                 item {
                     TrackerEntry(anime, full, state.busy || details == null, drafts[anime.id], { drafts[anime.id] = it },
-                        openMal = openMal, viewPoster = { viewPoster(anime) })
+                        openMal = openMal, viewPoster = { viewPoster(anime) }, detectedEpisode = navigation.nowPlayingEpisode)
                 }
                 if (details != null) item {
                     Column(Modifier.padding(vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -287,9 +321,6 @@ private fun TrackerBody(
                         }) {
                             Text(stringResource(if (navigation.expandedCast) R.string.tracker_hide_cast else R.string.tracker_cast))
                         }
-                        if (details.status != null) Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                            TrackerRemoveEntry(details, state.busy)
-                        }
                     }
                 } else if (!state.busy) item {
                     ModuleButton(onClick = { MyAnimeListTracker.details(anime.id) }) {
@@ -297,7 +328,13 @@ private fun TrackerBody(
                     }
                 }
                 if (details != null && navigation.expandedCast) {
-                    if (state.castFor == details.id) {
+                    if (state.busy && (state.castFor != details.id || state.cast.isEmpty())) item(key = "cast_loading") {
+                        Row(Modifier.padding(vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically) {
+                            CircularProgressIndicator(Modifier.size(24.dp), strokeWidth = 2.dp)
+                            Text(stringResource(R.string.tracker_cast_loading))
+                        }
+                    } else if (state.castFor == details.id) {
                         val error = state.castFailure
                         when {
                             error != null -> item {
@@ -314,6 +351,15 @@ private fun TrackerBody(
                         ModuleButton(onClick = { MyAnimeListTracker.loadCast(details.id) }) {
                             Text(stringResource(R.string.tracker_retry_cast))
                         }
+                    }
+                }
+                if (details != null && details.related.isNotEmpty()) {
+                    item { Text(stringResource(R.string.tracker_related), style = MaterialTheme.typography.titleMedium) }
+                    items(details.related, key = { "related_${it.anime.id}" }) { related ->
+                        TrackerRelatedRow(related, full, !state.busy, onClick = {
+                            navigation.openRelated(details, related.anime)
+                            MyAnimeListTracker.details(related.anime.id)
+                        })
                     }
                 }
             }
@@ -546,7 +592,8 @@ private fun TrackerBody(
         items(entries, key = { it.id }) { anime ->
             TrackerEntry(anime, full, state.busy, drafts[anime.id], { drafts[anime.id] = it },
                 openMal = openMal, viewPoster = { viewPoster(anime) }, catalogOnly = publicResults,
-                catalogProgress = state.progress[anime.id]) {
+                catalogProgress = state.progress[anime.id],
+                detectedEpisode = navigation.nowPlayingEpisode?.takeIf { tab == TrackerTab.SEARCH && navigation.searchKind == CatalogKind.TITLE }) {
                 navigation.openDetails(anime)
                 MyAnimeListTracker.details(anime.id)
             }
@@ -577,18 +624,29 @@ private fun CatalogFallback(error: String, enabled: Boolean, retry: () -> Unit, 
 }
 
 @Composable
-private fun TrackerRemoveEntry(anime: TrackedAnime, busy: Boolean) {
+internal fun TrackerDetailsOverflow(anime: TrackedAnime, busy: Boolean,
+                                    remove: () -> Unit = { MyAnimeListTracker.remove(anime) }) {
     val anchor = LocalView.current
-    ModuleButton(enabled = !busy, onClick = {
-        showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
-            .setTitle(anchor.context.getString(R.string.tracker_remove_confirm_title, anime.title))
-            .setMessage(R.string.tracker_remove_confirm_message)
-            .setNegativeButton(android.R.string.cancel, null)
-            .setPositiveButton(R.string.tracker_remove) { _, _ -> MyAnimeListTracker.remove(anime) })
-            ?.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(android.graphics.Color.rgb(255, 180, 171))
-    }) {
-        Text(stringResource(R.string.tracker_remove), color = MaterialTheme.colorScheme.error)
+    var expanded by remember(anime.id) { mutableStateOf(false) }
+    if (anime.status == null) return
+    Box {
+        IconButton(enabled = !busy, onClick = { expanded = true }) {
+            Icon(painterResource(R.drawable.ic_more_vert), stringResource(R.string.tracker_details_actions))
+        }
+        DropdownMenu(expanded = expanded && !busy, onDismissRequest = { expanded = false }) {
+            DropdownMenuItem(text = { Text(stringResource(R.string.tracker_remove), color = MaterialTheme.colorScheme.error) },
+                onClick = { expanded = false; showTrackerRemove(anchor, anime, remove) })
+        }
     }
+}
+
+internal fun showTrackerRemove(anchor: android.view.View, anime: TrackedAnime, remove: () -> Unit) {
+    showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
+        .setTitle(anchor.context.getString(R.string.tracker_remove_confirm_title, anime.title))
+        .setMessage(R.string.tracker_remove_confirm_message)
+        .setNegativeButton(android.R.string.cancel, null)
+        .setPositiveButton(R.string.tracker_remove) { _, _ -> remove() })
+        ?.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)?.setTextColor(android.graphics.Color.rgb(255, 180, 171))
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -698,9 +756,10 @@ private fun TrackerMenu(label: String, enabled: Boolean = true,
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
 @Composable
-private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draft: EpisodeDraft?,
+internal fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draft: EpisodeDraft?,
                          setDraft: (EpisodeDraft) -> Unit, openMal: (String) -> Unit,
                          viewPoster: () -> Unit, catalogOnly: Boolean = false, catalogProgress: MyAnimeListProgress? = null,
+                         detectedEpisode: Int? = null,
                          openDetails: (() -> Unit)? = null) {
     val context = LocalContext.current
     val anchor = LocalView.current
@@ -734,7 +793,7 @@ private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draf
     val content: @Composable () -> Unit = {
         val railWidth = 60.dp
         val detailsClick = if (openDetails == null) Modifier else Modifier.clickable(enabled = !busy, onClick = openDetails)
-        Box(Modifier.fillMaxWidth().heightIn(min = 120.dp).then(detailsClick)) {
+        Box(Modifier.fillMaxWidth().heightIn(min = if (openDetails != null) 160.dp else 120.dp).then(detailsClick)) {
             Box(Modifier.fillMaxWidth().padding(end = railWidth + 8.dp)) { body() }
             Box(Modifier.matchParentSize()) {
                 Column(Modifier.align(Alignment.CenterEnd).width(railWidth).fillMaxHeight(),
@@ -751,6 +810,9 @@ private fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, draf
                     contentPadding = PaddingValues(0.dp)) {
                     Text(stringResource(R.string.tracker_mal), style = MaterialTheme.typography.titleMedium)
                 }
+                TrackerRedditButton(
+                    if (catalogOnly && catalogProgress != null) anime.copy(watched = catalogProgress.watched) else anime,
+                    detectedEpisode, open = openMal)
                 }
             }
         }
@@ -860,6 +922,22 @@ internal fun TrackerPoster(url: String?, modifier: Modifier) {
     val image = bitmap
     if (image != null) Image(image.asImageBitmap(), contentDescription = null, modifier = modifier, contentScale = ContentScale.Crop)
     else Surface(modifier, color = MaterialTheme.colorScheme.surfaceVariant) {}
+}
+
+@Composable
+internal fun TrackerRelatedRow(related: RelatedAnime, full: Boolean, enabled: Boolean, onClick: () -> Unit) {
+    val posterDescription = stringResource(R.string.tracker_related_poster, related.anime.title)
+    ModuleButton(enabled = enabled, onClick = onClick) {
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            if (full) TrackerPoster(related.anime.poster ?: related.anime.largePoster,
+                Modifier.size(48.dp, 72.dp).semantics { contentDescription = posterDescription })
+            Column(Modifier.weight(1f)) {
+                Text(related.relation, style = MaterialTheme.typography.labelMedium)
+                Text(related.anime.title)
+            }
+        }
+    }
 }
 
 @Composable
