@@ -24,6 +24,16 @@ class SiteControlsView(
     private var site: SiteKey? = null
     private var closed = false
     private var confirmation: AlertDialog? = null
+    private var inspectPage: (() -> Unit)? = null
+    private val inspectorButton = com.google.android.material.button.MaterialButton(context).apply {
+        id = R.id.inspector_open_button
+        setText(R.string.inspector_open); visibility = View.GONE
+        setOnClickListener { if (!closed) inspectPage?.invoke() }
+    }
+    fun setInspectorAction(action: (() -> Unit)?) {
+        inspectPage = action
+        inspectorButton.visibility = if (action == null) View.GONE else View.VISIBLE
+    }
     private val title = TextView(context)
     private val status = TextView(context)
     private val modes = Spinner(context)
@@ -159,6 +169,7 @@ class SiteControlsView(
             setOnClickListener { confirmPolicyChange { target, _ -> profile.setMainCsp(target, MainCspLevel.OFF); renderCsp() } }
         })
         val playbackSection = section(column, R.string.settings_playback_site_title)
+        column.addView(inspectorButton, column.indexOfChild(playbackSection))
         playbackSection.addView(playbackStatus)
         playbackModes.contentDescription = context.getString(R.string.settings_playback_site_title)
         playbackModes.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,

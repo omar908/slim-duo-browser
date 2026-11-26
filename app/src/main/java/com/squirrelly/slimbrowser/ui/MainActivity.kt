@@ -85,6 +85,7 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var privacyProfile: PrivacyProfile
     private var mainBrowserCsp: MainBrowserCsp? = null
+    private var elementInspector: ElementInspectorController? = null
     private var appliedMainCsp = emptyMap<SiteKey, MainCspLevel>()
     private var appliedMainCspHosts = emptyMap<SiteKey, Set<ResourceHost>>()
     private var appliedMainCspCustom = emptyMap<SiteKey, CustomScriptPermissions>()
@@ -130,7 +131,7 @@ open class MainActivity : AppCompatActivity() {
                     if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
                         applyPendingSettings(leavingSettings = true)
                 }
-            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }),
+            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }).apply { inspectPage = { startElementInspector() } },
             PlaybackModule(browserPlayback, this, { customView != null }, {
                 if (customView != null) webView.webChromeClient?.onHideCustomView()
             }, window), TabsModule(this, tabsChanged, ::selectModuleTab, ::closeModuleTab, ::createModuleTab),
@@ -665,6 +666,7 @@ open class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 if (tearingDown) return
+                elementInspector?.close()
                 super.onPageStarted(view, url, favicon)
                 browserPlayback.clearFrameTarget()
                 url?.let {
@@ -1358,7 +1360,9 @@ open class MainActivity : AppCompatActivity() {
     private fun setupBackHandling() {
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
-                if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN && isNavigatorVisible()) {
+                if (elementInspector?.active == true) {
+                    elementInspector?.close()
+                } else if (currentDisplayMode == DisplayModeHelper.Mode.SINGLE_SCREEN && isNavigatorVisible()) {
                     collapseNavigator()
                 } else if (customView != null) {
                     webView.webChromeClient?.onHideCustomView()
@@ -1392,6 +1396,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun preparePageContext(url: String, newNavigation: Boolean = false) {
+        if (newNavigation || requestPage.url != url) elementInspector?.close()
         val tab = TabManager.getCurrentTab()?.id
         if (newNavigation || requestPage.url != url || requestPage.tabId != tab) navigationSequence = nextNavigationId.incrementAndGet()
         requestPage = BrowserPageContext(tab, url, navigationSequence)
@@ -1455,6 +1460,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun loadBrowserUrl(url: String) {
+        elementInspector?.close()
         mainCspHistoryReload = false
         preparePageContext(url, true)
         TabManager.updateCurrentTab(url, null)
@@ -1507,6 +1513,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun reloadBrowserPage() {
+        elementInspector?.close()
         if (!NetworkManager.isFilteringReady()) {
             loadBrowserUrl(requestPage.url ?: TabManager.getCurrentTab()?.url ?: "https://www.google.com")
             return
@@ -1517,6 +1524,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun navigateBrowserHistory(offset: Int) {
+        elementInspector?.close()
         val history = webView.copyBackForwardList()
         val target = history.currentIndex + offset
         if (target in 0 until history.size) {
@@ -1633,6 +1641,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        elementInspector?.close()
         linkActionsDialog?.dismiss()
         resetEdgeTouch()
         primaryIdleDisplay.setActive(false)
@@ -1691,7 +1700,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun checkPrimaryIdle(result: (Boolean) -> Unit) {
-        if (moduleSheet?.isShowing == true) {
+        if (moduleSheet?.isShowing == true || elementInspector?.active == true) {
             result(false)
             return
         }
@@ -1712,6 +1721,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun dispatchBrowserTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (elementInspector?.active == true) return super.dispatchTouchEvent(event)
         if (!::gestureTargets.isInitialized) return super.dispatchTouchEvent(event)
         val density = resources.displayMetrics.density
         when (event.actionMasked) {
@@ -2054,6 +2064,23 @@ open class MainActivity : AppCompatActivity() {
 
     private fun openSettingsModule() = openToolsModule(SettingsModule.ID)
 
+    private fun startElementInspector() {
+        if (customView != null) {
+            android.widget.Toast.makeText(this, R.string.inspector_exit_fullscreen, android.widget.Toast.LENGTH_LONG).show()
+            return
+        }
+        moduleSheet?.dismiss()
+        if (::primaryIdleDisplay.isInitialized) primaryIdleDisplay.wakeIfIdle()
+        resetEdgeTouch()
+        webView.post {
+            if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
+                val inspector = elementInspector ?: ElementInspectorController(this, webView,
+                    findViewById<android.widget.FrameLayout>(R.id.container)).also { elementInspector = it }
+                inspector.start()
+            }
+        }
+    }
+
     private fun openToolsModule(id: String) {
         bottomScreenViewModel.selectedModuleId = id
         if (currentDisplayMode == DisplayModeHelper.Mode.SECONDARY_DISPLAY) {
@@ -2103,6 +2130,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         tearingDown = true
+        elementInspector?.close()
         mainBrowserCsp?.close()
         dismissBottomScreen()
         getSharedPreferences("app_prefs", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(settingsPreferenceListener)

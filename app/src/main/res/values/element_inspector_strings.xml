@@ -1,0 +1,21 @@
+<resources>
+    <item name="inspector_open_button" type="id" />
+    <string name="inspector_title">Temporary element inspector</string>
+    <string name="inspector_open">Inspect an element on the top page</string>
+    <string name="inspector_pick_help">Tap the page to pick. Close restores preview edits. Nothing is saved.</string>
+    <string name="inspector_pick">Pick</string>
+    <string name="inspector_details">Details</string>
+    <string name="inspector_undo">Undo</string>
+    <string name="inspector_close">Close</string>
+    <string name="inspector_parent">Select containing element</string>
+    <string name="inspector_hide">Preview hiding this element</string>
+    <string name="inspector_repair">Preview supported page-lock repairs</string>
+    <string name="inspector_copy">Copy structural diagnostic</string>
+    <string name="inspector_copied">Structural diagnostic copied</string>
+    <string name="inspector_test">Test page</string>
+    <string name="inspector_dialog_help">Test page keeps the toolbar open. Undo or Close restores previews. No filters are saved.</string>
+    <string name="inspector_unavailable">Inspection requires an HTTP(S) page with JavaScript enabled. Existing NoScript settings were not changed.</string>
+    <string name="inspector_expired">Inspection could not read this document. It may have navigated or changed. Start again after the page loads.</string>
+    <string name="inspector_exit_fullscreen">Exit video fullscreen before inspecting the page.</string>
+    <string name="inspector_limits">Main-page experiment. Tap Test page to try scrolling and links; use Details to return. Undo or Close restores preview edits that the page has not changed. Repairs cover only HTML/body overflow, pointer-events, touch-action and inert attributes. Frame contents, closed shadow roots, fixed-position locks, native dialog modality and touch listeners are not repaired. Copied reports contain structural IDs/classes and styles, not page text, form values, HTML or URL paths.</string>
+</resources>

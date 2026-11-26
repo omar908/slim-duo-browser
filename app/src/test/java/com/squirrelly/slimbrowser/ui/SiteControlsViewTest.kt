@@ -69,6 +69,20 @@ class SiteControlsViewTest {
         assertEquals(2, reloads())
     }
 
+    @Test fun inspectorEntryRequiresAnExplicitMainPageActionAndDoesNotEditPolicies() = withView { view, profile, reloads ->
+        val button = view.findViewById<Button>(R.id.inspector_open_button)
+        assertEquals(android.view.View.GONE, button.visibility)
+        var calls = 0
+        val before = profile.store.snapshot
+        view.setInspectorAction { calls++ }
+        assertEquals(android.view.View.VISIBLE, button.visibility)
+        button.performClick()
+        assertEquals(1, calls); assertEquals(0, reloads()); assertEquals(before, profile.store.snapshot)
+        view.setInspectorAction(null)
+        assertEquals(android.view.View.GONE, button.visibility)
+        button.performClick(); assertEquals(1, calls)
+    }
+
     @Test fun experimentalResetRequiresConfirmationAndLeavesExistingPoliciesUnchanged() = withView { view, profile, reloads ->
         val site = SiteKey.fromUrl("https://publisher.example")!!
         profile.setMainCsp(site, MainCspLevel.CUSTOM, setOf(ResourceHost.from("cdn.example.org")!!))

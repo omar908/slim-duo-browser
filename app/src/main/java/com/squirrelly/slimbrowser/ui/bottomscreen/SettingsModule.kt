@@ -21,6 +21,7 @@ class SettingsModule(
     private val reloadPage: () -> Unit,
     private val settingsChanged: () -> Unit
 ) : BottomScreenModule {
+    var inspectPage: (() -> Unit)? = null
     override val id = ID
     override val titleRes = R.string.bottom_screen_settings
     override val iconRes = R.drawable.ic_settings
@@ -73,7 +74,7 @@ class SettingsModule(
         column.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         val siteControls = SiteControlsView(themed, lifecycleOwner, profile) {
             reloadPage()
-        }.apply { id = R.id.settings_site_content }
+        }.apply { id = R.id.settings_site_content; setInspectorAction(this@SettingsModule.inspectPage) }
         val settings = SettingsContent(themed, lifecycleOwner, profile, page, closeTools,
             { siteButton.performClick() }, settingsChanged)
         settings.view.id = R.id.settings_global_content
