@@ -29,11 +29,16 @@ class DocumentStartCsp private constructor(private val handler: ScriptHandler) :
                 require(plan.unavailable == null && !plan.csp.isNullOrBlank() && plan.csp.length <= 32_768)
                 encoded.put(site.origin, plan.csp)
             }
+            return deliveryScript(encoded)
+        }
+
+        internal fun deliveryScript(encoded: JSONObject, ownerSelection: String = "const owner=location.origin;"): String {
             val source = """
                 (function(){
                   'use strict';
                   const policies = $encoded;
-                  if (!Object.prototype.hasOwnProperty.call(policies, location.origin)) return;
+                  $ownerSelection
+                  if (!Object.prototype.hasOwnProperty.call(policies, owner)) return;
                   if (!(document instanceof HTMLDocument)) return;
                   if (window.__slimDocumentStartCsp) return;
                   const result = window.__slimDocumentStartCsp = {
@@ -47,7 +52,7 @@ class DocumentStartCsp private constructor(private val handler: ScriptHandler) :
                     head=document.head;
                     if (!head) { head=document.createElement('head'); root.insertBefore(head,root.firstChild); madeHead=true; }
                     meta=document.createElement('meta');
-                    meta.httpEquiv='Content-Security-Policy'; meta.content=policies[location.origin];
+                    meta.httpEquiv='Content-Security-Policy'; meta.content=policies[owner];
                     head.insertBefore(meta,head.firstChild);
                     result.installed=true;
                   } catch(e) { result.error=e.name; }

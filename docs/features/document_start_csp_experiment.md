@@ -57,4 +57,4 @@ Pixel validation passed on `com.google.android.webview 158.0.8127.46`: all seven
 
 Anikoto was open when the diagnostic was run; the diagnostic itself used isolated local fixtures. This validates controlled delivery on the Pixel provider, not live Anikoto compatibility. Thor validation remains pending. No changes have been made to lower-screen Browse.
 
-The next step is an opt-in, main-browser-only live prototype with explicit policy levels and per-site reset. Before enabling it, cover navigation and policy lifecycle behavior (including redirects, reloads, history restoration and child frames), preserve publisher restrictions and keep unsupported-provider behavior explicit. Then validate useful-site behavior and prompt suppression on Reddit and Anikoto; a controlled pass alone does not establish either result.
+The next step is the [opt-in main-browser prototype](main_browser_csp_prototype.md), with explicit levels, per-site reset and navigation/frame regressions. Its live Thor/Pixel validation remains pending; the controlled pass alone does not establish Reddit or Anikoto compatibility.

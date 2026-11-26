@@ -35,6 +35,8 @@ class SiteControlsView(
     private val noScriptTemporary = CheckBox(context)
     private val noScriptApply = com.google.android.material.button.MaterialButton(context)
     private val noScriptReset = com.google.android.material.button.MaterialButton(context)
+    private val cspLevels = Spinner(context).apply { id = R.id.main_csp_level }
+    private val cspStatus = TextView(context)
     private val playbackStatus = TextView(context)
     private val playbackModes = Spinner(context).apply { id = R.id.privacy_playback_mode }
     private val playbackApply = com.google.android.material.button.MaterialButton(context).apply {
@@ -132,6 +134,30 @@ class SiteControlsView(
         savedHosts.setText(R.string.privacy_host_permissions)
         savedHosts.setOnClickListener { showHostPermissions() }
         scriptSection.addView(savedHosts)
+        val cspSection = section(column, R.string.main_csp_title)
+        cspSection.addView(TextView(context).apply { setText(R.string.main_csp_help) })
+        cspSection.addView(cspStatus)
+        cspLevels.contentDescription = context.getString(R.string.main_csp_title)
+        cspLevels.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, MainCspLevel.entries.map { it.label })
+        cspSection.addView(cspLevels)
+        cspSection.addView(com.google.android.material.button.MaterialButton(context).apply {
+            id = R.id.main_csp_hosts
+            setText(R.string.main_csp_hosts)
+            setOnClickListener { editCspHosts() }
+        })
+        cspSection.addView(com.google.android.material.button.MaterialButton(context).apply {
+            id = R.id.main_csp_apply
+            setText(R.string.privacy_apply)
+            setOnClickListener {
+                val chosen = MainCspLevel.entries.getOrNull(cspLevels.selectedItemPosition) ?: return@setOnClickListener
+                confirmPolicyChange { target, _ -> profile.setMainCsp(target, chosen); renderCsp() }
+            }
+        })
+        cspSection.addView(com.google.android.material.button.MaterialButton(context).apply {
+            id = R.id.main_csp_reset
+            setText(R.string.main_csp_reset)
+            setOnClickListener { confirmPolicyChange { target, _ -> profile.setMainCsp(target, MainCspLevel.OFF); renderCsp() } }
+        })
         val playbackSection = section(column, R.string.settings_playback_site_title)
         playbackSection.addView(playbackStatus)
         playbackModes.contentDescription = context.getString(R.string.settings_playback_site_title)
@@ -189,6 +215,7 @@ class SiteControlsView(
         renderDraft()
         renderNoScriptDraft()
         renderPlaybackDraft()
+        renderCsp()
         renderStatus()
         renderResources()
     }
@@ -199,6 +226,108 @@ class SiteControlsView(
         val stored = if (temporary.isChecked && key != null && !page.tabId.isNullOrBlank())
             snapshot.temporary[TemporaryPolicyKey(page.tabId!!, key)] else snapshot.sites[key]
         modes.setSelection((stored?.adBlockMode ?: SiteMode.INHERIT).ordinal)
+    }
+
+    private fun renderCsp() {
+        val supported = DocumentStartCsp.available()
+        cspLevels.isEnabled = site != null && profile.canEdit && supported
+        findViewById<View>(R.id.main_csp_hosts).isEnabled = site != null && profile.canEdit && supported
+        cspLevels.setSelection(profile.mainCsp.level(site).ordinal)
+        cspStatus.text = if (!supported) context.getString(R.string.main_csp_unavailable)
+            else context.getString(R.string.main_csp_status, profile.mainCsp.level(site).label) +
+                "\n" + context.getString(R.string.main_csp_host_count, profile.mainCsp.scriptHosts(site).size) +
+                "\n" + context.getString(R.string.main_csp_custom_summary,
+                    context.getString(if (profile.mainCsp.permissions(site).inline) R.string.main_csp_allow else R.string.main_csp_block),
+                    context.getString(if (profile.mainCsp.permissions(site).ownOrigin) R.string.main_csp_allow else R.string.main_csp_block)) +
+                if (!BrowserNoScriptPolicy.javaScriptEnabled(profile.store.snapshot, page))
+                    "\n" + context.getString(R.string.main_csp_whole_page) else ""
+    }
+
+    private fun editCspHosts() {
+        val target = site ?: return
+        if (closed || !profile.canEdit || !DocumentStartCsp.available()) return
+        val capturedTab = page.tabId
+        val selected = profile.mainCsp.scriptHosts(target).toMutableSet()
+        val observation = profile.observedResources.snapshot()
+        val observed = observation.takeIf { it.page == ObservationPage.from(page) }
+            ?.rows.orEmpty().filter { it.key.type == FilterResourceType.SCRIPT }.map { it.key.host }
+            .filter { MainCspSettings.scriptHost(it.value) != null && it.value != android.net.Uri.parse(target.origin).host }
+        val candidates = (selected + observed).toMutableSet()
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (16 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding)
+        }
+        column.addView(TextView(context).apply { text = target.origin + "\n" + context.getString(R.string.main_csp_hosts_help) })
+        val permissions = profile.mainCsp.permissions(target)
+        val inline = CheckBox(context).apply {
+            id = R.id.main_csp_inline; setText(R.string.main_csp_inline); isChecked = permissions.inline
+        }
+        val own = CheckBox(context).apply {
+            id = R.id.main_csp_own_origin; setText(R.string.main_csp_own_origin); isChecked = permissions.ownOrigin
+        }
+        column.addView(inline); column.addView(own)
+        column.addView(TextView(context).apply { setText(R.string.main_csp_evidence_help) })
+        val rows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        fun render() {
+            rows.removeAllViews()
+            if (candidates.isEmpty()) rows.addView(TextView(context).apply { setText(R.string.main_csp_hosts_empty) })
+            candidates.sortedBy { it.value }.forEach { host ->
+                rows.addView(CheckBox(context).apply {
+                    contentDescription = host.value; isChecked = host in selected
+                    val evidence = CspScriptHostFeedback.from(page, observation, host)
+                    val requestText = when {
+                        evidence == null -> context.getString(R.string.main_csp_evidence_unavailable)
+                        evidence.requests == 0L -> context.getString(R.string.main_csp_not_observed) +
+                            if (observation.omitted > 0) context.getString(R.string.main_csp_observation_capped) else ""
+                        else -> context.getString(R.string.main_csp_request_evidence, evidence.requests, evidence.adBlockDenials, evidence.noScriptDenials)
+                    }
+                    fun updateLabel() {
+                        text = host.value + "\n" + context.getString(R.string.main_csp_draft_permission,
+                            context.getString(if (isChecked) R.string.main_csp_allow else R.string.main_csp_block)) + " · " + requestText
+                    }
+                    updateLabel()
+                    setOnCheckedChangeListener { button, checked ->
+                        if (checked && selected.size >= 64) {
+                            button.isChecked = false
+                            Toast.makeText(context, R.string.main_csp_hosts_limit, Toast.LENGTH_SHORT).show()
+                        } else if (checked) selected.add(host) else selected.remove(host)
+                        updateLabel()
+                    }
+                })
+            }
+        }
+        render()
+        column.addView(ScrollView(context).apply { addView(rows) }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, (160 * resources.displayMetrics.density).toInt()))
+        val input = EditText(context).apply {
+            id = R.id.main_csp_host_input
+            setHint(R.string.main_csp_host_hint); setSingleLine(true)
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+        }
+        column.addView(input)
+        column.addView(com.google.android.material.button.MaterialButton(context).apply {
+            id = R.id.main_csp_host_add
+            setText(R.string.main_csp_host_add)
+            setOnClickListener {
+                val host = MainCspSettings.scriptHost(input.text.toString())
+                when {
+                    host == null -> input.error = context.getString(R.string.main_csp_host_invalid)
+                    MainCspSettings.isOwnHost(target, host) -> input.error = context.getString(R.string.main_csp_host_use_own)
+                    host !in selected && selected.size >= 64 -> input.error = context.getString(R.string.main_csp_hosts_limit)
+                    else -> { selected.add(host); candidates.add(host); input.text.clear(); render() }
+                }
+            }
+        })
+        confirmation?.dismiss()
+        confirmation = AlertDialog.Builder(context).setTitle(R.string.main_csp_hosts)
+            .setView(ScrollView(context).apply { addView(column) }).setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.privacy_apply) { _, _ ->
+                if (closed || site != target || page.tabId != capturedTab) return@setPositiveButton
+                val chosen = selected.toSet()
+                val permissionsDraft = CustomScriptPermissions(inline.isChecked, own.isChecked)
+                confirmPolicyChange { origin, _ -> profile.setMainCsp(origin, MainCspLevel.CUSTOM, chosen, permissionsDraft); renderCsp() }
+            }.showInHost()
     }
 
     private fun renderStatus() {

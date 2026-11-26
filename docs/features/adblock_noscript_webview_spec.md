@@ -1,5 +1,7 @@
 # AdBlock & NoScript — Built-in Filtering and Site Policies
 
+The [opt-in main-browser CSP prototype](main_browser_csp_prototype.md) adds experimental per-origin restriction levels, Custom selected script hosts with independent inline/own-origin controls, recorded request feedback, and reset, with navigation/frame regressions. Live validation of the new Custom controls is pending; Browse and existing NoScript permissions remain unchanged.
+
 > **Status:** The maintained AdBlock engine, source compatibility fixes, memory recovery,
 > startup caching and release session restoration are implemented. The user confirmed the
 > latest startup and session fixes on AYN Thor and Pixel; AdBlock/source updates were also

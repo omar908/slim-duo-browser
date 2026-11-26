@@ -1,0 +1,10 @@
+<resources>
+    <item name="main_csp_inline" type="id" />
+    <item name="main_csp_own_origin" type="id" />
+    <item name="main_csp_hosts" type="id" />
+    <item name="main_csp_host_input" type="id" />
+    <item name="main_csp_host_add" type="id" />
+    <item name="main_csp_level" type="id" />
+    <item name="main_csp_apply" type="id" />
+    <item name="main_csp_reset" type="id" />
+</resources>

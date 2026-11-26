@@ -34,6 +34,7 @@ class PrivacyProfile(
 ) {
     private val persistence = PreferencesContentPolicyPersistence(policyPrefs, prefs)
     val store = ContentPolicyStore(persistence, incognito)
+    val mainCsp = MainCspSettings(policyPrefs, incognito)
     val adBlockDiagnostics = AdBlockDiagnostics()
     val requestTrace = RequestTrace()
     val observedResources = ObservedResources()
@@ -111,6 +112,8 @@ class PrivacyProfile(
         else store.setSiteMode(site, BlockingEngine.NOSCRIPT, mode)
     }
     fun resetNoScript(site: SiteKey) = edit { store.resetSite(site, BlockingEngine.NOSCRIPT) }
+    fun setMainCsp(site: SiteKey, level: MainCspLevel, hosts: Set<ResourceHost> = mainCsp.scriptHosts(site),
+                   permissions: CustomScriptPermissions = mainCsp.permissions(site)) = edit { mainCsp.set(site, level, hosts, permissions) }
     fun setContentDefault(type: ControlledContent, permission: ContentPermission) = edit {
         store.setGlobal(store.snapshot.global.copy(contentDefaults = store.snapshot.global.contentDefaults + (type to permission)))
     }

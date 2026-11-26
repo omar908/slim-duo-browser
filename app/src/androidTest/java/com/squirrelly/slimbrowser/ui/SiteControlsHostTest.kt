@@ -28,6 +28,83 @@ class SiteControlsHostTest {
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private fun main(action: () -> Unit) = instrumentation.runOnMainSync(action)
 
+    @Test fun customScriptHostDraftRequiresConfirmationAndResetClearsSelection() {
+        var supported = false
+        main { supported = DocumentStartCsp.available() }
+        org.junit.Assume.assumeTrue(supported)
+        lateinit var controls: SiteControlsView
+        lateinit var profile: PrivacyProfile
+        lateinit var host: AlertDialog
+        val site = SiteKey.fromUrl("https://custom-host-test.example")!!
+        val cdn = ResourceHost.from("cdn.example.org")!!
+        val field = SiteControlsView::class.java.getDeclaredField("confirmation").apply { isAccessible = true }
+        fun editor() = field.get(controls) as AlertDialog
+        var reloads = 0
+        main {
+            profile = PrivacyProfile(rule.activity.getSharedPreferences("custom_script_ui_test", Context.MODE_PRIVATE), true)
+            controls = SiteControlsView(rule.activity, rule.activity, profile) { reloads++ }
+            controls.bind(BrowserPageContext("custom-tab", site.origin))
+            host = AlertDialog.Builder(rule.activity).setView(controls).create()
+            host.show()
+        }
+        try {
+            instrumentation.waitForIdleSync()
+            fun choose() {
+                main {
+                    controls.findViewById<View>(R.id.main_csp_hosts).performClick()
+                    editor().findViewById<android.widget.CheckBox>(R.id.main_csp_inline)!!.isChecked = false
+                    editor().findViewById<android.widget.CheckBox>(R.id.main_csp_own_origin)!!.isChecked = false
+                    editor().findViewById<android.widget.EditText>(R.id.main_csp_host_input)!!.setText(cdn.value)
+                    editor().findViewById<View>(R.id.main_csp_host_add)!!.performClick()
+                    editor().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+                }
+                instrumentation.waitForIdleSync() // AlertDialog dispatches button actions asynchronously.
+            }
+            fun decide(button: Int) {
+                main { editor().getButton(button).performClick() }
+                instrumentation.waitForIdleSync()
+            }
+            choose()
+            main {
+                assertEquals(MainCspLevel.OFF, profile.mainCsp.level(site))
+            }
+            decide(AlertDialog.BUTTON_NEGATIVE)
+            main {
+                assertTrue(profile.mainCsp.scriptHosts(site).isEmpty())
+                assertEquals(CustomScriptPermissions(), profile.mainCsp.permissions(site))
+                assertEquals(0, reloads)
+            }
+            choose()
+            decide(AlertDialog.BUTTON_POSITIVE)
+            main {
+                assertEquals(MainCspLevel.CUSTOM, profile.mainCsp.level(site))
+                assertEquals(setOf(cdn), profile.mainCsp.scriptHosts(site))
+                assertEquals(CustomScriptPermissions(false, false), profile.mainCsp.permissions(site))
+                assertEquals(1, reloads)
+                controls.findViewById<View>(R.id.main_csp_hosts).performClick()
+                editor().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            main {
+                controls.bind(BrowserPageContext("different-tab", "https://different.example"))
+            }
+            decide(AlertDialog.BUTTON_POSITIVE)
+            main {
+                assertEquals(1, reloads)
+                assertEquals(MainCspLevel.OFF, profile.mainCsp.level(SiteKey.fromUrl("https://different.example")))
+                controls.bind(BrowserPageContext("custom-tab", site.origin))
+                controls.findViewById<View>(R.id.main_csp_reset).performClick()
+            }
+            decide(AlertDialog.BUTTON_POSITIVE)
+            main {
+                assertEquals(MainCspLevel.OFF, profile.mainCsp.level(site))
+                assertTrue(profile.mainCsp.scriptHosts(site).isEmpty())
+                assertEquals(CustomScriptPermissions(), profile.mainCsp.permissions(site))
+                assertEquals(2, reloads)
+            }
+        } finally { main { controls.close(); host.dismiss(); profile.clearObservations() } }
+    }
+
     @Test fun presentation_canConfirmAndSaveSitePolicy() {
         lateinit var controls: SiteControlsView
         lateinit var profile: PrivacyProfile

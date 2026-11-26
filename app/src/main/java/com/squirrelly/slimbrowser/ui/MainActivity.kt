@@ -84,6 +84,13 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var gestureTargets: GestureRegionOverlay
     private lateinit var swipeRefreshLayout: SwipeRefreshLayout
     private lateinit var privacyProfile: PrivacyProfile
+    private var mainBrowserCsp: MainBrowserCsp? = null
+    private var appliedMainCsp = emptyMap<SiteKey, MainCspLevel>()
+    private var appliedMainCspHosts = emptyMap<SiteKey, Set<ResourceHost>>()
+    private var appliedMainCspCustom = emptyMap<SiteKey, CustomScriptPermissions>()
+    private var mainCspUnavailableNotified = false
+    private var mainCspHistoryUsed = false
+    private var mainCspHistoryReload = false
     @Volatile private var requestPage = BrowserPageContext(null, null)
     private var navigationSequence = 0L
     private val privacyPage = MutableLiveData(requestPage)
@@ -197,7 +204,11 @@ open class MainActivity : AppCompatActivity() {
 
         isIncognito = intent.getBooleanExtra(EXTRA_IS_INCOGNITO, false)
         privacyProfile = BrowserPrivacy.profile(this, isIncognito)
-        privacyProfile.state.observe(this) { updateReloadNeeded() }
+        privacyProfile.state.observe(this) {
+            // Replace future-document scripts immediately, not in the too-late onPageStarted callback.
+            if (mainBrowserCsp != null) synchronizeMainCsp()
+            updateReloadNeeded()
+        }
         getSharedPreferences("app_prefs", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(settingsPreferenceListener)
         filteringReady = activityScope.asyncFiltering(this.applicationContext)
         
@@ -646,6 +657,8 @@ open class MainActivity : AppCompatActivity() {
         }
 
 
+        mainBrowserCsp = MainBrowserCsp(webView)
+        synchronizeMainCsp()
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
                 request?.let { interceptBrowserRequest(it, requestPage, primary = true) }
@@ -712,6 +725,11 @@ open class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
+                if (mainCspHistoryReload && view === webView && url == webView.url) {
+                    mainCspHistoryReload = false
+                    reloadBrowserPage()
+                    return
+                }
                 synchronizeCommittedPageContext(view, url)
                 swipeRefresh?.isRefreshing = false
 
@@ -1383,6 +1401,9 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun rememberDocumentSettings() {
+        appliedMainCsp = privacyProfile.mainCsp.snapshot()
+        appliedMainCspHosts = privacyProfile.mainCsp.hostSnapshot()
+        appliedMainCspCustom = privacyProfile.mainCsp.customSnapshot()
         appliedPrivacyRevision = privacyProfile.revision
         appliedPrivacySnapshot = privacyProfile.store.snapshot
         documentRules = java.lang.ref.WeakReference(NetworkManager.activeRules())
@@ -1393,10 +1414,24 @@ open class MainActivity : AppCompatActivity() {
     private fun applyDocumentPolicies() {
         val snapshot = privacyProfile.store.snapshot
         webView.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(snapshot, requestPage)
+        synchronizeMainCsp()
         webView.settings.mediaPlaybackRequiresUserGesture = !ContentPolicyResolver.allowsPlaybackWithoutGesture(
             snapshot, requestPage.url?.let(SiteKey::fromUrl))
         rememberDocumentSettings()
         webView.settings.blockNetworkImage = documentBlocksImages
+    }
+
+    private fun synchronizeMainCsp() {
+        if (privacyProfile.mainCsp.snapshot().isNotEmpty()) mainCspHistoryUsed = true
+        val available = mainBrowserCsp?.synchronize(privacyProfile.mainCsp.snapshot(), privacyProfile.mainCsp.hostSnapshot(),
+            privacyProfile.mainCsp.customSnapshot()) != false
+        if (!available) {
+            // Never silently run an opted-in policy without delivery. Keep Browse unaffected.
+            webView.settings.javaScriptEnabled = false
+            if (!mainCspUnavailableNotified) android.widget.Toast.makeText(this,
+                R.string.main_csp_paused, android.widget.Toast.LENGTH_LONG).show()
+        }
+        mainCspUnavailableNotified = !available
     }
 
     private fun updateReloadNeeded() {
@@ -1411,12 +1446,16 @@ open class MainActivity : AppCompatActivity() {
         val filteringUsed = ContentPolicyResolver.mode(current, requestPage.url?.let { SiteKey.fromUrl(it) }, requestPage.tabId, BlockingEngine.ADBLOCK).enabled
         val rulesChanged = filteringUsed && documentRules != null && documentRules?.get() !== NetworkManager.activeRules()
         val imagesChanged = documentBlocksImages != getSharedPreferences("app_prefs", MODE_PRIVATE).getBoolean("block_images", false)
-        val needed = validPage && (policyChanged || rulesChanged || imagesChanged)
+        val cspChanged = site != null && (appliedMainCsp[site] != privacyProfile.mainCsp.snapshot()[site] ||
+            appliedMainCspHosts[site].orEmpty() != privacyProfile.mainCsp.scriptHosts(site) ||
+            (appliedMainCspCustom[site] ?: CustomScriptPermissions()) != privacyProfile.mainCsp.permissions(site))
+        val needed = validPage && (policyChanged || rulesChanged || imagesChanged || cspChanged)
         if (!needed) reloadPromptOffered = false
         if (reloadNeeded.value != needed) reloadNeeded.value = needed
     }
 
     private fun loadBrowserUrl(url: String) {
+        mainCspHistoryReload = false
         preparePageContext(url, true)
         TabManager.updateCurrentTab(url, null)
         if (!isIncognito) TabManager.saveState(this)
@@ -1480,7 +1519,12 @@ open class MainActivity : AppCompatActivity() {
     private fun navigateBrowserHistory(offset: Int) {
         val history = webView.copyBackForwardList()
         val target = history.currentIndex + offset
-        if (target in 0 until history.size) preparePageContext(history.getItemAtIndex(target).url, true)
+        if (target in 0 until history.size) {
+            preparePageContext(history.getItemAtIndex(target).url, true)
+            // A restored document retains its original CSP. A fresh load is required after
+            // history traversal in an experimental session, including after per-site reset.
+            mainCspHistoryReload = mainCspHistoryUsed
+        }
         applyDocumentPolicies()
         if (offset < 0) webView.goBack() else webView.goForward()
     }
@@ -2059,6 +2103,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         tearingDown = true
+        mainBrowserCsp?.close()
         dismissBottomScreen()
         getSharedPreferences("app_prefs", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(settingsPreferenceListener)
         activityScope.cancel()
