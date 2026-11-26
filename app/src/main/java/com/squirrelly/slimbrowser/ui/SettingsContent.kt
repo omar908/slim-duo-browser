@@ -49,7 +49,7 @@ class SettingsContent(
     private lateinit var btnChangeDns: Button
     private lateinit var btnTestDns: Button
     private lateinit var filterUpdater: com.squirrelly.slimbrowser.network.FilterUpdateClient
-    private var cspProbe: CspScriptProbe? = null
+    private var cspProbe: ScriptPolicyProbe? = null
     private var cspProbeDialog: androidx.appcompat.app.AlertDialog? = null
 
     init {
@@ -135,6 +135,7 @@ class SettingsContent(
         }
         val contentDefaults = findViewById<View>(R.id.btnNoScriptDefaults)
         findViewById<View>(R.id.btnCspScriptCheck).setOnClickListener { showCspScriptCheck() }
+        findViewById<View>(R.id.btnDocumentStartCspCheck).setOnClickListener { showCspScriptCheck(documentStart = true) }
         privacyProfile.state.observe(owner) {
             contentDefaults.isEnabled = privacyProfile.canEdit && it.global.noScriptEnabledByDefault
         }
@@ -649,20 +650,22 @@ class SettingsContent(
         if (::filterUpdater.isInitialized) filterUpdater.close()
     }
 
-    private fun showCspScriptCheck() {
+    private fun showCspScriptCheck(documentStart: Boolean = false) {
         cspProbeDialog?.dismiss()
         val column = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(24, 12, 24, 12) }
         val result = TextView(this).apply {
             id = R.id.privacy_csp_result
             text = getString(R.string.privacy_csp_check_running)
+            setTextIsSelectable(true)
         }
         column.addView(result)
-        val probe = CspScriptProbe(this) { outcome ->
-            result.text = outcome.message + "\n\n" + getString(R.string.privacy_csp_check_limits)
+        val complete: (CspProbeResult) -> Unit = { outcome ->
+            result.text = outcome.message + "\n\n" + getString(if (documentStart) R.string.privacy_document_start_limits else R.string.privacy_csp_check_limits)
         }
+        val probe: ScriptPolicyProbe = if (documentStart) DocumentStartCspProbe(this, complete) else CspScriptProbe(this, complete)
         cspProbe = probe
         column.addView(probe.view, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, (140 * resources.displayMetrics.density).toInt()))
-        cspProbeDialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_csp_check)
+        cspProbeDialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(if (documentStart) R.string.privacy_document_start_check else R.string.privacy_csp_check)
             .setView(android.widget.ScrollView(this).apply { addView(column) }).setPositiveButton(android.R.string.ok, null).create().also { dialog ->
                 dialog.setOnDismissListener { probe.close(); if (cspProbe === probe) { cspProbe = null; cspProbeDialog = null } }
                 dialog.showOwned()

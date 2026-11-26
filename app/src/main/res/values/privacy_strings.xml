@@ -22,6 +22,8 @@
     <string name="privacy_observed_count">Showing %1$d of %2$d aggregate rows; %3$d observations omitted at the 128-row limit.</string>
     <string name="privacy_observed_show_all">Show all observed rows</string>
     <string name="privacy_csp_check">Check selective script support</string>
+    <string name="privacy_document_start_check">Check document-start CSP</string>
+    <string name="privacy_document_start_limits">Main-browser research only. These offline cases use document-start injection, not an app response CSP header. CSP can block execution even when a speculative download occurs; request filtering remains separate. The worker case uses a blob worker. A pass does not enable selective script permissions on live sites or certify redirects, POST, existing service workers, cache restoration, or all frame types. Saved settings and browsing pages are unchanged.</string>
     <string name="privacy_csp_check_running">Running an offline check with synthetic pages. No browsing data or saved permissions are used.</string>
     <string name="privacy_csp_check_limits">This checks CSP on controlled responses only. It does not enable strict script-host permissions for browsing. Native loading, redirects, form submissions, frames, cache and worker delivery still need a consistent enforcement path.</string>
     <string name="privacy_request_permissions_help">Exact site origin; host overrides also match the exact resource host and content type. These control classified network requests, not embedded data, blob URLs or cached/worker execution. Enable NoScript for this site before editing. A temporary site-wide choice takes precedence over saved host permissions.</string>

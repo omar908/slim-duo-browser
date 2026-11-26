@@ -607,6 +607,8 @@ broadening them into unconditional blocks. AdBlock exceptions do not grant scrip
 
 ### Cosmetic filtering
 
+The Reddit cosmetic-filtering experiment was unsuccessful on the reported Thor prompt and was discarded. The [main-browser document-start CSP experiment](document_start_csp_experiment.md) evaluates granular execution enforcement as a separate research path, without changing live permissions or lower-screen Browse.
+
 Add cosmetic selectors/exceptions after request filtering is reliable. Serialize CSS/JS
 payloads safely rather than interpolating selectors into quoted script strings. Persistent
 stylesheets already cover later matching elements; use DOM observation only for a

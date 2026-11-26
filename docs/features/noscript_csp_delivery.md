@@ -1,5 +1,7 @@
 # Selective script execution: CSP delivery investigation
 
+The [document-start CSP experiment](document_start_csp_experiment.md) now evaluates an additional delivery candidate using early DOM-inserted CSP in controlled HTML. Its offline diagnostic is separate from the response-header check below. Neither check unlocks general strict browsing; physical document-start validation is pending.
+
 The [request/host controls](noscript_host_permissions.md) were confirmed working on Pixel.
 This follow-up builds a bounded strict-policy compiler, an explicit delivery capability gate,
 more WebView fixtures, and a device-runnable offline check. Strict execution permissions are
