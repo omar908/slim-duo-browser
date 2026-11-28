@@ -86,6 +86,9 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var privacyProfile: PrivacyProfile
     private var mainBrowserCsp: MainBrowserCsp? = null
     private var elementInspector: ElementInspectorController? = null
+    private var savedElementHider: SavedElementHider? = null
+    private var appliedSavedHides = emptyMap<SiteKey, SavedHideSite>()
+    private var savedHidesUnavailableNotified = false
     private var appliedMainCsp = emptyMap<SiteKey, MainCspLevel>()
     private var appliedMainCspHosts = emptyMap<SiteKey, Set<ResourceHost>>()
     private var appliedMainCspCustom = emptyMap<SiteKey, CustomScriptPermissions>()
@@ -208,6 +211,7 @@ open class MainActivity : AppCompatActivity() {
         privacyProfile.state.observe(this) {
             // Replace future-document scripts immediately, not in the too-late onPageStarted callback.
             if (mainBrowserCsp != null) synchronizeMainCsp()
+            synchronizeSavedHides()
             updateReloadNeeded()
         }
         getSharedPreferences("app_prefs", MODE_PRIVATE).registerOnSharedPreferenceChangeListener(settingsPreferenceListener)
@@ -660,6 +664,8 @@ open class MainActivity : AppCompatActivity() {
 
         mainBrowserCsp = MainBrowserCsp(webView)
         synchronizeMainCsp()
+        savedElementHider = SavedElementHider(webView)
+        synchronizeSavedHides()
         webView.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse? =
                 request?.let { interceptBrowserRequest(it, requestPage, primary = true) }
@@ -1409,6 +1415,7 @@ open class MainActivity : AppCompatActivity() {
         appliedMainCsp = privacyProfile.mainCsp.snapshot()
         appliedMainCspHosts = privacyProfile.mainCsp.hostSnapshot()
         appliedMainCspCustom = privacyProfile.mainCsp.customSnapshot()
+        appliedSavedHides = privacyProfile.savedHides.snapshot()
         appliedPrivacyRevision = privacyProfile.revision
         appliedPrivacySnapshot = privacyProfile.store.snapshot
         documentRules = java.lang.ref.WeakReference(NetworkManager.activeRules())
@@ -1420,6 +1427,7 @@ open class MainActivity : AppCompatActivity() {
         val snapshot = privacyProfile.store.snapshot
         webView.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(snapshot, requestPage)
         synchronizeMainCsp()
+        synchronizeSavedHides()
         webView.settings.mediaPlaybackRequiresUserGesture = !ContentPolicyResolver.allowsPlaybackWithoutGesture(
             snapshot, requestPage.url?.let(SiteKey::fromUrl))
         rememberDocumentSettings()
@@ -1438,6 +1446,14 @@ open class MainActivity : AppCompatActivity() {
         }
         mainCspUnavailableNotified = !available
     }
+    private fun synchronizeSavedHides() {
+        val settings = privacyProfile.savedHides.snapshot()
+        if (settings.values.any { it.enabled && (it.rules.isNotEmpty() || it.restoreInteraction) }) mainCspHistoryUsed = true
+        val available = savedElementHider?.synchronize(settings) != false
+        if (!available && !savedHidesUnavailableNotified) android.widget.Toast.makeText(this,
+            R.string.inspector_saved_unavailable, android.widget.Toast.LENGTH_LONG).show()
+        savedHidesUnavailableNotified = !available
+    }
 
     private fun updateReloadNeeded() {
         if (!::privacyProfile.isInitialized || !::webView.isInitialized) return
@@ -1454,7 +1470,8 @@ open class MainActivity : AppCompatActivity() {
         val cspChanged = site != null && (appliedMainCsp[site] != privacyProfile.mainCsp.snapshot()[site] ||
             appliedMainCspHosts[site].orEmpty() != privacyProfile.mainCsp.scriptHosts(site) ||
             (appliedMainCspCustom[site] ?: CustomScriptPermissions()) != privacyProfile.mainCsp.permissions(site))
-        val needed = validPage && (policyChanged || rulesChanged || imagesChanged || cspChanged)
+        val hidesChanged = site != null && appliedSavedHides[site] != privacyProfile.savedHides.snapshot()[site]
+        val needed = validPage && (policyChanged || rulesChanged || imagesChanged || cspChanged || hidesChanged)
         if (!needed) reloadPromptOffered = false
         if (reloadNeeded.value != needed) reloadNeeded.value = needed
     }
@@ -2075,7 +2092,14 @@ open class MainActivity : AppCompatActivity() {
         webView.post {
             if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 val inspector = elementInspector ?: ElementInspectorController(this, webView,
-                    findViewById<android.widget.FrameLayout>(R.id.container)).also { elementInspector = it }
+                    findViewById<android.widget.FrameLayout>(R.id.container), savedInteraction = {
+                        privacyProfile.savedHides.site(SiteKey.fromUrl(webView.url.orEmpty())).restoreInteraction
+                    }) { site, rule, restore ->
+                        if (SiteKey.fromUrl(webView.url.orEmpty()) == site) {
+                            privacyProfile.savePageActions(site, rule, restore)
+                            reloadBrowserPage()
+                        }
+                    }.also { elementInspector = it }
                 inspector.start()
             }
         }
@@ -2132,6 +2156,7 @@ open class MainActivity : AppCompatActivity() {
         tearingDown = true
         elementInspector?.close()
         mainBrowserCsp?.close()
+        savedElementHider?.close()
         dismissBottomScreen()
         getSharedPreferences("app_prefs", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(settingsPreferenceListener)
         activityScope.cancel()

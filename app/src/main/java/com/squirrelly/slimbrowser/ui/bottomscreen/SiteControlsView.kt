@@ -170,6 +170,10 @@ class SiteControlsView(
         })
         val playbackSection = section(column, R.string.settings_playback_site_title)
         column.addView(inspectorButton, column.indexOfChild(playbackSection))
+        column.addView(com.google.android.material.button.MaterialButton(context).apply {
+            id = R.id.inspector_saved_manage; setText(R.string.inspector_saved_manage)
+            setOnClickListener { showSavedHides() }
+        }, column.indexOfChild(playbackSection))
         playbackSection.addView(playbackStatus)
         playbackModes.contentDescription = context.getString(R.string.settings_playback_site_title)
         playbackModes.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
@@ -339,6 +343,41 @@ class SiteControlsView(
                 val permissionsDraft = CustomScriptPermissions(inline.isChecked, own.isChecked)
                 confirmPolicyChange { origin, _ -> profile.setMainCsp(origin, MainCspLevel.CUSTOM, chosen, permissionsDraft); renderCsp() }
             }.showInHost()
+    }
+
+    private fun showSavedHides() {
+        val target = site ?: return
+        val state = profile.savedHides.site(target)
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = (12 * resources.displayMetrics.density).toInt(); setPadding(p, p, p, p)
+        }
+        column.addView(TextView(context).apply {
+            text = target.origin + "\n" + context.getString(R.string.inspector_saved_state, state.rules.size,
+                context.getString(if (state.enabled) R.string.inspector_saved_enabled else R.string.inspector_saved_disabled)) +
+                "\n" + context.getString(R.string.inspector_saved_help) + "\n" + context.getString(R.string.inspector_saved_interaction_state,
+                    context.getString(if (state.restoreInteraction) R.string.inspector_saved_enabled else R.string.inspector_saved_disabled))
+        })
+        fun action(label: String, enabled: Boolean = true, actionId: Int = View.NO_ID, command: () -> Unit) {
+            column.addView(com.google.android.material.button.MaterialButton(context).apply {
+                id = actionId; text = label; isEnabled = enabled; setOnClickListener { if (!closed && site == target) command() }
+            })
+        }
+        action(context.getString(if (state.enabled) R.string.inspector_saved_disable else R.string.inspector_saved_enable), state.rules.isNotEmpty() || state.restoreInteraction, R.id.inspector_saved_toggle) {
+            confirmPolicyChange { origin, _ -> profile.enableElementHides(origin, !state.enabled) }
+        }
+        action(context.getString(if (state.restoreInteraction) R.string.inspector_saved_interaction_disable else R.string.inspector_saved_interaction_enable), actionId = R.id.inspector_saved_interaction) {
+            confirmPolicyChange { origin, _ -> profile.restorePageInteraction(origin, !state.restoreInteraction) }
+        }
+        for (rule in state.rules) action(context.getString(R.string.inspector_saved_remove, rule.label)) {
+            confirmPolicyChange { origin, _ -> profile.removeElementHide(origin, rule) }
+        }
+        action(context.getString(R.string.inspector_saved_reset), actionId = R.id.inspector_saved_reset) {
+            confirmPolicyChange { origin, _ -> profile.resetElementHides(origin) }
+        }
+        confirmation?.dismiss()
+        confirmation = AlertDialog.Builder(context).setTitle(R.string.inspector_saved_manage)
+            .setView(ScrollView(context).apply { addView(column) }).setPositiveButton(android.R.string.ok, null).showInHost()
     }
 
     private fun renderStatus() {

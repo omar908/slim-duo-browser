@@ -1,9 +1,32 @@
 (function(token) {
   'use strict';
   const doc = document, origin = location.origin;
+  const pausedHider=window.__slimSavedElementHides;
+  pausedHider?.pause?.();
   let selected = null, journal = [], closed = false;
   const safe = v => String(v || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const protectedNode = e => !e || ['HTML','BODY','HEAD','SCRIPT','STYLE','META','LINK'].includes(e.tagName);
+  function hideCandidate(e) {
+    const path=[],name=/^[a-zA-Z_][a-zA-Z0-9_-]{0,63}$/;
+    for(let depth=0;e&&depth<4;depth++) {
+      if(protectedNode(e)||e.tagName==='MAIN')return null;
+      const root=e.getRootNode(),tag=e.tagName.toLowerCase();
+      if(!/^[a-z][a-z0-9-]{0,31}$/.test(tag))return null;
+      const candidates=[];
+      if(name.test(e.id))candidates.push(tag+'#'+e.id);
+      const classes=Array.from(e.classList).filter(c=>name.test(c)).slice(0,4);
+      for(let n=1;n<=classes.length;n++)candidates.push(tag+'.'+classes.slice(0,n).join('.'));
+      if(tag.includes('-'))candidates.push(tag);
+      const selector=candidates.find(c=>c.length<=256&&root.querySelectorAll(c).length===1&&root.querySelector(c)===e);
+      if(!selector)return null;
+      path.unshift(selector);
+      if(path.join('').length>512)return null;
+      if(root===doc)return path;
+      if(!(root instanceof ShadowRoot)||root.mode!=='open')return null;
+      e=root.host;
+    }
+    return null;
+  }
   function structure(e) {
     const s = getComputedStyle(e), r = e.getBoundingClientRect();
     return {tag: e.tagName.toLowerCase(), id: safe(e.id), classes: Array.from(e.classList).slice(0,12).map(safe),
@@ -25,7 +48,7 @@
     const w=v ? v.width : innerWidth, h=v ? v.height : innerHeight;
     let bounds=null;
     if(connected) { const r=selected.getBoundingClientRect(); bounds={left:r.left/w,top:r.top/h,right:r.right/w,bottom:r.bottom/h}; }
-    return {ok:true,message,selected:connected ? structure(selected) : null,ancestors,roots,bounds,
+    return {ok:true,message,selected:connected ? structure(selected) : null,ancestors,roots,bounds,hideCandidate:connected ? hideCandidate(selected) : null,
       edits:journal.length, protected:!connected || protectedNode(selected),
       limits:'Top document and accessible open shadow roots only. Frame contents, closed shadow roots, touch listeners and native modal state are not inspected or repaired.'};
   }
@@ -96,11 +119,12 @@
       case 'undo': return report('Undo finished; '+undo()+' page changes or detached elements were left untouched.');
       case 'close': {
         const conflicts=undo(); closed=true; selected=null;
+        pausedHider?.resume?.();
         window.removeEventListener('pagehide',expire);
         if(window.__slimElementInspector===api) delete window.__slimElementInspector;
         return {ok:true,message:'Closed; '+conflicts+' conflicts left untouched.'};
       }
-      default: return report('Tap an element to inspect. All changes are temporary; Close restores unchanged preview edits.');
+      default: return report('Tap an element to inspect. Preview changes are temporary; Close restores unchanged preview edits.');
     }
   }};
   function expire() {

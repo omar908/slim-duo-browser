@@ -3,6 +3,7 @@ package com.squirrelly.slimbrowser.ui
 import android.graphics.RectF
 import android.webkit.WebView
 import com.squirrelly.slimbrowser.privacy.SiteKey
+import com.squirrelly.slimbrowser.privacy.SavedHideRule
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
@@ -10,7 +11,8 @@ import java.util.UUID
 
 /** Sanitized page-reported structure, never page text, form values or raw HTML. */
 data class ElementInspectorReport(val message: String, val diagnostic: JSONObject, val bounds: RectF?,
-                                  val hasSelection: Boolean, val protected: Boolean, val edits: Int) {
+                                  val hasSelection: Boolean, val protected: Boolean, val edits: Int,
+                                  val hideCandidate: SavedHideRule? = null) {
     fun copyText() = "Temporary element inspector (page-reported structure)\n" + diagnostic.toString(2)
     companion object {
         fun parse(raw: String?, origin: String): ElementInspectorReport? { return try {
@@ -51,7 +53,7 @@ data class ElementInspectorReport(val message: String, val diagnostic: JSONObjec
                         values[2].toFloat().coerceIn(-2f, 3f), values[3].toFloat().coerceIn(-2f, 3f)) else null
             }
             ElementInspectorReport(message, diagnostic, bounds, selection != null, source.optBoolean("protected", true),
-                source.optInt("edits").coerceIn(0, 32))
+                source.optInt("edits").coerceIn(0, 32), SavedHideRule.from(source.optJSONArray("hideCandidate")))
         } catch (_: Exception) { null } }
     }
 }

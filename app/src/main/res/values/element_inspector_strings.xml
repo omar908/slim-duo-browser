@@ -1,21 +1,53 @@
 <resources>
+    <item name="inspector_hide_button" type="id" />
+    <item name="inspector_repair_button" type="id" />
+    <item name="inspector_keep_interaction" type="id" />
+    <item name="inspector_saved_interaction" type="id" />
+    <string name="inspector_keep_interaction">Keep scrolling and taps unlocked for this site (saved only with Save)</string>
+    <string name="inspector_saved_interaction_state">Saved scrolling/tap repair: %1$s</string>
+    <string name="inspector_saved_interaction_enable">Enable saved scrolling/tap repair</string>
+    <string name="inspector_saved_interaction_disable">Disable saved scrolling/tap repair</string>
+    <string name="inspector_technical">Technical</string>
+    <string name="inspector_back">Back</string>
+    <string name="inspector_copy_short">Copy report</string>
+    <string name="inspector_no_hide">No selected hide; update the page interaction setting only.</string>
+    <item name="inspector_saved_manage" type="id" />
+    <item name="inspector_saved_toggle" type="id" />
+    <item name="inspector_saved_reset" type="id" />
+    <item name="inspector_picker" type="id" />
+    <item name="inspector_save_button" type="id" />
+    <string name="inspector_save">Save page actions and reload</string>
+    <string name="inspector_save_confirm">Save for %1$s on all its pages?\n\nHide: %2$s\nKeep scrolling and taps unlocked: %3$s\n\nSaving enables this origin’s saved actions, including existing rules. Hides skip missing or ambiguous matches. The optional page repair changes only HTML/body scroll, pointer, touch-action and inert locks; it can affect intentional dialogs too. Event handlers and native dialog modality are not changed. Manage or reset under Saved page actions. Private changes last only for this session.</string>
+    <string name="inspector_save_reload">Save and reload</string>
+    <string name="inspector_save_unavailable">No unique supported selector for this selection. Pick again or select a containing element. Nothing was saved.</string>
+    <string name="inspector_save_failed">Could not save this hide. The origin or rule limit may have been reached.</string>
+    <string name="inspector_saved_manage">Saved page actions</string>
+    <string name="inspector_saved_state">%1$d saved hides · %2$s</string>
+    <string name="inspector_saved_enabled">Enabled</string>
+    <string name="inspector_saved_disabled">Disabled</string>
+    <string name="inspector_saved_help">Exact site origin, top page only. Hiding and keeping scrolling/taps unlocked are separate actions. Optional interaction repair can affect intentional dialogs; it never disables event listeners. Requires JavaScript and document-start support. Changes require reload. Reset clears both kinds of action. Browse is unaffected.</string>
+    <string name="inspector_saved_unavailable">Saved automatic hiding is unavailable on this WebView. Temporary inspection is still available when JavaScript is enabled.</string>
+    <string name="inspector_saved_enable">Enable and reload</string>
+    <string name="inspector_saved_disable">Disable and reload</string>
+    <string name="inspector_saved_remove">Remove: %1$s</string>
+    <string name="inspector_saved_reset">Reset saved hides for this site</string>
     <item name="inspector_open_button" type="id" />
     <string name="inspector_title">Temporary element inspector</string>
     <string name="inspector_open">Inspect an element on the top page</string>
-    <string name="inspector_pick_help">Tap the page to pick. Close restores preview edits. Nothing is saved.</string>
+    <string name="inspector_pick_help">Tap the page to pick. Close restores temporary previews. Saving is a separate action.</string>
     <string name="inspector_pick">Pick</string>
     <string name="inspector_details">Details</string>
     <string name="inspector_undo">Undo</string>
     <string name="inspector_close">Close</string>
     <string name="inspector_parent">Select containing element</string>
-    <string name="inspector_hide">Preview hiding this element</string>
-    <string name="inspector_repair">Preview supported page-lock repairs</string>
+    <string name="inspector_hide">Hide selected element (preview)</string>
+    <string name="inspector_repair">Unlock scrolling and taps (preview)</string>
     <string name="inspector_copy">Copy structural diagnostic</string>
     <string name="inspector_copied">Structural diagnostic copied</string>
     <string name="inspector_test">Test page</string>
-    <string name="inspector_dialog_help">Test page keeps the toolbar open. Undo or Close restores previews. No filters are saved.</string>
+    <string name="inspector_dialog_help">Hide removes the selected box. Unlock repairs supported page locks. Preview first; check Keep unlocked if needed, then Save. Saved actions pause during inspection and resume on Close.</string>
     <string name="inspector_unavailable">Inspection requires an HTTP(S) page with JavaScript enabled. Existing NoScript settings were not changed.</string>
     <string name="inspector_expired">Inspection could not read this document. It may have navigated or changed. Start again after the page loads.</string>
     <string name="inspector_exit_fullscreen">Exit video fullscreen before inspecting the page.</string>
-    <string name="inspector_limits">Main-page experiment. Tap Test page to try scrolling and links; use Details to return. Undo or Close restores preview edits that the page has not changed. Repairs cover only HTML/body overflow, pointer-events, touch-action and inert attributes. Frame contents, closed shadow roots, fixed-position locks, native dialog modality and touch listeners are not repaired. Copied reports contain structural IDs/classes and styles, not page text, form values, HTML or URL paths.</string>
+    <string name="inspector_limits">Main-page experiment. Hide and Unlock are separate previews. Tap Test page to try scrolling and links; use Details to return. Undo restores previews. Saved actions pause during inspection and resume on Close. To persist a needed unlock, check Keep scrolling and taps unlocked and Save. Repairs cover only HTML/body overflow, pointer-events, touch-action and inert attributes. Frame contents, closed shadow roots, fixed-position locks, native dialog modality and touch listeners are not repaired. Copied reports contain structural IDs/classes and styles, not page text, form values, HTML or URL paths.</string>
 </resources>

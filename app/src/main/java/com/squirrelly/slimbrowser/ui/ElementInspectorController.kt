@@ -18,10 +18,14 @@ import androidx.appcompat.app.AlertDialog
 import com.google.android.material.button.MaterialButton
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.privacy.SiteKey
+import com.squirrelly.slimbrowser.privacy.SavedHideRule
+import com.squirrelly.slimbrowser.privacy.DocumentStartCsp
 
 /** On-demand native overlay over the main WebView. Close/navigation restores preview edits. */
 class ElementInspectorController(private val activity: Activity, private val view: WebView,
-                                 private val parent: FrameLayout) : AutoCloseable {
+                                 private val parent: FrameLayout,
+                                 private val savedInteraction: () -> Boolean = { false },
+                                 private val saveHide: ((SiteKey, SavedHideRule?, Boolean) -> Unit)? = null) : AutoCloseable {
     private var engine: ElementInspectorEngine? = null
     private var overlay: FrameLayout? = null
     private var picker: Picker? = null
@@ -29,17 +33,20 @@ class ElementInspectorController(private val activity: Activity, private val vie
     private var dialog: AlertDialog? = null
     private var report: ElementInspectorReport? = null
     private var busy = false
+    private var keepInteraction = false
     val active get() = engine != null
     private val layoutListener = View.OnLayoutChangeListener { _, _, _, _, _, _, _, _, _ -> position() }
 
     fun start() {
         close()
+        keepInteraction = savedInteraction()
         if (SiteKey.fromUrl(view.url.orEmpty()) == null || !view.settings.javaScriptEnabled) {
             Toast.makeText(activity, R.string.inspector_unavailable, Toast.LENGTH_LONG).show(); return
         }
         val context = SettingsUi.context(activity)
         val root = FrameLayout(context)
         val drawing = Picker(context) { x, y -> run(ElementInspectorEngine.Action.PICK, x, y, showDetails = true) }
+        drawing.id = R.id.inspector_picker
         root.addView(drawing, FrameLayout.LayoutParams(-1, -1))
         val bar = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL; setBackgroundColor(Color.BLACK)
@@ -104,38 +111,110 @@ class ElementInspectorController(private val activity: Activity, private val vie
             val p = (12 * resources.displayMetrics.density).toInt(); setPadding(p, p, p, p)
         }
         column.addView(TextView(context).apply {
-            text = current.message + "\n" + context.getString(R.string.inspector_dialog_help)
-            setTextColor(Color.WHITE); textSize = 12f; setTextIsSelectable(true)
-        })
-        fun button(label: Int, enabled: Boolean = true, action: () -> Unit) {
-            column.addView(MaterialButton(context).apply {
+            text = current.message
+            setTextColor(Color.WHITE); textSize = 13f; maxLines = 3
+        }, LinearLayout.LayoutParams(-1, (52 * context.resources.displayMetrics.density).toInt()))
+        fun button(label: Int, enabled: Boolean = true, action: () -> Unit): MaterialButton {
+            val button = MaterialButton(context).apply {
+                id = when (label) {
+                    R.string.inspector_save -> R.id.inspector_save_button
+                    R.string.inspector_hide -> R.id.inspector_hide_button
+                    R.string.inspector_repair -> R.id.inspector_repair_button
+                    else -> View.NO_ID
+                }
                 setText(label); isEnabled = enabled
+                minHeight = (48 * resources.displayMetrics.density).toInt()
                 setOnClickListener { dialog?.dismiss(); dialog = null; action() }
+            }
+            column.addView(button, LinearLayout.LayoutParams(-1, (52 * context.resources.displayMetrics.density).toInt()).apply {
+                bottomMargin = (4 * context.resources.displayMetrics.density).toInt()
             })
+            return button
         }
-        button(R.string.inspector_parent, current.hasSelection) { run(ElementInspectorEngine.Action.PARENT, showDetails = true) }
-        button(R.string.inspector_hide, current.hasSelection && !current.protected) { run(ElementInspectorEngine.Action.HIDE) }
-        button(R.string.inspector_repair) { run(ElementInspectorEngine.Action.REPAIR) }
-        button(R.string.inspector_copy) {
-            (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(
-                ClipData.newPlainText("Element diagnostic", current.copyText()))
+        button(R.string.inspector_hide, current.hasSelection && !current.protected) { run(ElementInspectorEngine.Action.HIDE, showDetails = true) }
+        button(R.string.inspector_repair) { run(ElementInspectorEngine.Action.REPAIR, showDetails = true) }
+        if (saveHide != null) {
+            val keep = CheckBox(context).apply {
+                id = R.id.inspector_keep_interaction; setText(R.string.inspector_keep_interaction)
+                setTextColor(Color.WHITE); textSize = 12f; isChecked = keepInteraction
+            }
+            column.addView(keep)
+            fun canSave() = DocumentStartCsp.available() && (current.hideCandidate != null || keepInteraction || savedInteraction())
+            val save = button(R.string.inspector_save, canSave()) { confirmSavedHide() }
+            keep.setOnCheckedChangeListener { _, checked -> keepInteraction = checked; save.isEnabled = canSave() }
+        }
+        val secondaryRow = LinearLayout(context)
+        fun secondary(label: Int, enabled: Boolean = true, action: () -> Unit) {
+            secondaryRow.addView(MaterialButton(context).apply {
+                setText(label); textSize = 11f; minWidth = 0; minimumWidth = 0; setPadding(0, 0, 0, 0); isEnabled = enabled
+                setOnClickListener { dialog?.dismiss(); dialog = null; action() }
+            }, LinearLayout.LayoutParams(0, (48 * context.resources.displayMetrics.density).toInt(), 1f))
+        }
+        secondary(R.string.inspector_parent, current.hasSelection) { run(ElementInspectorEngine.Action.PARENT, showDetails = true) }
+        secondary(R.string.inspector_technical) { technical() }
+        secondary(R.string.inspector_copy_short) {
+            (activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText("Element diagnostic", current.copyText()))
             Toast.makeText(activity, R.string.inspector_copied, Toast.LENGTH_SHORT).show()
         }
-        column.addView(TextView(context).apply {
-            text = context.getString(R.string.inspector_limits) + "\n\n" + current.diagnostic.toString(2)
-            setTextColor(Color.WHITE); textSize = 12f; setTextIsSelectable(true)
-        })
+        column.addView(secondaryRow)
         dialog = AlertDialog.Builder(context).setTitle(R.string.inspector_title)
-            .setView(ScrollView(context).apply { addView(column) })
+            .setView(column)
             .setPositiveButton(R.string.inspector_test, null).create().also {
                 it.setOnCancelListener { close() }
                 it.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
                 it.show()
-                it.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply {
-                    setColor(Color.BLACK); setStroke(1, Color.WHITE)
-                })
-                it.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(Color.WHITE)
+                stylePopup(it)
             }
+    }
+    private fun technical() {
+        val current = report ?: return
+        val context = SettingsUi.context(activity)
+        val text = TextView(context).apply {
+            text = context.getString(R.string.inspector_limits) + "\n\n" + current.diagnostic.toString(2)
+            textSize = 12f; setTextColor(Color.WHITE); setTextIsSelectable(true)
+            val p = (12 * resources.displayMetrics.density).toInt(); setPadding(p, p, p, p)
+        }
+        dialog = AlertDialog.Builder(context).setTitle(R.string.inspector_technical)
+            .setView(ScrollView(context).apply { addView(text) }).setPositiveButton(R.string.inspector_back) { _, _ -> details() }
+            .create().also { it.setOnCancelListener { details() }; it.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); it.show(); stylePopup(it) }
+    }
+    private fun stylePopup(popup: AlertDialog) {
+        popup.window?.setBackgroundDrawable(android.graphics.drawable.GradientDrawable().apply { setColor(Color.BLACK); setStroke(1, Color.WHITE) })
+        popup.findViewById<TextView>(androidx.appcompat.R.id.alertTitle)?.setTextColor(Color.WHITE)
+        popup.findViewById<TextView>(android.R.id.message)?.setTextColor(Color.WHITE)
+        for (which in listOf(AlertDialog.BUTTON_POSITIVE, AlertDialog.BUTTON_NEGATIVE)) popup.getButton(which)?.setTextColor(Color.WHITE)
+    }
+    private fun confirmSavedHide() {
+        val session = engine ?: return
+        val site = SiteKey.fromUrl(view.url.orEmpty()) ?: return
+        busy = true
+        session.perform(ElementInspectorEngine.Action.STATUS) { fresh ->
+            if (engine !== session) return@perform
+            busy = false
+            val candidate = fresh?.hideCandidate
+            val restore = keepInteraction
+            if (fresh == null || (candidate == null && !restore && !savedInteraction())) {
+                Toast.makeText(activity, R.string.inspector_save_unavailable, Toast.LENGTH_LONG).show(); return@perform
+            }
+            dialog = AlertDialog.Builder(SettingsUi.context(activity)).setTitle(R.string.inspector_save)
+                .setMessage(activity.getString(R.string.inspector_save_confirm, site.origin,
+                    candidate?.label ?: activity.getString(R.string.inspector_no_hide),
+                    activity.getString(if (restore) R.string.inspector_saved_enabled else R.string.inspector_saved_disabled)))
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.inspector_save_reload) { _, _ ->
+                    if (engine !== session || SiteKey.fromUrl(view.url.orEmpty()) != site) return@setPositiveButton
+                    busy = true
+                    session.perform(ElementInspectorEngine.Action.STATUS) checked@{ latest ->
+                        if (engine !== session) return@checked
+                        busy = false
+                        if (latest == null || (candidate != null && latest.hideCandidate != candidate)) {
+                            Toast.makeText(activity, R.string.inspector_save_unavailable, Toast.LENGTH_LONG).show(); return@checked
+                        }
+                        try { saveHide?.invoke(site, candidate, restore) }
+                        catch (_: RuntimeException) { Toast.makeText(activity, R.string.inspector_save_failed, Toast.LENGTH_LONG).show() }
+                    }
+                }.create().also { it.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); it.show(); stylePopup(it) }
+        }
     }
     private fun fail() {
         close(); Toast.makeText(activity, R.string.inspector_expired, Toast.LENGTH_LONG).show()

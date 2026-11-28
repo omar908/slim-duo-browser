@@ -62,6 +62,7 @@ class ElementInspectorEngineTest {
     @Test fun pickParentHideAndRepairWorkUnderCspWithoutSavingRulesAndUndoRestores() = withPage {
         val picked = action(ElementInspectorEngine.Action.PICK)
         assertEquals("card", picked.diagnostic.getJSONObject("selected").getString("id"))
+        assertEquals(listOf("div#card"), picked.hideCandidate!!.path)
         assertFalse(picked.copyText().contains("private-query")); assertFalse(picked.copyText().contains("PRIVATE_TEXT"))
         val parent = action(ElementInspectorEngine.Action.PARENT)
         assertEquals("overlay", parent.diagnostic.getJSONObject("selected").getString("id"))
@@ -128,6 +129,7 @@ class ElementInspectorEngineTest {
         js("""var h=document.createElement('div');h.id='shadow-host';h.style.cssText='position:fixed;inset:0;z-index:1001;pointer-events:auto';document.body.appendChild(h);h.attachShadow({mode:'open'}).innerHTML='<div id="shadow-card" style="height:100%">Private shadow text</div>';""")
         val shadow = action(ElementInspectorEngine.Action.PICK)
         assertEquals("shadow-card", shadow.diagnostic.getJSONObject("selected").getString("id"))
+        assertEquals(listOf("div#shadow-host", "div#shadow-card"), shadow.hideCandidate!!.path)
         val host = action(ElementInspectorEngine.Action.PARENT)
         assertEquals("shadow-host", host.diagnostic.getJSONObject("selected").getString("id"))
         assertFalse(host.copyText().contains("Private shadow text"))
