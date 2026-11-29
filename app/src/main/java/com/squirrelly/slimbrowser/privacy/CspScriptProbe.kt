@@ -10,9 +10,14 @@ import java.util.concurrent.atomic.AtomicInteger
 
 data class CspProbeResult(val passed: Boolean, val message: String)
 
+interface ScriptPolicyProbe : AutoCloseable {
+    val view: WebView
+    fun start()
+}
+
 /** Synthetic offline probe. Never attaches to a browsing WebView or trusts user page content. */
-class CspScriptProbe(context: Context, private val complete: (CspProbeResult) -> Unit) : AutoCloseable {
-    val view = WebView(context)
+class CspScriptProbe(context: Context, private val complete: (CspProbeResult) -> Unit) : ScriptPolicyProbe {
+    override val view = WebView(context)
     private val handler = Handler(Looper.getMainLooper())
     private val trusted = AtomicInteger()
     private val untrusted = AtomicInteger()
@@ -59,7 +64,7 @@ class CspScriptProbe(context: Context, private val complete: (CspProbeResult) ->
             }
         }
     }
-    fun start() {
+    override fun start() {
         check(!closed && !finished)
         handler.postDelayed({ finish(CspProbeResult(false, "Script policy check timed out. Strict browsing permissions remain unavailable.")) }, 10_000)
         view.loadUrl(url)

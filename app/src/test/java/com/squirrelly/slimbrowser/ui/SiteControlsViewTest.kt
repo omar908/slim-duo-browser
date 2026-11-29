@@ -69,6 +69,19 @@ class SiteControlsViewTest {
         assertEquals(2, reloads())
     }
 
+    @Test fun experimentalResetRequiresConfirmationAndLeavesExistingPoliciesUnchanged() = withView { view, profile, reloads ->
+        val site = SiteKey.fromUrl("https://publisher.example")!!
+        profile.setMainCsp(site, MainCspLevel.CUSTOM, setOf(ResourceHost.from("cdn.example.org")!!))
+        val before = profile.store.snapshot
+        view.findViewById<Button>(R.id.main_csp_reset).performClick()
+        assertEquals(MainCspLevel.CUSTOM, profile.mainCsp.level(site))
+        confirm()
+        assertEquals(MainCspLevel.OFF, profile.mainCsp.level(site))
+        assertTrue(profile.mainCsp.scriptHosts(site).isEmpty())
+        assertEquals(before, profile.store.snapshot)
+        assertEquals(1, reloads())
+    }
+
     @Test fun savedOverrideRequiresConfirmationThenReloads_andDoesNotChangeNoScript() = withView { view, profile, reloads ->
         view.findViewById<Spinner>(R.id.privacy_adblock_mode).setSelection(SiteMode.DISABLE.ordinal)
         view.findViewById<Button>(R.id.privacy_apply).performClick()

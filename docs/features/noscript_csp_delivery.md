@@ -1,5 +1,7 @@
 # Selective script execution: CSP delivery investigation
 
+The [document-start CSP experiment](document_start_csp_experiment.md) passed all seven controlled cases on Pixel. Its offline diagnostic is separate from the response-header check below. The [opt-in main-browser prototype](main_browser_csp_prototype.md) now exposes experimental restriction levels, pending live Thor/Pixel validation. Neither diagnostic unlocks general strict browsing.
+
 The [request/host controls](noscript_host_permissions.md) were confirmed working on Pixel.
 This follow-up builds a bounded strict-policy compiler, an explicit delivery capability gate,
 more WebView fixtures, and a device-runnable offline check. Strict execution permissions are

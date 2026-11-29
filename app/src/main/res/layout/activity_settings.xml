@@ -502,6 +502,12 @@
                         android:text="@string/privacy_csp_check"
                         style="@style/Widget.SlimBrowser.Settings.Action" />
                     <Button
+                        android:id="@+id/btnDocumentStartCspCheck"
+                        style="@style/Widget.SlimBrowser.Settings.Action"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:text="@string/privacy_document_start_check" />
+                    <Button
                         android:id="@+id/btnFilteringLicenses"
                         style="@style/Widget.SlimBrowser.Settings.Action"
                         android:layout_width="match_parent"
