@@ -27,6 +27,134 @@ class SiteControlsHostTest {
     @get:Rule val rule = ActivityTestRule(MainActivity::class.java)
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private fun main(action: () -> Unit) = instrumentation.runOnMainSync(action)
+    @Test fun inlineScriptPreviewRestoresScrollDraftAndSavedOnlyRows() {
+        var supported = false; main { supported = DocumentStartCsp.available() }; org.junit.Assume.assumeTrue(supported)
+        lateinit var controls: SiteControlsView
+        lateinit var profile: PrivacyProfile
+        lateinit var host: AlertDialog
+        val entries = (1..20).map {
+            val code = "fetch('/api/$it');"
+            InlineScriptEntry(InlineScriptHash.of(code), code.length, code, 1, setOf(InlineScriptHint.REQUESTS))
+        }
+        val absent = InlineScriptHash.of("window.old=true;")
+        val site = SiteKey.fromUrl("https://inline-scroll.example")!!
+        val field = SiteControlsView::class.java.getDeclaredField("confirmation").apply { isAccessible = true }
+        fun dialog() = field.get(controls) as AlertDialog
+        fun descendants(view: View): List<View> = listOf(view) + if (view is android.view.ViewGroup)
+            (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+        fun boxes() = descendants(dialog().window!!.decorView).filterIsInstance<android.widget.CheckBox>()
+        fun preview() = descendants(dialog().window!!.decorView).filterIsInstance<android.widget.Button>()
+            .first { it.text == rule.activity.getString(R.string.inline_scripts_preview) }
+        fun waitFor(condition: () -> Boolean) {
+            repeat(120) { var ready = false; main { ready = condition() }; if (ready) return; Thread.sleep(25) }
+            var actual: Int? = null
+            main { actual = (field.get(controls) as? AlertDialog)?.findViewById<android.widget.ScrollView>(R.id.inline_scripts_list)?.scrollY }
+            fail("Inline list did not restore its position; actual=$actual")
+        }
+        main {
+            profile = PrivacyProfile(rule.activity.getSharedPreferences("inline_scroll_test", Context.MODE_PRIVATE), true)
+            profile.setMainCsp(site, MainCspLevel.CUSTOM, permissions = CustomScriptPermissions(false, true, setOf(absent)))
+            controls = SiteControlsView(rule.activity, rule.activity, profile) { fail("Preview must not reload") }
+            controls.bind(BrowserPageContext("scroll-tab", site.origin, 1))
+            controls.setInlineScriptScanner { result -> result(InlineScriptCatalog(entries, 0)) }
+            host = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(rule.activity).setView(controls).show()
+        }
+        try {
+            instrumentation.waitForIdleSync()
+            main { controls.findViewById<View>(R.id.inline_scripts_open).performClick() }
+            waitFor { (dialog().findViewById<android.widget.ScrollView>(R.id.inline_scripts_list)?.height ?: 0) > 0 }
+            var offset = 0
+            main {
+                val scroll = dialog().findViewById<android.widget.ScrollView>(R.id.inline_scripts_list)!!
+                scroll.scrollTo(0, 1_200); offset = scroll.scrollY; assertTrue(offset > 0)
+                boxes().first().isChecked = true
+                boxes().last().isChecked = false
+                preview().performClick()
+                dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            waitFor { dialog().findViewById<android.widget.ScrollView>(R.id.inline_scripts_list)?.scrollY == offset }
+            main {
+                assertEquals(21, boxes().size); assertTrue(boxes().first().isChecked); assertFalse(boxes().last().isChecked)
+                assertEquals("Returned position must stay stable", offset, dialog().findViewById<android.widget.ScrollView>(R.id.inline_scripts_list)!!.scrollY)
+                preview().performClick(); dialog().cancel() // System Back uses cancellation.
+            }
+            waitFor { dialog().findViewById<android.widget.ScrollView>(R.id.inline_scripts_list)?.scrollY == offset }
+            main { dialog().getButton(AlertDialog.BUTTON_NEUTRAL).performClick() }
+            waitFor { dialog().findViewById<android.widget.ScrollView>(R.id.inline_scripts_list)?.scrollY == offset }
+            main {
+                assertEquals(21, boxes().size); assertTrue(boxes().none { it.isChecked })
+                assertEquals(setOf(absent), profile.mainCsp.permissions(site).inlineHashes)
+            }
+        } finally { main { controls.close(); host.dismiss() } }
+    }
+    @Test fun inlineScriptDraftSurvivesPreviewAndOnlyPublishesAfterReloadConfirmation() {
+        var supported = false; main { supported = DocumentStartCsp.available() }; org.junit.Assume.assumeTrue(supported)
+        lateinit var controls: SiteControlsView
+        lateinit var profile: PrivacyProfile
+        lateinit var host: AlertDialog
+        var reloads = 0
+        val hash = InlineScriptHash.of("window.approved=true;")
+        val site = SiteKey.fromUrl("https://inline-ui.example")!!
+        val field = SiteControlsView::class.java.getDeclaredField("confirmation").apply { isAccessible = true }
+        fun dialog() = field.get(controls) as AlertDialog
+        fun descendants(view: View): List<View> = listOf(view) + if (view is android.view.ViewGroup)
+            (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+        main {
+            profile = PrivacyProfile(rule.activity.getSharedPreferences("inline_script_ui_test", Context.MODE_PRIVATE), true)
+            controls = SiteControlsView(rule.activity, rule.activity, profile) { reloads++ }
+            controls.bind(BrowserPageContext("inline-tab", site.origin, 1))
+            controls.setInlineScriptScanner { result -> result(InlineScriptCatalog(listOf(InlineScriptEntry(hash, 21, "window.approved=true;", 1)), 0)) }
+            host = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(rule.activity).setView(controls).show()
+        }
+        try {
+            main {
+                controls.findViewById<View>(R.id.inline_scripts_open).performClick()
+                val views = descendants(dialog().window!!.decorView)
+                views.filterIsInstance<android.widget.CheckBox>().single().isChecked = true
+                views.filterIsInstance<android.widget.Button>().first { it.text == rule.activity.getString(R.string.inline_scripts_preview) }.performClick()
+                dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            main {
+                assertTrue(descendants(dialog().window!!.decorView).filterIsInstance<android.widget.CheckBox>().single().isChecked)
+                assertEquals(MainCspLevel.OFF, profile.mainCsp.level(site))
+                dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            main {
+                assertEquals(MainCspLevel.OFF, profile.mainCsp.level(site))
+                dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            main {
+                assertEquals(MainCspLevel.CUSTOM, profile.mainCsp.level(site))
+                assertFalse(profile.mainCsp.permissions(site).inline)
+                assertEquals(setOf(hash), profile.mainCsp.permissions(site).inlineHashes)
+                assertEquals(1, reloads)
+                controls.findViewById<View>(R.id.inline_scripts_open).performClick()
+                dialog().getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+                assertFalse(descendants(dialog().window!!.decorView).filterIsInstance<android.widget.CheckBox>().single().isChecked)
+                dialog().getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            main { assertEquals(setOf(hash), profile.mainCsp.permissions(site).inlineHashes) }
+            main {
+                controls.findViewById<View>(R.id.inline_scripts_open).performClick()
+                dialog().getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+                dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            main {
+                controls.bind(BrowserPageContext("inline-tab", site.origin, 2)) // Same URL, new document.
+                dialog().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            instrumentation.waitForIdleSync()
+            main {
+                assertEquals(1, reloads)
+                assertEquals(setOf(hash), profile.mainCsp.permissions(site).inlineHashes)
+            }
+        } finally { main { controls.close(); host.dismiss() } }
+    }
     @Test fun inspectorReservesTopContentAndRootSelectionCanReturnOrCancelWithoutReopening() {
         val loaded = java.util.concurrent.CountDownLatch(1)
         lateinit var web: android.webkit.WebView

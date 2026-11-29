@@ -4,6 +4,8 @@ This builds on the [controlled document-start experiment](document_start_csp_exp
 
 ## Controls
 
+The follow-on [individual inline-script permissions experiment](inline_script_permissions.md) adds selected content hashes to Custom, while keeping Browse unchanged.
+
 Open Settings → Site controls for the top page, then **Experimental main-browser script restrictions**. Every exact HTTP(S) origin starts Off. Select a level and Apply; the existing confirmation/reload flow applies. Reset returns that origin to Off without changing AdBlock, NoScript, playback permissions or another site's experimental level.
 
 | Level | Scripts permitted by the app CSP |

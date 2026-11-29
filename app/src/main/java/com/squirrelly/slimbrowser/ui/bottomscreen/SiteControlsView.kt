@@ -5,6 +5,7 @@ import android.view.View
 import android.widget.*
 import androidx.appcompat.app.AlertDialog
 import androidx.lifecycle.*
+import androidx.core.view.doOnLayout
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.privacy.*
 
@@ -25,6 +26,16 @@ class SiteControlsView(
     private var closed = false
     private var confirmation: AlertDialog? = null
     private var inspectPage: (() -> Unit)? = null
+    private var inlineScanner: InlineScriptScanner? = null
+    private data class InlineScriptDraft(val selected: MutableSet<String>, val hashes: List<String>, var scrollY: Int = 0)
+    private val inlineButton = com.google.android.material.button.MaterialButton(context).apply {
+        id = R.id.inline_scripts_open; setText(R.string.inline_scripts_title); visibility = View.GONE
+        setOnClickListener { scanInlineScripts() }
+    }
+    fun setInlineScriptScanner(scanner: InlineScriptScanner?) {
+        inlineScanner = scanner
+        inlineButton.visibility = if (scanner == null) View.GONE else View.VISIBLE
+    }
     private val inspectorButton = com.google.android.material.button.MaterialButton(context).apply {
         id = R.id.inspector_open_button
         setText(R.string.inspector_open); visibility = View.GONE
@@ -147,6 +158,7 @@ class SiteControlsView(
         val cspSection = section(column, R.string.main_csp_title)
         cspSection.addView(TextView(context).apply { setText(R.string.main_csp_help) })
         cspSection.addView(cspStatus)
+        cspSection.addView(inlineButton)
         cspLevels.contentDescription = context.getString(R.string.main_csp_title)
         cspLevels.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, MainCspLevel.entries.map { it.label })
         cspSection.addView(cspLevels)
@@ -246,6 +258,7 @@ class SiteControlsView(
     private fun renderCsp() {
         val supported = DocumentStartCsp.available()
         cspLevels.isEnabled = site != null && profile.canEdit && supported
+        inlineButton.isEnabled = site != null && profile.canEdit && supported
         findViewById<View>(R.id.main_csp_hosts).isEnabled = site != null && profile.canEdit && supported
         cspLevels.setSelection(profile.mainCsp.level(site).ordinal)
         cspStatus.text = if (!supported) context.getString(R.string.main_csp_unavailable)
@@ -254,9 +267,124 @@ class SiteControlsView(
                 "\n" + context.getString(R.string.main_csp_custom_summary,
                     context.getString(if (profile.mainCsp.permissions(site).inline) R.string.main_csp_allow else R.string.main_csp_block),
                     context.getString(if (profile.mainCsp.permissions(site).ownOrigin) R.string.main_csp_allow else R.string.main_csp_block)) +
+                "\n" + context.getString(R.string.inline_scripts_saved_count, profile.mainCsp.permissions(site).inlineHashes.size) +
                 if (!BrowserNoScriptPolicy.javaScriptEnabled(profile.store.snapshot, page))
                     "\n" + context.getString(R.string.main_csp_whole_page) else ""
     }
+
+    private fun scanInlineScripts() {
+        val scan = inlineScanner ?: return
+        if (closed || site == null || !profile.canEdit || !DocumentStartCsp.available()) return
+        val captured = page
+        inlineButton.isEnabled = false
+        scan { catalog ->
+            if (closed || captured != page) return@scan
+            inlineButton.isEnabled = true
+            if (!isAttachedToWindow || !parentOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return@scan
+            if (catalog == null) {
+                Toast.makeText(context, R.string.inline_scripts_unavailable, Toast.LENGTH_LONG).show()
+            } else showInlineScripts(catalog, captured)
+        }
+    }
+
+    private fun showInlineScripts(catalog: InlineScriptCatalog, captured: BrowserPageContext, initialDraft: InlineScriptDraft? = null) {
+        if (closed || page != captured || !isAttachedToWindow ||
+            !parentOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+        val target = site ?: return
+        val context = moduleDialogContext(this.context)
+        val saved = profile.mainCsp.permissions(target).inlineHashes
+        val state = initialDraft ?: InlineScriptDraft(saved.toMutableSet(), (catalog.entries.map { it.hash } + saved).distinct())
+        val draft = state.selected
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val padding = (16 * resources.displayMetrics.density).toInt(); setPadding(padding, padding, padding, padding)
+        }
+        column.addView(TextView(context).apply {
+            text = target.origin + "\n" + context.getString(R.string.inline_scripts_help) + "\n" +
+                context.getString(R.string.inline_scripts_count, catalog.entries.size, catalog.omitted)
+        })
+        val scroll = ScrollView(context).apply { id = R.id.inline_scripts_list; addView(column) }
+        val allHashes = state.hashes
+        if (allHashes.isEmpty()) column.addView(TextView(context).apply { setText(R.string.inline_scripts_empty) })
+        for (hash in allHashes) {
+            val entry = catalog.entries.find { it.hash == hash }
+            val label = if (entry == null) context.getString(R.string.inline_scripts_saved_only)
+                else context.getString(R.string.inline_scripts_entry, entry.characters, entry.copies)
+            column.addView(CheckBox(context).apply {
+                text = "$label\n$hash"; textSize = 13f; isChecked = hash in draft
+                contentDescription = "Allow $hash"
+                setOnCheckedChangeListener { box, checked ->
+                    if (checked && draft.size >= 64 && hash !in draft) {
+                        box.isChecked = false; Toast.makeText(context, R.string.inline_scripts_limit, Toast.LENGTH_LONG).show()
+                    } else if (checked) draft.add(hash) else draft.remove(hash)
+                }
+            })
+            if (entry != null) {
+                column.addView(TextView(context).apply {
+                    text = inlineHintSummary(entry); textSize = 12f
+                })
+                column.addView(TextView(context).apply {
+                    text = entry.preview.replace(Regex("\\s+"), " ").take(160)
+                    textSize = 12f; maxLines = 3
+                })
+                column.addView(com.google.android.material.button.MaterialButton(context).apply {
+                    setText(R.string.inline_scripts_preview)
+                    setOnClickListener {
+                        if (closed || page != captured) return@setOnClickListener
+                        state.scrollY = scroll.scrollY
+                        confirmation?.dismiss()
+                        val preview = TextView(context).apply {
+                            text = "$hash\n${inlineHintSummary(entry)}\n${context.getString(R.string.inline_scripts_hint_help)}\n\n${entry.preview}"
+                            setTextIsSelectable(true); setPadding(24, 16, 24, 16)
+                        }
+                        confirmation = moduleAlertBuilder(context).setTitle(R.string.inline_scripts_preview)
+                            .setView(ScrollView(context).apply { addView(preview) })
+                            .setPositiveButton(R.string.inspector_back) { _, _ ->
+                                if (!closed && page == captured) showInlineScripts(catalog, captured, state)
+                            }.showInHost().also { popup ->
+                                popup.setOnCancelListener {
+                                    if (!closed && page == captured && this@SiteControlsView.isAttachedToWindow) showInlineScripts(catalog, captured, state)
+                                }
+                            }
+                    }
+                })
+            }
+        }
+        confirmation?.dismiss()
+        confirmation = moduleAlertBuilder(context).setTitle(R.string.inline_scripts_title)
+            .setView(scroll)
+            .setNegativeButton(android.R.string.cancel, null)
+            .setNeutralButton(R.string.inline_scripts_clear, null)
+            .setPositiveButton(R.string.privacy_apply) { _, _ ->
+                if (closed || captured != page) return@setPositiveButton
+                val selected = draft.toSet()
+                confirmPolicyChange { origin, current ->
+                    check(current == captured && page == captured) { "Page changed since scan" }
+                    profile.setMainCsp(origin, MainCspLevel.CUSTOM, permissions = profile.mainCsp.permissions(origin)
+                        .copy(inline = false, inlineHashes = selected))
+                    renderCsp()
+                }
+            }.showInHost()
+        confirmation?.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
+            state.scrollY = scroll.scrollY
+            draft.clear(); showInlineScripts(catalog, captured, state)
+        }
+        scroll.doOnLayout {
+            scroll.post { if (!closed && page == captured && scroll.isAttachedToWindow) scroll.scrollTo(0, state.scrollY) }
+        }
+    }
+
+    private fun inlineHintSummary(entry: InlineScriptEntry): String = context.getString(R.string.inline_scripts_hint_summary,
+        if (entry.hints.isEmpty()) context.getString(R.string.inline_scripts_hint_unknown)
+        else entry.hints.joinToString(" · ") { hint -> context.getString(when (hint) {
+            InlineScriptHint.REQUESTS -> R.string.inline_scripts_hint_requests
+            InlineScriptHint.STORAGE -> R.string.inline_scripts_hint_storage
+            InlineScriptHint.DOM_ACCESS -> R.string.inline_scripts_hint_dom
+            InlineScriptHint.EVENT_HOOKS -> R.string.inline_scripts_hint_events
+            InlineScriptHint.DYNAMIC_CODE -> R.string.inline_scripts_hint_dynamic
+            InlineScriptHint.ANALYTICS_MARKERS -> R.string.inline_scripts_hint_analytics
+            InlineScriptHint.FRAMEWORK_MARKERS -> R.string.inline_scripts_hint_framework
+        }) })
 
     private fun editCspHosts() {
         val context = moduleDialogContext(this.context)
@@ -341,7 +469,7 @@ class SiteControlsView(
             .setPositiveButton(R.string.privacy_apply) { _, _ ->
                 if (closed || site != target || page.tabId != capturedTab) return@setPositiveButton
                 val chosen = selected.toSet()
-                val permissionsDraft = CustomScriptPermissions(inline.isChecked, own.isChecked)
+                val permissionsDraft = profile.mainCsp.permissions(target).copy(inline = inline.isChecked, ownOrigin = own.isChecked)
                 confirmPolicyChange { origin, _ -> profile.setMainCsp(origin, MainCspLevel.CUSTOM, chosen, permissionsDraft); renderCsp() }
             }.showInHost()
     }
