@@ -30,6 +30,12 @@ data class SavedHideSite(val enabled: Boolean = true, val rules: List<SavedHideR
 /** Local exact-origin preferences; incognito inherits once but never writes its edits. */
 class SavedElementHides(private val prefs: SharedPreferences, private val privateSession: Boolean) {
     private val sites = mutableMapOf<SiteKey, SavedHideSite>()
+    private val listeners = mutableSetOf<() -> Unit>()
+    /** Notify consumers after publication, including private-session edits that never touch disk. */
+    fun observeChanges(listener: () -> Unit): AutoCloseable {
+        listeners.add(listener)
+        return AutoCloseable { listeners.remove(listener) }
+    }
     init {
         prefs.all.entries.take(MAX_ORIGINS).forEach { (origin, raw) ->
             val site = SiteKey.fromUrl(origin) ?: return@forEach
@@ -77,6 +83,7 @@ class SavedElementHides(private val prefs: SharedPreferences, private val privat
             check(edit.commit()) { "Saved hides could not be written" }
         }
         sites.clear(); sites.putAll(next)
+        listeners.toList().forEach { listener -> runCatching { listener() } }
     }
     companion object {
         const val MAX_HIDES_PER_ORIGIN = 256
@@ -93,7 +100,7 @@ class SavedElementHides(private val prefs: SharedPreferences, private val privat
     }
 }
 
-/** Main WebView only. No observer is installed on origins without explicitly enabled rules. */
+/** One instance per browser WebView. No observer is installed on origins without enabled rules. */
 class SavedElementHider(private val view: WebView) : AutoCloseable {
     private var handler: ScriptHandler? = null
     private var applied: Map<SiteKey, SavedHideSite>? = null

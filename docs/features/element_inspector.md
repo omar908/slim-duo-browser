@@ -1,6 +1,6 @@
 # Main-page inspector and saved page actions
 
-An on-demand research tool for investigating Reddit's app prompt and other page overlays. This is separate from [CSP script permissions](main_browser_csp_prototype.md). Element hiding and unlocking page interaction are separate actions, each saved only by explicit confirmation. No built-in Reddit selectors or downloaded scriptlets are added. Browse is untouched.
+An on-demand research tool for investigating Reddit's app prompt and other page overlays. This is separate from [CSP script permissions](main_browser_csp_prototype.md). Element hiding and unlocking page interaction are separate actions, each saved only by explicit confirmation. No built-in Reddit selectors or downloaded scriptlets are added. Selection and editing stay in the main browser; saved actions also apply in Browse as described below.
 
 ## Use
 
@@ -62,7 +62,7 @@ Initial user validation found that hiding the first element restored Reddit scro
 
 1. Preview Hide and Unlock as needed, Test page, then return to Details. Check Keep scrolling and taps unlocked if the Unlock preview was required. Choose Save page actions and reload, reviewing both actions in confirmation.
 2. If the banner remains, select/preview it and save that second hide. Verify both effects return after reload, later navigation on the same origin and a full normal-browser restart.
-3. Test **Saved page actions** disable, enable, individual removal, interaction repair toggle and reset. Confirm other intentional dialogs and page actions still work. Confirm Browse is unchanged.
+3. Test **Saved page actions** disable, enable, individual removal, interaction repair toggle and reset. Confirm other intentional dialogs and page actions still work. Confirm Browse follows saved actions on its next document without reloading the current lower page on edits.
 4. Test Cancel on the save confirmation; it must not save. Confirm private edits do not change regular saved hides.
 5. If Save is unavailable, or a rule stops matching, report the structural diagnostic and selector shown. The tool skips ambiguous matches rather than guessing or broadening the hide.
 
@@ -91,3 +91,38 @@ The user reported a crash after a limit warning. Emulator tests cover reaching c
 Expanded-capacity verification passed all 498 JVM tests and 30 emulator instrumentation tests, plus debug, Android test and release builds. The device suite includes all 256 active hides/restorations, capacity changing during confirmation, rejected-save recovery, and shared dialog attachment on simulated second-display and single-screen hosts. The user-reported physical-device crash still requires a device reproduction if it recurs; these results do not establish its exact cause.
 
 Device retest: verify Child element and the structural summary while moving through a banner's parents; save more than eight hides on the same origin and reopen; check Saved page actions still lists them. Check Inspector, Exit Incognito, link actions, battery reports and Settings DNS/filter-list dialogs for readable text in both light and dark system modes. Keep Browse and playback/module switching in the regression check.
+
+## Applying saved actions in Browse
+
+Browse now owns a separate `SavedElementHider` instance bound to its retained WebView,
+using the same session's `PrivacyProfile.savedHides` as the main browser. Enabled,
+exact-origin selectors and the independently saved interaction/scroll repair are reused;
+no lower-screen element picker or editing surface is added. Experimental NoScript/CSP
+permissions remain main-browser-only.
+
+A store subscription updates the future-document handler after a successful saved-action
+change, including private edits held only in memory. New Browse pages, navigation,
+and reloads therefore use the latest choices. An already loaded lower document is not
+modified or forcibly reloaded when rules change; reload/navigate it to apply disable,
+reset, or new rules. Module switches retain the same WebView and page. Closing the
+lower page or browser releases the handler and subscription; a replacement WebView
+uses the current session rules. No observers are installed in unrelated origins or
+child documents. Unsupported document-start delivery uses the existing unavailable
+warning rather than claiming rules applied.
+
+Incognito keeps its existing one-time inherited snapshot and memory-only edits; private
+changes do not update regular rules, and regular changes do not overwrite an existing
+private session. This work adds no new persistence, scriptlets, or response rewriting.
+
+Verification passed all 511 JVM tests, ten emulator tests, and debug, instrumentation
+and release builds. New coverage exercises Browse rule delivery with publisher CSP,
+disable/re-enable/reset and direct reloads, Back/Forward, retained module switching,
+unrelated origins/child frames, repair-only rules, private isolation, and replacement
+WebViews. Existing main-browser saved-action and playback/idle instrumentation also
+passed. Device validation is pending. For the Thor device gate, save a hide and scroll repair on
+the main screen, then open that exact origin below. Confirm both actions apply, unrelated
+origins remain unchanged, and module switches preserve the lower page/scroll position
+and top playback. Disable/reset on the main screen: the current lower document should
+stay put, with the change taking effect on its next reload/navigation. Repeat with
+private-session edits, Back/Forward, and closing/reopening the lower page. Existing idle
+fixes can be checked in the same build.

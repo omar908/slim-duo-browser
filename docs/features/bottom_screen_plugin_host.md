@@ -315,6 +315,15 @@ Both screens also offer **Copy link text** when WebView supplies a nonblank labe
 
 Both regular browser screens record visits in the same History list and retain separate Back and Forward stacks. Incognito uses its existing private History. Long press a History entry or tap **Link actions** to open the browser's shared link menu. **Copy link text** copies the saved page title. The menu offers **Open link on bottom screen** when Browse is available. The module host confirms link actions on its own screen, including when the main screen is idle.
 
+Browse also applies the session's enabled, exact-origin saved element hides and
+interaction/scroll repairs. Selection and editing stay on the main browser. Store
+changes update Browse's future-document handler without reloading its current page;
+reload/navigate the lower page to apply changed rules. Module switches retain the
+page, and closing it releases its handler/subscription. Private-session edits stay
+isolated. See [saved actions in Browse](element_inspector.md#applying-saved-actions-in-browse)
+for behavior, regression coverage, and the device checklist. Experimental NoScript/CSP
+permissions remain main-browser-only.
+
 Thor testing confirmed shared History and the saved-page Shortcuts grid. Tap a tile to open below, or long-press for Open above, Edit, Pin or Unpin, and Delete. Saved labels and URLs persist. The icon cache reuses favicons supplied by either regular WebView during browsing and uses a generic fallback when an icon is missing. Incognito displays an unavailable message and does not load saved shortcuts.
 
 Long-pressing a saved page opens the shared link menu alongside its shortcut actions. For search shortcuts, choose **Link actions** and enter a query to use the shared menu on the resulting URL.
