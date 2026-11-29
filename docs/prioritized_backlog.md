@@ -5,6 +5,30 @@ WebView browser is the working baseline: the AdBlock rework has already substant
 improved the browsing experience in user testing. This is a direction for discussion and
 incremental work, not a commitment to implement every possible feature.
 
+## Current agreed work queue
+
+Agreed on 2026-11-29, after the inline-script permissions PR merged. Track this
+follow-up work here rather than in a separate roadmap. The order below governs the
+next five tasks; the broader rankings below retain their existing context. Work starts
+from current main on `codex/tracker-playback-idle-refinements`. IDLE-01 and IDLE-02
+are implemented: all 509 JVM tests, three emulator input/playback tests, and debug,
+instrumentation and release builds passed. Thor/Pixel validation is pending. The
+remaining three items are planned.
+
+| Order | ID | Item | Scope and acceptance |
+| --- | --- | --- | --- |
+| 1 | IDLE-01 | Wake the top screen when playback starts | When idle during playback is disabled, starting playback through the Playback module must wake the top screen and keep it awake while video plays. Preserve the option to remain idle during playback when explicitly enabled. Test inline/fullscreen playback and paused playback. |
+| 2 | IDLE-02 | Count fullscreen keyboard editing as interaction | Typing and editing in the keyboard's fullscreen editor must count as activity for the screen owning that field. Preserve independent top/bottom inactivity timers; do not keep both displays awake just because the keyboard is open. Cover insertion, deletion, and editor completion. |
+| 3 | HIDE-01 | Apply saved page actions in Browse | Keep element selection and rule editing on the main browser. Reuse the saved-hide engine in Browse for enabled origin-scoped hides and saved interaction/scroll repairs. Synchronize before navigation; changes apply on the lower page's next reload/navigation without forced reloads. Preserve private-session isolation and clean up with the lower WebView. Cover disable/reset, navigation, and module switching. This does not extend experimental NoScript/CSP permissions to Browse. |
+| 4 | MAL-01 | Offer Completed after reaching the episode total | After a successful manual progress save reaches the known, positive episode total, offer to mark the show Completed. Declining preserves the saved episode progress and current status. Do not silently change status or treat unknown totals as completion. |
+| 5 | MEDIA-03 | Recognize the affected Gotaku player's quality choices | Investigate a supplied episode URL and selected server/player before changing detection. Extend quality discovery/control where reliable, retaining existing player support and honest unavailable states. Exact site URL/server and device validation remain needed. |
+
+For each item, add focused regression coverage, record implementation and device
+validation separately, and preserve the reliability/performance requirements below.
+Update this queue as work progresses. The agreed order puts the two existing idle
+defects first, followed by shared saved-page behavior, the Tracker convenience, and
+player-specific investigation.
+
 ## Workstreams
 
 The four workstreams below were the initial discussion order. They are not a final ranking

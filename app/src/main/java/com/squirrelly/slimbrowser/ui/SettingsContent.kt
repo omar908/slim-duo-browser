@@ -387,7 +387,7 @@ class SettingsContent(
     }
 
     private fun showAddSourceDialog() {
-        val input = android.widget.EditText(popupContext)
+        val input = com.squirrelly.slimbrowser.ui.bottomscreen.IdleAwareEditText(popupContext)
         input.hint = "https://example.com/hosts.txt"
         input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
 
@@ -509,7 +509,7 @@ class SettingsContent(
     }
 
     private fun showCustomDnsDialog() {
-        val input = android.widget.EditText(popupContext)
+        val input = com.squirrelly.slimbrowser.ui.bottomscreen.IdleAwareEditText(popupContext)
         input.hint = "https://example.com/dns-query"
         input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
 

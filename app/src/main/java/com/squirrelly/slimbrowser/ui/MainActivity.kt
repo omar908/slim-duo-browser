@@ -126,6 +126,8 @@ open class MainActivity : AppCompatActivity() {
     private val bottomScreenViewModel: BottomScreenViewModel by viewModels()
     private val browserPlayback = BrowserPlayback(onPlaying = {
         if (::primaryIdleDisplay.isInitialized && !idlePreferences.idleDuringPlayback) primaryIdleDisplay.wakeIfIdle()
+    }, onToggleRequested = {
+        if (::primaryIdleDisplay.isInitialized && !idlePreferences.idleDuringPlayback) primaryIdleDisplay.wakeIfIdle()
     }) { if (tearingDown || !::webView.isInitialized) null else webView }
     // Register new built-in modules here; display/window code is independent of their UI.
     private val bottomScreenModules: List<BottomScreenModule> by lazy {
@@ -253,8 +255,8 @@ open class MainActivity : AppCompatActivity() {
         }
 
         if (isIncognito) {
-            webView = object : android.webkit.WebView(this) {
-                override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo?): android.view.inputmethod.InputConnection? {
+            webView = object : com.squirrelly.slimbrowser.ui.bottomscreen.IdleAwareWebView(this) {
+                override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
                     val ic = super.onCreateInputConnection(outAttrs)
                     if (outAttrs != null) {
                         outAttrs.imeOptions = outAttrs.imeOptions or android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING

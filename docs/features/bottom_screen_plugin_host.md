@@ -267,6 +267,37 @@ The main screen and the dedicated bottom screen track inactivity independently. 
 
 Thor testing confirmed that the lower screen goes idle during top-screen playback and that tapping it restores the same module. The idle overlay keeps the module host attached, so battery comparison sampling can continue through idle. A regression test verifies that the wake tap does not activate the control underneath.
 
+### Playback and keyboard idle follow-up
+
+The Playback module now wakes a covered main screen before sending a Play/Pause
+command when **Allow main screen to idle during video playback** is off. The cover
+makes the underlying browser invisible, so waking must not depend solely on a later
+renderer status poll. Existing playback checks still defer idle while video is playing
+and allow paused playback to idle after the timeout. Enabling the setting preserves
+the option to control playback while the top screen stays idle.
+
+Keyboard input also counts as activity when Android shows its fullscreen extracted
+editor. Shared native input connections report composing/committed text, deletion,
+selection, context-menu and editor actions. Compose module fields report their input
+updates through a shared callback. Native module/dialog editors, address bars, and
+webpage fields use the same display-scoped routing. No text is stored by this routing.
+Only an attached editor's own active display is woken/reset; an open but untouched
+keyboard does not indefinitely suppress idle. Detached editors cannot wake a display.
+
+Verification passed all 509 JVM tests, three emulator instrumentation tests, and
+debug, instrumentation and release builds. Coverage includes the actual main-Activity
+Playback wake callback with the playback-idle setting both ways, pending idle-check
+invalidation, composing/deleting/Done through a real secondary-display input
+connection, timer independence, and controlled inline/cross-origin Playback actions.
+Thor/Pixel validation is pending for this follow-up.
+Device checks: use a short timeout, pause a video and let the top screen idle, then
+resume through Playback. With idle during playback disabled, the top screen should
+wake and stay awake during playback (inline and fullscreen). With it enabled, a
+Playback command should not wake it. While typing, composing, or deleting in a
+fullscreen keyboard editor, its owning display should remain awake without waking
+the other screen. Stop typing and confirm the normal idle timeout resumes. Repeat
+with a module field and the top address bar/page input, and check private-mode input.
+
 Thor testing also confirmed that the browser startup background is pure black. The launch window and the filter-loading overlay both use `#000000`.
 
 ## Independent bottom-screen Browse

@@ -136,7 +136,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 if (pastedTarget != null) submit(pastedTarget)
                 else search = query.copy(query = TextFieldValue(text, TextRange(text.length)), clipboardEmpty = false)
             }
-            OutlinedTextField(query.query, { search = query.copy(query = it, clipboardEmpty = false) },
+            OutlinedTextField(query.query, idleAwareTextChange { search = query.copy(query = it, clipboardEmpty = false) },
                 label = { Text(stringResource(R.string.shortcut_query)) }, singleLine = true,
                 keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                 keyboardActions = KeyboardActions(onSearch = { target?.let(::submit) }),
@@ -158,9 +158,9 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
             }
         } else if (edit != null) {
             val isSearch = edit.kind == ShortcutKind.SEARCH
-            OutlinedTextField(edit.title, { draft = edit.copy(title = it) },
+            OutlinedTextField(edit.title, idleAwareTextChange { draft = edit.copy(title = it) },
                 label = { Text(stringResource(R.string.shortcut_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(edit.url, { draft = edit.copy(url = it); invalidUrl = false },
+            OutlinedTextField(edit.url, idleAwareTextChange { draft = edit.copy(url = it); invalidUrl = false },
                 label = { Text(stringResource(if (isSearch) R.string.shortcut_template else R.string.shortcut_url)) },
                 singleLine = true, isError = invalidUrl,
                 supportingText = when {

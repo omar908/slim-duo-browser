@@ -48,7 +48,7 @@ class LinkNavigatorModule(
             Column(Modifier.padding(12.dp)) {
                 OutlinedTextField(
                     value = query,
-                    onValueChange = {
+                    onValueChange = idleAwareTextChange {
                         query = it
                         viewModel.setQuery(it)
                     },

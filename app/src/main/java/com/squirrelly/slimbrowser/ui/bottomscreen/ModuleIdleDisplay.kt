@@ -68,11 +68,13 @@ internal class ModuleIdleDisplay(
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        attachedDisplays.add(this)
         preferences.idle.registerOnSharedPreferenceChangeListener(preferenceListener)
         scheduleIdle()
     }
 
     override fun onDetachedFromWindow() {
+        attachedDisplays.remove(this)
         preferences.idle.unregisterOnSharedPreferenceChangeListener(preferenceListener)
         generation++
         removeCallbacks(idle)
@@ -206,5 +208,18 @@ internal class ModuleIdleDisplay(
             .translationY(y * (height - readouts.height).coerceAtLeast(0) * 0.27f)
             .setDuration(2_200L).start()
         postDelayed(move, 30_000L)
+    }
+
+    companion object {
+        private val attachedDisplays = java.util.Collections.newSetFromMap(
+            java.util.WeakHashMap<ModuleIdleDisplay, Boolean>())
+
+        /** Match the editor's actual display, including editors in attached popup windows. */
+        internal fun inputActivity(editor: View) {
+            if (!editor.isAttachedToWindow) return
+            val displayId = editor.display?.displayId ?: return
+            attachedDisplays.toList().filter { it.active && it.display?.displayId == displayId }
+                .forEach { it.wake() }
+        }
     }
 }

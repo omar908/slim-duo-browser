@@ -122,8 +122,8 @@ internal class BrowseModule(
 
     private fun createBrowser(context: Context): LinearLayout {
         val themed = moduleThemeContext(context)
-        val view = WebView(themed).also { browser = it }
-        val address = EditText(themed).apply {
+        val view = IdleAwareWebView(themed).also { browser = it }
+        val address = IdleAwareEditText(themed).apply {
             setSingleLine()
             setHint(R.string.bottom_screen_browse_address)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI

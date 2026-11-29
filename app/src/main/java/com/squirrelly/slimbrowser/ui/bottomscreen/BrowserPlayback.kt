@@ -9,7 +9,11 @@ import androidx.webkit.WebViewFeature
 import java.util.UUID
 import org.json.JSONObject
 
-internal class BrowserPlayback(private val onPlaying: () -> Unit = {}, private val currentView: () -> WebView?) {
+internal class BrowserPlayback(
+    private val onPlaying: () -> Unit = {},
+    private val onToggleRequested: () -> Unit = {},
+    private val currentView: () -> WebView?
+) {
     enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE, QUALITY, CAPTIONS, SKIP_SCENE }
 
     data class State(
@@ -93,6 +97,9 @@ internal class BrowserPlayback(private val onPlaying: () -> Unit = {}, private v
     }
 
     fun update(action: Action, value: Double? = null, result: (State?) -> Unit) {
+        // Wake before renderer work: an idle cover makes the WebView invisible, so waiting
+        // for a later status poll can leave playback running underneath the cover.
+        if (action == Action.TOGGLE) onToggleRequested()
         val view = currentView()
         if (action != Action.STATUS || view == null || !view.settings.javaScriptEnabled) {
             requestPlayback(action, value, result)

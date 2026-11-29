@@ -859,7 +859,7 @@ private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDr
                 enabled = !busy && count != null && count > 0, onClick = { count?.let { stageCount(it - 1) } }) {
                 Text("−")
             }
-            OutlinedTextField(input, { value -> if (value.text.length <= 10 && value.text.all(Char::isDigit)) stage(value) },
+            OutlinedTextField(input, idleAwareTextChange { value -> if (value.text.length <= 10 && value.text.all(Char::isDigit)) stage(value) },
                 modifier = Modifier.weight(1f, fill = false).width(72.dp).height(56.dp)
                     .semantics { contentDescription = countLabel }, enabled = !busy, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center),
