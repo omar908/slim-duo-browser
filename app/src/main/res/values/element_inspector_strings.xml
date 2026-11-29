@@ -1,4 +1,11 @@
 <resources>
+    <item name="inspector_parent_button" type="id" />
+    <item name="inspector_previous_button" type="id" />
+    <item name="inspector_technical_button" type="id" />
+    <item name="inspector_toolbar" type="id" />
+    <string name="inspector_previous">Previous</string>
+    <string name="inspector_reveal_saved">Reveal saved</string>
+    <string name="inspector_hide_saved">Hide saved</string>
     <item name="inspector_hide_button" type="id" />
     <item name="inspector_repair_button" type="id" />
     <item name="inspector_keep_interaction" type="id" />
@@ -34,7 +41,7 @@
     <item name="inspector_open_button" type="id" />
     <string name="inspector_title">Temporary element inspector</string>
     <string name="inspector_open">Inspect an element on the top page</string>
-    <string name="inspector_pick_help">Tap the page to pick. Close restores temporary previews. Saving is a separate action.</string>
+    <string name="inspector_pick_help">Pick a visible element. Saved hides stay active; Reveal saved shows them. Close restores previews.</string>
     <string name="inspector_pick">Pick</string>
     <string name="inspector_details">Details</string>
     <string name="inspector_undo">Undo</string>
@@ -45,9 +52,9 @@
     <string name="inspector_copy">Copy structural diagnostic</string>
     <string name="inspector_copied">Structural diagnostic copied</string>
     <string name="inspector_test">Test page</string>
-    <string name="inspector_dialog_help">Hide removes the selected box. Unlock repairs supported page locks. Preview first; check Keep unlocked if needed, then Save. Saved actions pause during inspection and resume on Close.</string>
+    <string name="inspector_dialog_help">Parent selects a larger element; Previous returns to the smaller selection. Saved hides stay active unless explicitly revealed. Preview before saving.</string>
     <string name="inspector_unavailable">Inspection requires an HTTP(S) page with JavaScript enabled. Existing NoScript settings were not changed.</string>
     <string name="inspector_expired">Inspection could not read this document. It may have navigated or changed. Start again after the page loads.</string>
     <string name="inspector_exit_fullscreen">Exit video fullscreen before inspecting the page.</string>
-    <string name="inspector_limits">Main-page experiment. Hide and Unlock are separate previews. Tap Test page to try scrolling and links; use Details to return. Undo restores previews. Saved actions pause during inspection and resume on Close. To persist a needed unlock, check Keep scrolling and taps unlocked and Save. Repairs cover only HTML/body overflow, pointer-events, touch-action and inert attributes. Frame contents, closed shadow roots, fixed-position locks, native dialog modality and touch listeners are not repaired. Copied reports contain structural IDs/classes and styles, not page text, form values, HTML or URL paths.</string>
+    <string name="inspector_limits">Main-page experiment. Parent selects a larger element; Previous restores the smaller selection. The toolbar reserves space above the page. Saved hides stay active; Reveal saved explicitly pauses them until Hide saved or Close. Hide and Unlock are separate previews. To persist a needed unlock, check Keep scrolling and taps unlocked and Save. Repairs cover only HTML/body overflow, pointer-events, touch-action and inert attributes. Frame contents, closed shadow roots, fixed-position locks, native dialog modality and touch listeners are not repaired. Copied reports contain structural IDs/classes and styles, not page text, form values, HTML or URL paths.</string>
 </resources>

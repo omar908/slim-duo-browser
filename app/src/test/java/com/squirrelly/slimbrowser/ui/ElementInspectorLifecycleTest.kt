@@ -26,7 +26,7 @@ class ElementInspectorLifecycleTest {
                 val before = root.childCount
                 open.invoke(activity); shadowOf(Looper.getMainLooper()).idle()
                 val controller = inspector.get(activity) as ElementInspectorController
-                assertTrue(controller.active); assertEquals(before + 1, root.childCount)
+                assertTrue(controller.active); assertEquals(before + 2, root.childCount)
                 activity.onBackPressedDispatcher.onBackPressed()
                 assertFalse(controller.active); assertEquals(before, root.childCount)
                 assertEquals("https://example.test/page", web.url)

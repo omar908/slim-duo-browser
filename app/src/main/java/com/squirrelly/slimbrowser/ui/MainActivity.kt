@@ -86,6 +86,7 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var privacyProfile: PrivacyProfile
     private var mainBrowserCsp: MainBrowserCsp? = null
     private var elementInspector: ElementInspectorController? = null
+    private var inspectorToolbarInset = 0
     private var savedElementHider: SavedElementHider? = null
     private var appliedSavedHides = emptyMap<SiteKey, SavedHideSite>()
     private var savedHidesUnavailableNotified = false
@@ -278,8 +279,8 @@ open class MainActivity : AppCompatActivity() {
         statusBarHeader.addOnLayoutChangeListener { header, _, _, _, _, _, _, _, _ ->
             val params = swipeRefresh.layoutParams as android.widget.FrameLayout.LayoutParams
             // Only reserve the persistent header; expanded controls remain an overlay.
-            if (params.topMargin != header.bottom) {
-                params.topMargin = header.bottom
+            if (params.topMargin != header.bottom + inspectorToolbarInset) {
+                params.topMargin = header.bottom + inspectorToolbarInset
                 swipeRefresh.layoutParams = params
             }
         }
@@ -2092,7 +2093,7 @@ open class MainActivity : AppCompatActivity() {
         webView.post {
             if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)) {
                 val inspector = elementInspector ?: ElementInspectorController(this, webView,
-                    findViewById<android.widget.FrameLayout>(R.id.container), savedInteraction = {
+                    findViewById<android.widget.FrameLayout>(R.id.container), reserveToolbar = ::reserveInspectorToolbar, savedInteraction = {
                         privacyProfile.savedHides.site(SiteKey.fromUrl(webView.url.orEmpty())).restoreInteraction
                     }) { site, rule, restore ->
                         if (SiteKey.fromUrl(webView.url.orEmpty()) == site) {
@@ -2103,6 +2104,14 @@ open class MainActivity : AppCompatActivity() {
                 inspector.start()
             }
         }
+    }
+    internal fun reserveInspectorToolbar(height: Int) {
+        inspectorToolbarInset = height.coerceAtLeast(0)
+        val browser = findViewById<View>(R.id.swipeRefreshLayout) ?: return
+        val header = findViewById<View>(R.id.statusBarHeader) ?: return
+        val params = browser.layoutParams as android.widget.FrameLayout.LayoutParams
+        val top = header.bottom + inspectorToolbarInset
+        if (params.topMargin != top) { params.topMargin = top; browser.layoutParams = params }
     }
 
     private fun openToolsModule(id: String) {

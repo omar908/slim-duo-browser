@@ -1,9 +1,9 @@
 (function(token) {
   'use strict';
   const doc = document, origin = location.origin;
-  const pausedHider=window.__slimSavedElementHides;
-  pausedHider?.pause?.();
-  let selected = null, journal = [], closed = false;
+  const savedHider=window.__slimSavedElementHides;
+  let selected = null, journal = [], closed = false, trail=[], revealed=false;
+  const parentOf=e=>e && (e.parentElement || e.getRootNode().host);
   const safe = v => String(v || '').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 64);
   const protectedNode = e => !e || ['HTML','BODY','HEAD','SCRIPT','STYLE','META','LINK'].includes(e.tagName);
   function hideCandidate(e) {
@@ -49,6 +49,7 @@
     let bounds=null;
     if(connected) { const r=selected.getBoundingClientRect(); bounds={left:r.left/w,top:r.top/h,right:r.right/w,bottom:r.bottom/h}; }
     return {ok:true,message,selected:connected ? structure(selected) : null,ancestors,roots,bounds,hideCandidate:connected ? hideCandidate(selected) : null,
+      canParent:!!(connected&&parentOf(selected)&&trail.length<64),canPrevious:trail.some(e=>e.isConnected),savedRevealed:revealed,hasSavedActions:!!savedHider,
       edits:journal.length, protected:!connected || protectedNode(selected),
       limits:'Top document and accessible open shadow roots only. Frame contents, closed shadow roots, touch listeners and native modal state are not inspected or repaired.'};
   }
@@ -85,6 +86,7 @@
     if(closed || supplied!==token || document!==doc || location.origin!==origin) return {ok:false,message:'Inspection session expired.'};
     switch(action) {
       case 'pick': {
+        trail=[];
         const v=window.visualViewport;
         const x=Math.max(0,Math.min(.999,args.x))*(v ? v.width : innerWidth);
         const y=Math.max(0,Math.min(.999,args.y))*(v ? v.height : innerHeight);
@@ -95,8 +97,14 @@
         return report(selected ? 'Element selected.' : 'No element at this position.');
       }
       case 'parent':
-        if(selected && selected.isConnected) selected=selected.parentElement || selected.getRootNode().host || selected;
+        if(selected && selected.isConnected && parentOf(selected) && trail.length<64){trail.push(selected);selected=parentOf(selected);}
         return report('Containing element selected.');
+      case 'previous':
+        while(trail.length){const prior=trail.pop();if(prior.isConnected){selected=prior;break;}}
+        return report('Previous selection restored.');
+      case 'reveal':
+        if(savedHider){revealed=!revealed;if(revealed)savedHider.pause?.();else savedHider.resume?.();}
+        return report(revealed ? 'Saved actions paused; saved elements are revealed. Close or Hide saved resumes them.' : 'Saved actions active; previously hidden elements stay hidden.');
       case 'hide':
         if(!selected || !selected.isConnected) return report('Selection disappeared. Pick again.');
         if(protectedNode(selected)) return report('This document-level element cannot be hidden.');
@@ -118,8 +126,8 @@
       }
       case 'undo': return report('Undo finished; '+undo()+' page changes or detached elements were left untouched.');
       case 'close': {
-        const conflicts=undo(); closed=true; selected=null;
-        pausedHider?.resume?.();
+        const conflicts=undo(); closed=true; selected=null;trail=[];
+        if(revealed)savedHider?.resume?.();
         window.removeEventListener('pagehide',expire);
         if(window.__slimElementInspector===api) delete window.__slimElementInspector;
         return {ok:true,message:'Closed; '+conflicts+' conflicts left untouched.'};
@@ -128,7 +136,7 @@
     }
   }};
   function expire() {
-    undo(); closed=true; selected=null;
+    undo(); closed=true; selected=null;trail=[];
     if(window.__slimElementInspector===api) delete window.__slimElementInspector;
   }
   window.addEventListener('pagehide',expire,{once:true});

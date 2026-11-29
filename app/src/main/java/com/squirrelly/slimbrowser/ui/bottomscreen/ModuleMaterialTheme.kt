@@ -111,10 +111,14 @@ internal fun ModuleButton(
 internal fun moduleThemeContext(context: Context): Context =
     ContextThemeWrapper(context, R.style.Theme_SlimBrowser_Module)
 
+/** The same fixed OLED palette for native dialog chrome and custom content in day/night modes. */
+internal fun moduleDialogContext(context: Context): Context =
+    ContextThemeWrapper(moduleThemeContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+
 internal fun moduleAlertBuilder(context: Context): MaterialAlertDialogBuilder {
     val density = context.resources.displayMetrics.density
     val border = density.toInt().coerceAtLeast(1)
-    return MaterialAlertDialogBuilder(moduleThemeContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+    return MaterialAlertDialogBuilder(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
         .setBackground(GradientDrawable().apply {
             setColor(android.graphics.Color.BLACK)
             cornerRadius = 20 * density

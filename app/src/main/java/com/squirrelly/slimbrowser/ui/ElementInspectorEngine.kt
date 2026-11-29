@@ -12,7 +12,8 @@ import java.util.UUID
 /** Sanitized page-reported structure, never page text, form values or raw HTML. */
 data class ElementInspectorReport(val message: String, val diagnostic: JSONObject, val bounds: RectF?,
                                   val hasSelection: Boolean, val protected: Boolean, val edits: Int,
-                                  val hideCandidate: SavedHideRule? = null) {
+                                  val hideCandidate: SavedHideRule? = null, val canParent: Boolean = false,
+                                  val canPrevious: Boolean = false, val savedRevealed: Boolean = false, val hasSavedActions: Boolean = false) {
     fun copyText() = "Temporary element inspector (page-reported structure)\n" + diagnostic.toString(2)
     companion object {
         fun parse(raw: String?, origin: String): ElementInspectorReport? { return try {
@@ -53,14 +54,15 @@ data class ElementInspectorReport(val message: String, val diagnostic: JSONObjec
                         values[2].toFloat().coerceIn(-2f, 3f), values[3].toFloat().coerceIn(-2f, 3f)) else null
             }
             ElementInspectorReport(message, diagnostic, bounds, selection != null, source.optBoolean("protected", true),
-                source.optInt("edits").coerceIn(0, 32), SavedHideRule.from(source.optJSONArray("hideCandidate")))
+                source.optInt("edits").coerceIn(0, 32), SavedHideRule.from(source.optJSONArray("hideCandidate")),
+                source.optBoolean("canParent"),source.optBoolean("canPrevious"),source.optBoolean("savedRevealed"),source.optBoolean("hasSavedActions"))
         } catch (_: Exception) { null } }
     }
 }
 
 /** One top-document session. No JavaScript interface, persistent rules or navigation interception. */
 class ElementInspectorEngine(private val view: WebView) : AutoCloseable {
-    enum class Action(val command: String) { STATUS("status"), PICK("pick"), PARENT("parent"), HIDE("hide"), REPAIR("repair"), UNDO("undo") }
+    enum class Action(val command: String) { STATUS("status"), PICK("pick"), PARENT("parent"), PREVIOUS("previous"), REVEAL("reveal"), HIDE("hide"), REPAIR("repair"), UNDO("undo") }
     private val token = UUID.randomUUID().toString()
     private val url = view.url
     private val origin = url?.let(SiteKey::fromUrl)?.origin

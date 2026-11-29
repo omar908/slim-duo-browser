@@ -102,6 +102,19 @@ class ElementInspectorEngineTest {
         assertEquals("\"flex\"", js("getComputedStyle(document.getElementById('overlay')).display"))
         assertEquals("undefined", js("typeof window.__slimElementInspector").let { JSONTokener(it).nextValue() })
     }
+    @Test fun parentSelectionCanReturnFromProtectedRootAndNewPickResetsHistory() = withPage {
+        action(ElementInspectorEngine.Action.PICK)
+        repeat(3) { action(ElementInspectorEngine.Action.PARENT) }
+        val root = action(ElementInspectorEngine.Action.STATUS)
+        assertTrue(root.protected); assertFalse(root.canParent); assertTrue(root.canPrevious)
+        for (tag in listOf("body", "div", "div")) {
+            assertEquals(tag, action(ElementInspectorEngine.Action.PREVIOUS).diagnostic.getJSONObject("selected").getString("tag"))
+        }
+        assertFalse(action(ElementInspectorEngine.Action.STATUS).canPrevious)
+        action(ElementInspectorEngine.Action.PARENT)
+        action(ElementInspectorEngine.Action.PICK)
+        assertFalse(action(ElementInspectorEngine.Action.STATUS).canPrevious)
+    }
     @Test fun oldSessionCannotModifyANewDocument() = withPage {
         val loaded = CountDownLatch(1)
         main {

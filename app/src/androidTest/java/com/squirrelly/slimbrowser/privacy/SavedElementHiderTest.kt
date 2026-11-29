@@ -96,7 +96,7 @@ class SavedElementHiderTest {
         sync(emptyList()); load("$origin/main")
         assertEquals("\"hidden\"", js("getComputedStyle(document.body).overflowY"))
     }
-    @Test fun inspectorPausesSavedActionsAndCloseResumesThem() = withBrowser {
+    @Test fun inspectorKeepsSavedActionsActiveUnlessExplicitlyRevealedAndCloseResumesThem() = withBrowser {
         val overlay = SavedHideRule.from(listOf("div#overlay"))!!
         sync(listOf(overlay), restore = true); load("$origin/main")
         waitFor("getComputedStyle(document.getElementById('overlay')).display==='none'&&getComputedStyle(document.body).overflowY==='auto'")
@@ -107,8 +107,19 @@ class SavedElementHiderTest {
             inspector.start { assertNotNull(it); ready.countDown() }
         }
         assertTrue(ready.await(8, TimeUnit.SECONDS))
+        assertEquals("\"none\"", js("getComputedStyle(document.getElementById('overlay')).display"))
+        assertEquals("\"auto\"", js("getComputedStyle(document.body).overflowY"))
+        fun reveal() {
+            val done = CountDownLatch(1)
+            main { inspector.perform(com.squirrelly.slimbrowser.ui.ElementInspectorEngine.Action.REVEAL) { assertNotNull(it); done.countDown() } }
+            assertTrue(done.await(8, TimeUnit.SECONDS))
+        }
+        reveal()
         assertEquals("\"block\"", js("getComputedStyle(document.getElementById('overlay')).display"))
         assertEquals("\"hidden\"", js("getComputedStyle(document.body).overflowY"))
+        reveal()
+        waitFor("getComputedStyle(document.getElementById('overlay')).display==='none'")
+        reveal()
         main { inspector.close() }
         waitFor("getComputedStyle(document.getElementById('overlay')).display==='none'&&getComputedStyle(document.body).overflowY==='auto'")
     }
