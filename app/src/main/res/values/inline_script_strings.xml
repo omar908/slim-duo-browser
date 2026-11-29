@@ -19,6 +19,8 @@
     <string name="inline_scripts_saved_only">Saved allowance · not observed on this page</string>
     <string name="inline_scripts_preview">Preview script (up to 2,048 characters)</string>
     <string name="inline_scripts_clear">Clear selections</string>
+    <string name="inline_scripts_clear_short">Clear</string>
+    <string name="inline_scripts_apply_short">Apply</string>
     <string name="inline_scripts_limit">Select at most 64 script fingerprints for this site.</string>
     <string name="inline_scripts_empty">No executable inline blocks found. Inline event handlers, frames, removed scripts and scripts beyond the scan limits are not listed.</string>
     <string name="inline_scripts_unavailable">Could not scan this page. Keep JavaScript enabled and retry after the main page finishes loading.</string>

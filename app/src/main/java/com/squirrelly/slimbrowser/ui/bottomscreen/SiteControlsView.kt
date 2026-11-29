@@ -297,7 +297,8 @@ class SiteControlsView(
         val draft = state.selected
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            val padding = (16 * resources.displayMetrics.density).toInt(); setPadding(padding, padding, padding, padding)
+            val padding = (16 * resources.displayMetrics.density).toInt()
+            setPadding(padding, padding, padding, padding + padding / 2)
         }
         column.addView(TextView(context).apply {
             text = target.origin + "\n" + context.getString(R.string.inline_scripts_help) + "\n" +
@@ -312,6 +313,7 @@ class SiteControlsView(
                 else context.getString(R.string.inline_scripts_entry, entry.characters, entry.copies)
             column.addView(CheckBox(context).apply {
                 text = "$label\n$hash"; textSize = 13f; isChecked = hash in draft
+                setTextColor(android.graphics.Color.WHITE)
                 contentDescription = "Allow $hash"
                 setOnCheckedChangeListener { box, checked ->
                     if (checked && draft.size >= 64 && hash !in draft) {
@@ -328,6 +330,7 @@ class SiteControlsView(
                     textSize = 12f; maxLines = 3
                 })
                 column.addView(com.google.android.material.button.MaterialButton(context).apply {
+                    tag = hash
                     setText(R.string.inline_scripts_preview)
                     setOnClickListener {
                         if (closed || page != captured) return@setOnClickListener
@@ -341,7 +344,7 @@ class SiteControlsView(
                             .setView(ScrollView(context).apply { addView(preview) })
                             .setPositiveButton(R.string.inspector_back) { _, _ ->
                                 if (!closed && page == captured) showInlineScripts(catalog, captured, state)
-                            }.showInHost().also { popup ->
+                            }.showInHost(inlineDisplayBounds = true).also { popup ->
                                 popup.setOnCancelListener {
                                     if (!closed && page == captured && this@SiteControlsView.isAttachedToWindow) showInlineScripts(catalog, captured, state)
                                 }
@@ -354,8 +357,8 @@ class SiteControlsView(
         confirmation = moduleAlertBuilder(context).setTitle(R.string.inline_scripts_title)
             .setView(scroll)
             .setNegativeButton(android.R.string.cancel, null)
-            .setNeutralButton(R.string.inline_scripts_clear, null)
-            .setPositiveButton(R.string.privacy_apply) { _, _ ->
+            .setNeutralButton(R.string.inline_scripts_clear_short, null)
+            .setPositiveButton(R.string.inline_scripts_apply_short) { _, _ ->
                 if (closed || captured != page) return@setPositiveButton
                 val selected = draft.toSet()
                 confirmPolicyChange { origin, current ->
@@ -364,11 +367,13 @@ class SiteControlsView(
                         .copy(inline = false, inlineHashes = selected))
                     renderCsp()
                 }
-            }.showInHost()
+            }.showInHost(inlineDisplayBounds = true)
         confirmation?.getButton(AlertDialog.BUTTON_NEUTRAL)?.setOnClickListener {
             state.scrollY = scroll.scrollY
             draft.clear(); showInlineScripts(catalog, captured, state)
         }
+        confirmation?.getButton(AlertDialog.BUTTON_NEUTRAL)?.contentDescription = context.getString(R.string.inline_scripts_clear)
+        confirmation?.getButton(AlertDialog.BUTTON_POSITIVE)?.contentDescription = context.getString(R.string.privacy_apply)
         scroll.doOnLayout {
             scroll.post { if (!closed && page == captured && scroll.isAttachedToWindow) scroll.scrollTo(0, state.scrollY) }
         }
@@ -721,7 +726,7 @@ class SiteControlsView(
     }
 
     /** Attach to this view's window, including a Presentation on a different display. */
-    private fun AlertDialog.Builder.showInHost(): AlertDialog {
+    private fun AlertDialog.Builder.showInHost(inlineDisplayBounds: Boolean = false): AlertDialog {
         check(isAttachedToWindow) { "Site controls must be attached before opening an editor" }
         return create().also { dialog ->
             dialog.window?.apply {
@@ -732,6 +737,12 @@ class SiteControlsView(
                 if (profile.incognito) addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
             }
             dialog.show()
+            // Give the long inline editor explicit host-display bounds. Floating attached
+            // dialogs can disagree about painted and touch coordinates over a module sheet.
+            if (inlineDisplayBounds) dialog.window?.setLayout(
+                android.view.WindowManager.LayoutParams.MATCH_PARENT,
+                android.view.WindowManager.LayoutParams.MATCH_PARENT
+            )
         }
     }
 
