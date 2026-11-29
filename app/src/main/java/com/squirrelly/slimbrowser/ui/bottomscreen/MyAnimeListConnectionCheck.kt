@@ -239,9 +239,12 @@ internal object MyAnimeListTracker {
         state.withCachedProgress(listOf(details)).copy(details = details)
     }
 
-    fun save(anime: TrackedAnime, watched: Int?, status: String? = null) {
-        runRequest { state ->
+    fun save(anime: TrackedAnime, watched: Int?, status: String? = null,
+             onSaved: (TrackedAnime) -> Unit = {}) {
+        var savedEntry: TrackedAnime? = null
+        runRequest(onSuccess = { savedEntry?.let(onSaved) }) { state ->
             val saved = authenticated { token -> api.update(token, anime, watched, status) }
+            savedEntry = saved
             state.withCachedProgress(listOf(saved)).withListEntry(saved)
         }
     }
@@ -310,7 +313,7 @@ internal object MyAnimeListTracker {
         return call(refreshed.access)
     }
 
-    private fun runRequest(action: (State) -> State) {
+    private fun runRequest(onSuccess: () -> Unit = {}, action: (State) -> State) {
         val previous = updates.value
         if (previous.busy) return
         updates.value = previous.copy(busy = true, error = null)
@@ -323,6 +326,8 @@ internal object MyAnimeListTracker {
                     retained.copy(busy = false, error = failure.message)
                 }
             }
+            // UI follow-ups run on Main only after confirmed progress/cache state is published.
+            if (updates.value.error == null) onSuccess()
         }
     }
 

@@ -1,0 +1,6 @@
+<resources>
+    <string name="tracker_complete_title">Mark “%1$s” as Completed?</string>
+    <string name="tracker_complete_message">Saved %1$d/%2$d episodes. Would you like to change this show’s MyAnimeList status to Completed?</string>
+    <string name="tracker_complete_later">Not now</string>
+    <string name="tracker_complete_action">Mark Completed</string>
+</resources>

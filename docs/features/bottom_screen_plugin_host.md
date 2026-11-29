@@ -453,3 +453,36 @@ The audit covers Inspector, Site controls, Settings alerts and editor sheets, li
 The sheet-style correction restores only the module host, standalone Site controls and legacy History details. Popup alerts, DNS/filter-source editor styling and the inspector/hide-limit improvements remain intact. Light/dark regressions compare content-sheet attributes with the original framework bottom sheet and exercise the actual module and Site controls entry points. Physical Pixel/Thor retesting is pending.
 
 Sheet restoration verification passed all 501 JVM tests, four emulator host/dialog tests, and debug, Android test and release APK builds. The emulator checks cover single-screen Site controls/module switching and attached Settings confirmations on a simulated secondary display. Physical device validation remains pending.
+
+## Tracker completion prompt
+
+The shared episode controls in Minimal and Full offer **Mark Completed** after a
+successful manual progress increase reaches the show's known positive episode total.
+The prompt names the show and confirms the saved count (for example, 12/12). Progress
+is already saved before the prompt opens. **Not now**, Cancel, or dismissing the
+prompt leaves that count and the existing status intact.
+
+Accepting sends a separate status-only MAL update through the existing save/cache/list
+path; it does not resend or change the episode count. Only the explicit episode Save
+flow can offer the prompt: drafts, list/detail refreshes, unknown totals, counts below
+the total, already-completed entries, and already-at-total progress do not prompt.
+Server-confirmed counts that differ from the requested total do not prompt either.
+The existing shared black popup host keeps the confirmation on the current display.
+Before showing or accepting, the account, saved membership/progress and busy state are
+checked. A detached module cannot open the dialog. If the status write fails, normal
+Tracker error handling applies and the previously saved episode progress is retained.
+
+Verification passed all 516 JVM tests, six combined emulator tests (completion on a
+secondary display plus the prior Browse, input and Playback fixtures), and debug,
+instrumentation and release builds. Completion coverage includes known/unknown totals,
+confirmed versus unconfirmed progress, failed saves, decline/cancel, status-only
+acceptance, stale-state rejection, and dialog window ownership. No real MAL account
+or list was used by these tests. Thor/Pixel validation is pending. Device gate:
+in either Minimal or Full, save progress from below a known total to that total.
+Confirm the named prompt appears after saving. Decline once and verify count/status
+persist, then test acceptance on an appropriate entry and check Completed plus the
+unchanged episode count, including after Refresh/reopening. Verify lower counts,
+unknown totals, already-completed shows, and staging without Save do not prompt.
+Test from both the Home list and show details, with existing episode drafts and
+module switching preserved. These are real MAL writes; use entries you intend to
+update, or restore their previous progress/status afterwards.

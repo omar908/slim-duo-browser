@@ -10,10 +10,11 @@ incremental work, not a commitment to implement every possible feature.
 Agreed on 2026-11-29, after the inline-script permissions PR merged. Track this
 follow-up work here rather than in a separate roadmap. The order below governs the
 next five tasks; the broader rankings below retain their existing context. Work starts
-from current main on `codex/tracker-playback-idle-refinements`. IDLE-01 and IDLE-02
-and HIDE-01 are implemented: all 511 JVM tests, ten emulator saved-action/input/playback
-tests, and debug, instrumentation and release builds passed. Thor/Pixel validation
-is pending for all three. MAL-01 and MEDIA-03 remain planned.
+from current main on `codex/tracker-playback-idle-refinements`. IDLE-01, IDLE-02,
+HIDE-01 and MAL-01 are implemented: all 516 JVM tests, six combined emulator
+completion/Browse/input/playback tests, and debug, instrumentation and release builds
+passed. The earlier main-browser saved-action regressions also passed. Thor/Pixel
+validation is pending for all four. MEDIA-03 remains planned.
 
 | Order | ID | Item | Scope and acceptance |
 | --- | --- | --- | --- |
