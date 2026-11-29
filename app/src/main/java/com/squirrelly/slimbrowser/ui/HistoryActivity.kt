@@ -130,27 +130,27 @@ open class HistoryActivity : AppCompatActivity() {
             val details = historyManager.getHistoryForDomain(domain)
             withContext(Dispatchers.Main) {
                 // Use a BottomSheetDialog for a cleaner, modern list view
-                val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this@HistoryActivity)
+                val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleContentSheetDialog(this@HistoryActivity)
                 
                 // Container Layout
-                val container = android.widget.LinearLayout(dialog.context).apply {
+                val container = android.widget.LinearLayout(this@HistoryActivity).apply {
                     orientation = android.widget.LinearLayout.VERTICAL
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     // setPadding(0, 32, 0, 0)
                 }
                 
                 // Header
-                val header = TextView(dialog.context).apply {
+                val header = TextView(this@HistoryActivity).apply {
                     text = domain
                     textSize = 20f
                     setTypeface(null, android.graphics.Typeface.BOLD)
-                    setTextColor(android.graphics.Color.WHITE)
+                    setTextColor(getColorFromAttr(android.R.attr.textColorPrimary))
                     setPadding(48, 48, 48, 24)
                 }
                 container.addView(header)
                 
                 // RecyclerView
-                val rv = RecyclerView(dialog.context)
+                val rv = RecyclerView(this@HistoryActivity)
                 rv.layoutManager = LinearLayoutManager(this@HistoryActivity)
                 rv.adapter = PageAdapter(details) { url ->
                     val isIncog = getIntent().getBooleanExtra("is_incognito", false)
@@ -298,7 +298,7 @@ open class HistoryActivity : AppCompatActivity() {
                 val tv = TextView(parent.context).apply {
                     textSize = 14f
                     setTypeface(null, android.graphics.Typeface.BOLD)
-                    setTextColor(android.graphics.Color.LTGRAY)
+                    setTextColor(getColorFromAttr(android.R.attr.textColorSecondary))
                     setPadding(16, 24, 16, 8)
                     layoutParams = ViewGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                     // Add chevron to end

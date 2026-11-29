@@ -674,7 +674,7 @@ class SettingsContent(
     }
 
     private fun showSiteControls(site: SiteKey, tabId: String?) {
-        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleContentSheetDialog(this)
         val targetPage = BrowserPageContext(tabId, site.origin)
         val controls = SiteControlsView(dialog.context, owner, privacyProfile) {
             if (tabId != null) {

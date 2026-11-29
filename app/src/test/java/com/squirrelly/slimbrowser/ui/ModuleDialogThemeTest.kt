@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder
 import com.squirrelly.slimbrowser.ui.bottomscreen.moduleDialogContext
 import com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog
+import com.squirrelly.slimbrowser.ui.bottomscreen.moduleContentSheetDialog
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -18,6 +19,25 @@ import org.robolectric.annotation.Config
 class ModuleDialogThemeTest {
     @Test @Config(qualifiers = "notnight") fun lightModeDialogsHaveReadableCustomContent() = checkTheme()
     @Test @Config(qualifiers = "night") fun darkModeDialogsHaveReadableCustomContent() = checkTheme()
+    @Test @Config(qualifiers = "notnight") fun lightContentSheetsRetainOriginalTheme() = checkContentTheme()
+    @Test @Config(qualifiers = "night") fun darkContentSheetsRetainOriginalTheme() = checkContentTheme()
+    private fun checkContentTheme() {
+        val host = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+        try {
+            val context = android.view.ContextThemeWrapper(host.get(), com.squirrelly.slimbrowser.R.style.Theme_SlimBrowser)
+            val original = com.google.android.material.bottomsheet.BottomSheetDialog(context)
+            val content = moduleContentSheetDialog(context)
+            for (attr in listOf(android.R.attr.windowIsFloating, android.R.attr.colorBackground,
+                android.R.attr.textColorPrimary, com.google.android.material.R.attr.colorSurface)) {
+                val expected = android.util.TypedValue(); val actual = android.util.TypedValue()
+                assertTrue(original.context.theme.resolveAttribute(attr, expected, true))
+                assertTrue(content.context.theme.resolveAttribute(attr, actual, true))
+                assertEquals("Content sheet must retain attribute $attr", expected.data, actual.data)
+                assertEquals(expected.resourceId, actual.resourceId)
+            }
+            original.dismiss(); content.dismiss()
+        } finally { host.pause().stop().destroy() }
+    }
     private fun checkTheme() {
         val host = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         try {

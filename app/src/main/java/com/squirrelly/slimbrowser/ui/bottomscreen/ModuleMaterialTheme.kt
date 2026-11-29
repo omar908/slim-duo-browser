@@ -119,6 +119,10 @@ internal fun moduleDialogContext(context: Context): Context =
 internal fun moduleSheetDialog(context: Context) =
     com.google.android.material.bottomsheet.BottomSheetDialog(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
 
+/** Content hosts keep the caller's original bottom-sheet theme; never apply the popup overlay. */
+internal fun moduleContentSheetDialog(context: Context) =
+    com.google.android.material.bottomsheet.BottomSheetDialog(context)
+
 internal fun moduleAlertBuilder(context: Context): MaterialAlertDialogBuilder {
     val density = context.resources.displayMetrics.density
     val border = density.toInt().coerceAtLeast(1)

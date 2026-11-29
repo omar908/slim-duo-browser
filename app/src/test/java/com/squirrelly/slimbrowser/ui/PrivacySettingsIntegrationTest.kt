@@ -57,6 +57,18 @@ class PrivacySettingsIntegrationTest {
             button.performClick()
             val dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog()
             assertNotNull(dialog.findViewById<View>(R.id.privacy_adblock_mode))
+            val content = SettingsActivity::class.java.getDeclaredField("content").apply { isAccessible = true }
+                .get(controller.get()) as SettingsContent
+            val original = com.google.android.material.bottomsheet.BottomSheetDialog(content)
+            for (attr in listOf(android.R.attr.windowIsFloating, android.R.attr.colorBackground,
+                com.google.android.material.R.attr.colorSurface)) {
+                val expected = android.util.TypedValue(); val actual = android.util.TypedValue()
+                original.context.theme.resolveAttribute(attr, expected, true)
+                dialog.context.theme.resolveAttribute(attr, actual, true)
+                assertEquals("Site controls must keep its original sheet theme", expected.data, actual.data)
+                assertEquals(expected.resourceId, actual.resourceId)
+            }
+            original.dismiss()
             dialog.dismiss()
         } finally { controller.pause().stop().destroy() }
     }

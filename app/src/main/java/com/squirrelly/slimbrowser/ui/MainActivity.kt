@@ -2037,7 +2037,7 @@ open class MainActivity : AppCompatActivity() {
             moduleSheetHost?.selectModule(bottomScreenViewModel.selectedModuleId)
             return
         }
-        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleContentSheetDialog(this)
         if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog.window?.decorView?.setViewTreeLifecycleOwner(this)
         val toolsContext = SettingsUi.context(dialog.context)
