@@ -34,6 +34,16 @@ class SettingsModuleIntegrationTest {
             activity.findViewById<View>(R.id.btnPanelSettings).performClick()
             val sheet = sheet(activity)
             assertTrue(sheet.isShowing)
+            val original = BottomSheetDialog(activity)
+            for (attr in listOf(android.R.attr.windowIsFloating, android.R.attr.colorBackground,
+                com.google.android.material.R.attr.colorSurface)) {
+                val expected = android.util.TypedValue(); val actual = android.util.TypedValue()
+                original.context.theme.resolveAttribute(attr, expected, true)
+                sheet.context.theme.resolveAttribute(attr, actual, true)
+                assertEquals("Module host must keep original sheet theme", expected.data, actual.data)
+                assertEquals(expected.resourceId, actual.resourceId)
+            }
+            original.dismiss()
             assertNull("Settings must not navigate to another Activity", shadowOf(activity).nextStartedActivity)
             assertNotNull(sheet.findViewById<View>(R.id.switchEnableAdBlock))
             sheet.findViewById<View>(R.id.settings_site_tab)!!.performClick()

@@ -32,7 +32,7 @@ class SettingsContent(
     private val onSettingsChanged: () -> Unit = {}
 ) : ContextWrapper(SettingsUi.context(context)), AutoCloseable {
     val view: View = android.view.LayoutInflater.from(this).inflate(R.layout.activity_settings, null, false)
-    private val layoutInflater get() = android.view.LayoutInflater.from(this)
+    private val popupContext get() = com.squirrelly.slimbrowser.ui.bottomscreen.moduleDialogContext(this)
     private val dialogs = mutableSetOf<android.app.Dialog>()
     private var closed = false
     private val observer = object : DefaultLifecycleObserver {
@@ -142,10 +142,10 @@ class SettingsContent(
         contentDefaults.setOnClickListener {
             val types = ControlledContent.values()
             val labels = listOf(R.string.privacy_content_script, R.string.privacy_content_frame, R.string.privacy_content_font, R.string.privacy_content_media)
-            androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_content_defaults)
+            com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this).setTitle(R.string.privacy_content_defaults)
                 .setItems(types.mapIndexed { index, type -> "${getString(labels[index])}: ${privacyProfile.store.snapshot.global.permission(type)}" }.toTypedArray()) { _, index ->
                     val type = types[index]
-                    androidx.appcompat.app.AlertDialog.Builder(this).setTitle(getString(labels[index]))
+                    com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this).setTitle(getString(labels[index]))
                         .setItems(arrayOf(getString(R.string.privacy_permission_allow), getString(R.string.privacy_permission_block))) { _, choice ->
                             try { privacyProfile.setContentDefault(type, if (choice == 0) ContentPermission.ALLOW else ContentPermission.BLOCK) }
                             catch (_: RuntimeException) { Toast.makeText(this, R.string.privacy_edit_error, Toast.LENGTH_LONG).show() }
@@ -165,7 +165,7 @@ class SettingsContent(
         findViewById<View>(R.id.btnSavedSitePolicies).setOnClickListener {
             val sites = privacyProfile.store.snapshot.sites.filterValues { it != SiteContentPolicy() }.keys.sortedBy { it.origin }
             if (sites.isEmpty()) Toast.makeText(this, R.string.privacy_no_saved_sites, Toast.LENGTH_SHORT).show()
-            else androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_saved_sites)
+            else com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this).setTitle(R.string.privacy_saved_sites)
                 .setItems(sites.map { it.origin }.toTypedArray()) { _, index ->
                     val target = sites[index]
                     val current = page.value
@@ -244,7 +244,7 @@ class SettingsContent(
 
         // Clear Blocklist
         findViewById<Button>(R.id.btnClearBlocklist).setOnClickListener {
-            androidx.appcompat.app.AlertDialog.Builder(this)
+            com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
                 .setTitle("Clear AdBlock Rules?")
                 .setMessage("This will remove all downloaded blocklists and clear the browser cache to ensure changes take effect.")
                 .setPositiveButton("Clear") { _, _ ->
@@ -272,12 +272,12 @@ class SettingsContent(
 
         findViewById<Button>(R.id.btnRequestTrace).setOnClickListener { showRequestTrace() }
         findViewById<Button>(R.id.btnFilteringLicenses).setOnClickListener {
-            val text = TextView(this).apply {
+            val text = TextView(popupContext).apply {
                 setTextIsSelectable(true); setPadding(24, 12, 24, 12)
                 text = assets.open("filtering-notices.txt").bufferedReader().use { it.readText() }
             }
-            androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Filtering engine licenses")
-                .setView(android.widget.ScrollView(this).apply { addView(text) })
+            com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this).setTitle("Filtering engine licenses")
+                .setView(android.widget.ScrollView(popupContext).apply { addView(text) })
                 .setPositiveButton(android.R.string.ok, null).showOwned()
         }
         filterUpdater = com.squirrelly.slimbrowser.network.FilterUpdateClient(this,
@@ -296,8 +296,8 @@ class SettingsContent(
     }
 
     private fun showManageSourcesDialog() {
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_adblock_sources, null)
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
+        val view = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.dialog_adblock_sources, null)
         dialog.setContentView(view)
 
         val btnAdd = view.findViewById<Button>(R.id.btnAddAdBlockSource)
@@ -313,7 +313,7 @@ class SettingsContent(
         rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
         rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<AdBlockViewHolder>() {
             override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): AdBlockViewHolder {
-                val itemView = layoutInflater.inflate(R.layout.item_adblock_source, parent, false)
+                val itemView = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.item_adblock_source, parent, false)
                 return AdBlockViewHolder(itemView)
             }
 
@@ -357,7 +357,7 @@ class SettingsContent(
                     holder.btnDelete.visibility = View.VISIBLE
                     holder.btnDelete.isEnabled = !changingSources
                     holder.btnDelete.setOnClickListener {
-                        androidx.appcompat.app.AlertDialog.Builder(this@SettingsContent)
+                        com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this@SettingsContent)
                             .setTitle("Remove Source?")
                             .setMessage(source.url)
                             .setPositiveButton("Remove") { _, _ ->
@@ -387,11 +387,11 @@ class SettingsContent(
     }
 
     private fun showAddSourceDialog() {
-        val input = android.widget.EditText(this)
+        val input = android.widget.EditText(popupContext)
         input.hint = "https://example.com/hosts.txt"
         input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
 
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
             .setTitle("Add Host Source URL")
             .setView(input)
             .setPositiveButton("Add") { _, _ ->
@@ -432,8 +432,8 @@ class SettingsContent(
         filterUpdater.update()
     }
     private fun showDnsSelectionDialog() {
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_dns_selection, null)
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
+        val view = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.dialog_dns_selection, null)
         dialog.setContentView(view)
 
         val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDnsProviders)
@@ -443,7 +443,7 @@ class SettingsContent(
         rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
         rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<DnsViewHolder>() {
             override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): DnsViewHolder {
-                val itemView = layoutInflater.inflate(R.layout.item_dns_provider, parent, false)
+                val itemView = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.item_dns_provider, parent, false)
                 return DnsViewHolder(itemView)
             }
 
@@ -509,7 +509,7 @@ class SettingsContent(
     }
 
     private fun showCustomDnsDialog() {
-        val input = android.widget.EditText(this)
+        val input = android.widget.EditText(popupContext)
         input.hint = "https://example.com/dns-query"
         input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
 
@@ -518,7 +518,7 @@ class SettingsContent(
             input.setText(current.url)
         }
 
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
             .setTitle("Custom DoH URL")
             .setView(input)
             .setPositiveButton("Save") { _, _ ->
@@ -536,7 +536,7 @@ class SettingsContent(
 
     private fun showRestartNotice() {
         refreshUI()
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
             .setTitle("Apply Changes?")
             .setMessage("DNS changes require a restart to ensure all network traffic is routed correctly. Restart now?")
             .setPositiveButton("Restart Now") { _, _ ->
@@ -621,11 +621,11 @@ class SettingsContent(
                     "noScript=${it.noScript?.permission ?: "-"} policySource=${it.noScript?.source ?: "-"} contentReason=${it.noScript?.reason ?: "-"}")
             }
         }
-        val text = TextView(this).apply {
+        val text = TextView(popupContext).apply {
             this.text = report; setTextIsSelectable(true); setPadding(24, 12, 24, 12)
         }
-        androidx.appcompat.app.AlertDialog.Builder(this).setTitle("Request trace")
-            .setView(android.widget.ScrollView(this).apply { addView(text) })
+        com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this).setTitle("Request trace")
+            .setView(android.widget.ScrollView(popupContext).apply { addView(text) })
             .setPositiveButton(if (snapshot.recording) "Stop capture" else "Start new capture") { _, _ ->
                 if (snapshot.recording) trace.stop() else trace.start()
             }
@@ -653,7 +653,7 @@ class SettingsContent(
     private fun showCspScriptCheck(documentStart: Boolean = false) {
         cspProbeDialog?.dismiss()
         val column = android.widget.LinearLayout(this).apply { orientation = android.widget.LinearLayout.VERTICAL; setPadding(24, 12, 24, 12) }
-        val result = TextView(this).apply {
+        val result = TextView(popupContext).apply {
             id = R.id.privacy_csp_result
             text = getString(R.string.privacy_csp_check_running)
             setTextIsSelectable(true)
@@ -665,8 +665,8 @@ class SettingsContent(
         val probe: ScriptPolicyProbe = if (documentStart) DocumentStartCspProbe(this, complete) else CspScriptProbe(this, complete)
         cspProbe = probe
         column.addView(probe.view, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT, (140 * resources.displayMetrics.density).toInt()))
-        cspProbeDialog = androidx.appcompat.app.AlertDialog.Builder(this).setTitle(if (documentStart) R.string.privacy_document_start_check else R.string.privacy_csp_check)
-            .setView(android.widget.ScrollView(this).apply { addView(column) }).setPositiveButton(android.R.string.ok, null).create().also { dialog ->
+        cspProbeDialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this).setTitle(if (documentStart) R.string.privacy_document_start_check else R.string.privacy_csp_check)
+            .setView(android.widget.ScrollView(popupContext).apply { addView(column) }).setPositiveButton(android.R.string.ok, null).create().also { dialog ->
                 dialog.setOnDismissListener { probe.close(); if (cspProbe === probe) { cspProbe = null; cspProbeDialog = null } }
                 dialog.showOwned()
             }
@@ -674,7 +674,7 @@ class SettingsContent(
     }
 
     private fun showSiteControls(site: SiteKey, tabId: String?) {
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleContentSheetDialog(this)
         val targetPage = BrowserPageContext(tabId, site.origin)
         val controls = SiteControlsView(dialog.context, owner, privacyProfile) {
             if (tabId != null) {
@@ -725,13 +725,13 @@ class SettingsContent(
 
     private fun showModuleDisplaySettings() {
         val preferences = ModuleDisplayPreferences(this)
-        val column = android.widget.LinearLayout(this).apply {
+        val column = android.widget.LinearLayout(popupContext).apply {
             orientation = android.widget.LinearLayout.VERTICAL
             val padding = (16 * resources.displayMetrics.density).toInt()
             setPadding(padding, 0, padding, padding)
         }
         fun heading(label: Int) {
-            column.addView(TextView(this).apply {
+            column.addView(TextView(popupContext).apply {
                 setText(label)
                 textSize = 18f
                 setTypeface(typeface, android.graphics.Typeface.BOLD)
@@ -739,7 +739,7 @@ class SettingsContent(
             })
         }
         fun toggle(label: Int, checked: Boolean, onChange: (Boolean) -> Unit) =
-            com.google.android.material.switchmaterial.SwitchMaterial(this).apply {
+            com.google.android.material.switchmaterial.SwitchMaterial(popupContext).apply {
                 setText(label)
                 minHeight = (48 * resources.displayMetrics.density).toInt()
                 isChecked = checked
@@ -747,11 +747,11 @@ class SettingsContent(
                 column.addView(this)
             }
         fun <T> choices(label: Int, options: List<T>, current: () -> T, set: (T) -> Unit, format: (T) -> String) {
-            column.addView(TextView(this).apply { setText(label) })
-            column.addView(android.widget.Spinner(this).apply {
+            column.addView(TextView(popupContext).apply { setText(label) })
+            column.addView(android.widget.Spinner(popupContext).apply {
                 contentDescription = getString(label)
                 minimumHeight = (48 * resources.displayMetrics.density).toInt()
-                adapter = android.widget.ArrayAdapter(this@SettingsContent,
+                adapter = android.widget.ArrayAdapter(popupContext,
                     android.R.layout.simple_spinner_dropdown_item, options.map(format))
                 setSelection(options.indexOf(current()))
                 onItemSelectedListener = object : android.widget.AdapterView.OnItemSelectedListener {
@@ -772,7 +772,7 @@ class SettingsContent(
             { preferences.method }, { preferences.method = it }, { getString(it.labelRes()) })
         toggle(R.string.bottom_screen_battery_accept_positive, preferences.positiveCurrent) { preferences.positiveCurrent = it }
         heading(R.string.settings_module_idle)
-        column.addView(TextView(this).apply { setText(R.string.settings_module_idle_help) })
+        column.addView(TextView(popupContext).apply { setText(R.string.settings_module_idle_help) })
         fun idleTimeoutLabel(seconds: Int): String =
             when {
                 seconds == ModuleDisplayPreferences.FOLLOW_BOTTOM -> getString(R.string.settings_module_idle_follow_bottom)
@@ -800,9 +800,9 @@ class SettingsContent(
         column.removeView(idleClock)
         column.addView(idleClock, column.indexOfChild(idleSeconds))
         toggle(R.string.settings_module_idle_battery, preferences.idleBattery) { preferences.idleBattery = it }
-        androidx.appcompat.app.AlertDialog.Builder(this)
+        com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
             .setTitle(R.string.settings_module_display)
-            .setView(androidx.core.widget.NestedScrollView(this).apply { addView(column) })
+            .setView(androidx.core.widget.NestedScrollView(popupContext).apply { addView(column) })
             .setPositiveButton(android.R.string.ok, null)
             .showOwned()
     }

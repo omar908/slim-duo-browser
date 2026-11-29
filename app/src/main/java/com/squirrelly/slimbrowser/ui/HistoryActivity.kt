@@ -14,7 +14,7 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import android.app.AlertDialog
+import androidx.appcompat.app.AlertDialog
 
 open class HistoryActivity : AppCompatActivity() {
 
@@ -130,7 +130,7 @@ open class HistoryActivity : AppCompatActivity() {
             val details = historyManager.getHistoryForDomain(domain)
             withContext(Dispatchers.Main) {
                 // Use a BottomSheetDialog for a cleaner, modern list view
-                val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this@HistoryActivity)
+                val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleContentSheetDialog(this@HistoryActivity)
                 
                 // Container Layout
                 val container = android.widget.LinearLayout(this@HistoryActivity).apply {
@@ -200,7 +200,7 @@ open class HistoryActivity : AppCompatActivity() {
             
             holder.btnDelete.setOnClickListener {
                 // Confirmation Dialog
-                val dialog = AlertDialog.Builder(holder.itemView.context)
+                val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(holder.itemView.context)
                     .setTitle("Delete History?")
                     .setMessage("Are you sure you want to delete all history for ${item.domain}?")
                     .setPositiveButton("Delete") { _, _ ->
@@ -212,11 +212,6 @@ open class HistoryActivity : AppCompatActivity() {
                     }
                     .setNegativeButton("Cancel", null)
                     .create()
-                
-                dialog.setOnShowListener {
-                    dialog.getButton(AlertDialog.BUTTON_POSITIVE).setTextColor(android.graphics.Color.WHITE)
-                    dialog.getButton(AlertDialog.BUTTON_NEGATIVE).setTextColor(android.graphics.Color.WHITE)
-                }
                 dialog.show()
             }
         }

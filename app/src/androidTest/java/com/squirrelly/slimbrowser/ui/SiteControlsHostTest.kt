@@ -27,6 +27,185 @@ class SiteControlsHostTest {
     @get:Rule val rule = ActivityTestRule(MainActivity::class.java)
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private fun main(action: () -> Unit) = instrumentation.runOnMainSync(action)
+    @Test fun inspectorReservesTopContentAndRootSelectionCanReturnOrCancelWithoutReopening() {
+        val loaded = java.util.concurrent.CountDownLatch(1)
+        lateinit var web: android.webkit.WebView
+        lateinit var controller: ElementInspectorController
+        val dialogField = ElementInspectorController::class.java.getDeclaredField("dialog").apply { isAccessible = true }
+        val busy = ElementInspectorController::class.java.getDeclaredField("busy").apply { isAccessible = true }
+        fun dialog() = dialogField.get(controller) as? AlertDialog
+        fun waitFor(condition: () -> Boolean) {
+            repeat(200) { var ready = false; main { ready = condition() }; if (ready) return; Thread.sleep(25) }
+            fail("Inspector UI did not reach the expected state")
+        }
+        main {
+            web = rule.activity.findViewById(R.id.webView)
+            web.settings.javaScriptEnabled = true
+            web.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldInterceptRequest(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest) =
+                    android.webkit.WebResourceResponse("text/html", "UTF-8", java.io.ByteArrayInputStream(
+                        "<html><meta name='viewport' content='width=device-width,initial-scale=1'><body><div id='banner' style='position:fixed;top:0;left:0;width:100%;height:60px'>Top banner</div></body></html>".toByteArray()))
+                override fun onPageFinished(view: android.webkit.WebView, url: String?) { loaded.countDown() }
+            }
+            web.loadUrl("https://inspector-ui.example.invalid/page")
+        }
+        assertTrue(loaded.await(15, java.util.concurrent.TimeUnit.SECONDS))
+        main {
+            controller = ElementInspectorController(rule.activity, web, rule.activity.findViewById(R.id.container),
+                reserveToolbar = rule.activity::reserveInspectorToolbar)
+            controller.start()
+        }
+        try {
+            waitFor { !busy.getBoolean(controller) && (rule.activity.findViewById<View>(R.id.inspector_toolbar)?.height ?: 0) > 0 }
+            instrumentation.waitForIdleSync()
+            main {
+                val bar = rule.activity.findViewById<View>(R.id.inspector_toolbar)
+                val barPos = IntArray(2); val pagePos = IntArray(2)
+                bar.getLocationOnScreen(barPos); web.getLocationOnScreen(pagePos)
+                assertTrue("Toolbar must leave the top banner selectable", barPos[1] + bar.height <= pagePos[1])
+                val picker = rule.activity.findViewById<View>(R.id.inspector_picker)
+                val now = android.os.SystemClock.uptimeMillis()
+                for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                    val event = android.view.MotionEvent.obtain(now, now, action, picker.width / 2f, 8f, 0)
+                    picker.dispatchTouchEvent(event); event.recycle()
+                }
+            }
+            waitFor { dialog() != null && !busy.getBoolean(controller) }
+            repeat(2) {
+                main { dialog()!!.findViewById<View>(R.id.inspector_parent_button)!!.performClick() }
+                waitFor { dialog() != null && !busy.getBoolean(controller) }
+            }
+            main {
+                assertFalse(dialog()!!.findViewById<View>(R.id.inspector_parent_button)!!.isEnabled)
+                assertTrue(dialog()!!.findViewById<View>(R.id.inspector_previous_button)!!.isEnabled)
+                dialog()!!.findViewById<View>(R.id.inspector_previous_button)!!.performClick()
+            }
+            waitFor { dialog() != null && !busy.getBoolean(controller) }
+            main { dialog()!!.cancel() }
+            instrumentation.waitForIdleSync()
+            main { assertFalse(controller.active); assertNull(dialog()) }
+            // A queued Technical cancellation must not reopen Details after close.
+            main { controller.start() }
+            waitFor { !busy.getBoolean(controller) }
+            main {
+                ElementInspectorController::class.java.getDeclaredMethod("technical").apply { isAccessible = true }.invoke(controller)
+                dialog()!!.cancel(); controller.close()
+            }
+            instrumentation.waitForIdleSync()
+            main {
+                assertFalse(controller.active); assertNull(dialog())
+                assertNull(rule.activity.findViewById<View>(R.id.inspector_toolbar))
+                assertEquals("https://inspector-ui.example.invalid/page", web.url)
+            }
+        } finally { main { controller.close() } }
+    }
+    @Test fun savedHideConfirmationRechecksTheCurrentSelectedElement() {
+        var supported = false; main { supported = DocumentStartCsp.available() }
+        org.junit.Assume.assumeTrue(supported)
+        val loaded = java.util.concurrent.CountDownLatch(1)
+        lateinit var web: android.webkit.WebView
+        lateinit var controller: ElementInspectorController
+        var saved: SavedHideRule? = null
+        var storedRules = emptyList<SavedHideRule>()
+        var rejectSave = false
+        var saveCalls = 0
+        val dialogField = ElementInspectorController::class.java.getDeclaredField("dialog").apply { isAccessible = true }
+        fun dialog() = dialogField.get(controller) as? AlertDialog
+        fun waitFor(condition: () -> Boolean) {
+            repeat(200) { var ready = false; main { ready = condition() }; if (ready) return; Thread.sleep(25) }
+            fail("Inspector UI did not reach the expected state")
+        }
+        fun clickSave() {
+            main { dialog()!!.findViewById<View>(R.id.inspector_save_button)!!.performClick() }
+            waitFor { dialog()?.getButton(AlertDialog.BUTTON_POSITIVE)?.text == rule.activity.getString(R.string.inspector_save_reload) }
+        }
+        main {
+            web = rule.activity.findViewById(com.squirrelly.slimbrowser.R.id.webView)
+            web.settings.javaScriptEnabled = true
+            web.webViewClient = object : android.webkit.WebViewClient() {
+                override fun shouldInterceptRequest(view: android.webkit.WebView?, request: android.webkit.WebResourceRequest) =
+                    android.webkit.WebResourceResponse("text/html", "UTF-8", java.io.ByteArrayInputStream(
+                        "<html><head><meta name='viewport' content='width=device-width,initial-scale=1'></head><body style='overflow:hidden'><div id='target' style='position:fixed;inset:0'>Prompt</div></body></html>".toByteArray()))
+                override fun onPageFinished(view: android.webkit.WebView, url: String?) { loaded.countDown() }
+            }
+            web.loadUrl("https://save-ui.example.invalid/page")
+        }
+        assertTrue(loaded.await(15, java.util.concurrent.TimeUnit.SECONDS))
+        main {
+            controller = ElementInspectorController(rule.activity, web, rule.activity.findViewById(R.id.container),
+                reserveToolbar = rule.activity::reserveInspectorToolbar, savedHides = { storedRules }) { site, candidate, restore ->
+                saveCalls++
+                if (rejectSave) throw IllegalArgumentException("Simulated storage limit")
+                assertEquals("https://save-ui.example.invalid", site.origin); assertTrue(restore); saved = candidate
+            }
+            MainActivity::class.java.getDeclaredField("elementInspector").apply { isAccessible = true }.set(rule.activity, controller)
+            controller.start()
+        }
+        try {
+            val busy = ElementInspectorController::class.java.getDeclaredField("busy").apply { isAccessible = true }
+            waitFor { !busy.getBoolean(controller) && (rule.activity.findViewById<View>(R.id.inspector_picker)?.height ?: 0) > 0 }
+            main {
+                val picker = rule.activity.findViewById<View>(R.id.inspector_picker)
+                val now = android.os.SystemClock.uptimeMillis()
+                for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                    val event = android.view.MotionEvent.obtain(now, now, action, picker.width / 2f, picker.height / 2f, 0)
+                    picker.dispatchTouchEvent(event); event.recycle()
+                }
+            }
+            waitFor { dialog()?.findViewById<View>(R.id.inspector_save_button)?.isEnabled == true }
+            // Actual injected input at the visible center, not performClick(), catches dialog hit-region errors.
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.inspector_hide_button))
+                .perform(androidx.test.espresso.action.ViewActions.click())
+            waitFor { !busy.getBoolean(controller) && dialog()?.findViewById<View>(R.id.inspector_save_button)?.isEnabled == true }
+            val hidden = java.util.concurrent.CountDownLatch(1)
+            var wasHidden = false
+            main { web.evaluateJavascript("getComputedStyle(document.getElementById('target')).display==='none'") { wasHidden = it == "true"; hidden.countDown() } }
+            assertTrue(hidden.await(5, java.util.concurrent.TimeUnit.SECONDS)); assertTrue("Visible button center must trigger Hide", wasHidden)
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.inspector_repair_button))
+                .perform(androidx.test.espresso.action.ViewActions.click())
+            waitFor { !busy.getBoolean(controller) && dialog()?.findViewById<View>(R.id.inspector_save_button)?.isEnabled == true }
+            val unlocked = java.util.concurrent.CountDownLatch(1)
+            var wasUnlocked = false
+            main { web.evaluateJavascript("getComputedStyle(document.body).overflowY==='auto'") { wasUnlocked = it == "true"; unlocked.countDown() } }
+            assertTrue(unlocked.await(5, java.util.concurrent.TimeUnit.SECONDS)); assertTrue("Visible button center must trigger Unlock", wasUnlocked)
+            androidx.test.espresso.Espresso.onView(androidx.test.espresso.matcher.ViewMatchers.withId(R.id.inspector_keep_interaction))
+                .perform(androidx.test.espresso.action.ViewActions.click())
+            clickSave()
+            assertNull(saved)
+            val changed = java.util.concurrent.CountDownLatch(1)
+            main { web.evaluateJavascript("document.getElementById('target').id='changed';") { changed.countDown() } }
+            assertTrue(changed.await(5, java.util.concurrent.TimeUnit.SECONDS))
+            main { dialog()!!.getButton(AlertDialog.BUTTON_POSITIVE).performClick() }
+            instrumentation.waitForIdleSync()
+            waitFor { !busy.getBoolean(controller) }
+            main { assertNull("A changed selection must not save the stale selector", saved) }
+            main { ElementInspectorController::class.java.getDeclaredMethod("details").apply { isAccessible = true }.invoke(controller) }
+            clickSave()
+            main { dialog()!!.getButton(AlertDialog.BUTTON_POSITIVE).performClick() }
+            waitFor { saved != null }
+            main { assertEquals(listOf("div#changed"), saved!!.path) }
+            main { ElementInspectorController::class.java.getDeclaredMethod("details").apply { isAccessible = true }.invoke(controller) }
+            clickSave()
+            // Capacity can change while confirmation is open: reject without invoking storage or losing the inspector.
+            main {
+                storedRules = (1..SavedElementHides.MAX_HIDES_PER_ORIGIN).map { SavedHideRule.from(listOf("div#saved$it"))!! }
+                saved = null
+                dialog()!!.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            waitFor { dialog()?.findViewById<View>(R.id.inspector_save_button)?.isEnabled == false }
+            main { assertNull(saved); assertTrue(controller.active) }
+            main {
+                storedRules = storedRules.dropLast(1)
+                rejectSave = true
+                ElementInspectorController::class.java.getDeclaredMethod("details").apply { isAccessible = true }.invoke(controller)
+            }
+            clickSave()
+            var callsBeforeFailure = 0
+            main { callsBeforeFailure = saveCalls; dialog()!!.getButton(AlertDialog.BUTTON_POSITIVE).performClick() }
+            waitFor { saveCalls > callsBeforeFailure && !busy.getBoolean(controller) }
+            main { assertTrue(controller.active); assertNull(saved) }
+        } finally { main { controller.close() } }
+    }
 
     @Test fun customScriptHostDraftRequiresConfirmationAndResetClearsSelection() {
         var supported = false

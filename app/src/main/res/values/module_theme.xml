@@ -32,9 +32,24 @@
         <item name="android:layout_marginBottom">4dp</item>
     </style>
     <style name="ThemeOverlay.SlimBrowser.ModuleAlert" parent="ThemeOverlay.SlimBrowser.MaterialAlert">
+        <item name="colorSurface">#000000</item>
+        <item name="colorSurfaceVariant">#000000</item>
+        <item name="android:colorBackground">#000000</item>
+        <item name="android:colorBackgroundFloating">#000000</item>
+        <item name="android:textColor">#FFFFFF</item>
+        <item name="android:textColorHint">#D2D6DE</item>
+        <item name="android:textColorTertiary">#D2D6DE</item>
+        <item name="colorOnSurfaceVariant">#D2D6DE</item>
+        <item name="bottomSheetStyle">@style/Widget.SlimBrowser.DialogSheet</item>
+        <item name="colorOnPrimary">#072C63</item>
+        <item name="elevationOverlayEnabled">false</item>
         <item name="colorPrimary">#ACC7FF</item>
         <item name="colorOnSurface">#FFFFFF</item>
         <item name="android:textColorPrimary">#FFFFFF</item>
         <item name="android:textColorSecondary">#D2D6DE</item>
+    </style>
+    <style name="Widget.SlimBrowser.DialogSheet" parent="Widget.Material3.BottomSheet.Modal">
+        <item name="android:background">#000000</item>
+        <item name="backgroundTint">#000000</item>
     </style>
 </resources>

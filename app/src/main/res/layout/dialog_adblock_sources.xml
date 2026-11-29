@@ -22,7 +22,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="+ Add Custom Filter URL"
-        android:textColor="@color/settings_accent"
+        android:textColor="?attr/colorPrimary"
         android:layout_marginBottom="8dp"/>
 
     <androidx.recyclerview.widget.RecyclerView

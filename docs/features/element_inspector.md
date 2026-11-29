@@ -1,0 +1,93 @@
+# Main-page inspector and saved page actions
+
+An on-demand research tool for investigating Reddit's app prompt and other page overlays. This is separate from [CSP script permissions](main_browser_csp_prototype.md). Element hiding and unlocking page interaction are separate actions, each saved only by explicit confirmation. No built-in Reddit selectors or downloaded scriptlets are added. Browse is untouched.
+
+## Use
+
+Open the normal Settings module → Current site / Site controls → **Inspect an element on the top page**. It is available in release builds. On Pixel the sheet closes to expose the main page; on Thor the picker operates on the top page. Exit video fullscreen first. An HTTP(S) page and the existing WebView JavaScript permission are required; the tool never enables JavaScript or changes NoScript settings on its own. It can operate under restrictive CSP because the app runs its fixed inspector code through native WebView evaluation.
+
+1. Tap the visible prompt. A native cyan outline identifies the selection. The primary Details panel has fixed, separated action buttons; the long structural report is under **Technical** in a separate scrollable dialog.
+2. **Select containing element** moves outward, including from an accessible open shadow root to its host. **Child element** reverses those steps, including after reaching a protected root. Picking a new element starts a new selection history. HTML/body/head and other document-level plumbing cannot be hidden.
+3. **Hide selected element (preview)** temporarily sets its inline display property. A separate backdrop may need to be picked and hidden too. Removing the visible box alone may not release interaction locks. The hide operation is unchanged from the validated temporary prototype.
+4. **Unlock scrolling and taps (preview)** changes only blocking HTML/body overflow, pointer-events, touch-action and inert attributes. It does not blanket-disable event listeners, change fixed-position layouts, remove arbitrary classes or close native modal dialogs. This is independent of hiding a banner.
+5. **Test page** dismisses Details while leaving the toolbar active, so you can try scrolling and links. **Details** reopens the report, **Pick** selects again, and **Undo** restores preview edits.
+6. **Close** or system Back exits and restores previews. Starting navigation, reloading, switching tabs, leaving the Activity or destroying it also closes the controller. A page-hide listener restores edits before the document is cached or discarded. Previews alone do not save a rule.
+
+## Saving page actions
+
+Preview Hide and/or Unlock, then choose **Test page** to check scrolling and taps. Return through Details. If unlocking was necessary, check **Keep scrolling and taps unlocked for this site**, then choose **Save page actions and reload**. The checkbox is a draft until Save; simply previewing Unlock does not persist it. The confirmation separately names the hide selector and interaction setting. It checks the selection again, saves atomically and reloads. A supported selected hide and the optional interaction fix can be saved together; interaction repair can also be saved alone without a hide selector. Saving enables all saved actions for that exact HTTP(S) origin, including existing disabled rules.
+
+Saved actions stay active when inspection starts, so previously hidden overlays do not obstruct selection of remaining elements. **Reveal saved** explicitly pauses saved hides and interaction repair for baseline diagnosis; **Hide saved** resumes them. Close restores temporary previews and resumes any explicitly paused saved actions. Navigation stops both runtimes and restores owned changes before page caching; reloaded documents use current settings.
+
+Selectors use a bounded tag plus an ID/class combination, or a uniquely matching custom-element tag. Accessible open-shadow roots use a short chain of host/target selectors. The current selected element must uniquely match, and only supported simple selectors are accepted. Generic bare tags, document roots, main content roots, wildcard/complex selectors and arbitrary JavaScript are rejected. If no unique supported selector is available, a hide cannot be saved; try selecting a containing element. The interaction option can still be saved independently. IDs/classes can change when sites update, so persistence is not a guarantee of future matching.
+
+On reload, document-start registration applies only to the top document of enabled exact origins. A small MutationObserver batches changes (100 ms), hiding a rule only when each selector segment matches exactly one element. Zero or multiple matches are skipped; a previously hidden node is restored when its rule becomes ambiguous or no longer matches. Delayed/recreated nodes and already-discovered open-shadow roots are supported. Newly attached shadow roots without a later observable document change may require reload; closed shadows and iframe contents remain out of scope.
+
+By default only display properties are changed. The independent, default-off `restoreInteraction` setting reapplies the same supported HTML/body fixes as the working Unlock preview, including later re-locking. It does not change arbitrary descendant inert attributes, event handlers, fixed positioning or native modal state. It applies across that origin and can affect intentional dialogs; the checkbox, manager and save confirmation explain the scope. Existing saved hides migrate with this setting Off.
+
+Use **Settings → Current site → Saved page actions** to disable/enable the origin, remove individual hides, independently enable/disable saved interaction repair, or reset both kinds of action. Confirm reload. Undo affects the current temporary previews; Close resumes enabled saved settings. Disable/reset is the recovery path for a saved action. History restoration reloads experimental documents so current settings apply.
+
+Regular rules persist in a dedicated preferences file. Incognito inherits regular rules once when its profile starts, but private edits never write them and disappear when the private session ends. Limits are 256 rules per exact origin, 512 origins, four selector segments and a 512-character path budget, plus a 524,288-character combined rule-data budget (including disabled sites) and a 1,048,576-character compiled-script budget. Snapshots are defensive copies; failed validation or persistence does not partially apply a change. Unsupported document-start delivery reports unavailable rather than falling back to late injection. Registration targets only enabled exact origins; its frame guard prevents application in embedded documents. With no enabled rules the asset runtime is not read or registered. JavaScript must remain enabled at the WebView setting level; CSP restrictions are not relaxed.
+
+Ordinary page touch handling is restored outside picking mode; app edge-navigation gestures are suspended only while the inspector is active. Top-screen idle is paused during active inspection. Close remains available while an evaluation is pending.
+
+## Diagnostic and restoration boundaries
+
+The report under **Technical** includes the native canonical origin (no URL paths/queries), selected tag, bounded IDs/classes, rectangle, selected computed interaction styles, bounded ancestors and HTML/body properties. **Copy report** explicitly copies a sanitized report to the clipboard. No page text, input values, raw HTML, cookies, headers or script bodies are exported. IDs/classes can still identify page structure; reports are page-reported clues, not trusted enforcement telemetry. Native limits reject malformed/oversized results. No JavaScript-to-native interface or automatic upload is used.
+
+Each preview operation journals individual properties or the inert attribute in memory (at most 32 edits). Undo preserves other properties and skips changed values or detached elements instead of overwriting subsequent page changes. It restores the original property value/priority and removes newly created empty style attributes. A selected element that disappears is not replaced by a matching selector on another element. Async callbacks are scoped to the session and URL; old sessions cannot modify the new document. Reload remains a recovery option if the page changes state independently or reapplies its locks.
+
+The initial picker covers the main DOM and accessible open shadow roots. Selecting an iframe reports the iframe element, not its contents. Closed shadow roots, touch-listener discovery, native modal-dialog state and arbitrary layout locks are outside this prototype. Selecting or hiding a dialog does not imply that its modal behavior was removed. Pinch zoom, keyboard resizing and device-specific coordinate behavior need physical validation; re-pick after layout changes.
+
+## Validation gate
+
+JVM tests cover report sanitization/bounds, explicit main-page entry wiring and existing Settings/MainActivity/privacy behavior. Controlled WebView tests cover picking/parent selection, separate overlay/backdrop hiding, limited root repair, conflict-aware Undo, protected roots, Close, stale navigation, page-hide expiration, iframe boundaries and open-shadow selection. The fixture uses offline responses with publisher `script-src 'none'`.
+
+The initial temporary tool passed 311 selected JVM tests and 18 emulator instrumentation tests, plus debug/release builds. The new recovery-flow verification passed 320 selected JVM tests and 23 emulator tests. It includes actual injected center-point taps on Hide and Unlock, save-confirmation revalidation, persistent interaction-only actions, re-locking, private isolation, disable/reset, iframe/origin boundaries and pause/resume during inspection. Pixel device validation passed: the user confirmed correct button alignment and that saved hides and the scroll fix persist after reopening. Thor validation of these latest changes remains pending.
+
+### Thor / Pixel
+
+1. Load the Reddit page until the actual blocking prompt appears. Avoid whole-page NoScript disable for this inspection. Start the tool from Settings → Current site.
+2. Tap the prompt; check that the outline matches what you touched. Move to its containing element if needed. Copy a structural report before hiding it.
+3. Preview hiding, then test the page. Pick any remaining backdrop separately. If scrolling/taps remain blocked, inspect Details and try the supported root-lock repair. Record which step changes behavior.
+4. Copy the post-repair report too if a lock remains. Do not assume an unavailable repair means more script restriction is needed; native modality, page event handlers or another overlay may be involved.
+5. Verify Undo, Close/Back, reload and leaving/returning to the app. Confirm the toolbar is removed, previews recover, and normal gestures return. Check normal Browse, Playback and module switching remain unchanged.
+6. On Thor verify selection aligns on the top display; on Pixel verify the Settings sheet closes and does not intercept the picker. Report any offsets at normal or pinch zoom. In incognito, confirm nothing persists across session closure.
+
+The Pixel follow-up reported that hiding alone did not consistently restore scrolling, the native Details buttons felt offset, and the Unlock preview worked but could not be retained. This prompted separate persistent interaction repair, pausing saved actions during inspection, and fixed primary action geometry. No webpage coordinate adjustment was made for the reported native-button issue. The user subsequently confirmed that the revised buttons align correctly on Pixel.
+
+Initial user validation found that hiding the first element restored Reddit scrolling and a second hide removed the banner. The later Pixel report found hiding insufficient but confirmed the Unlock preview worked. The hide operation did not change; saving/reloading had not preserved any temporary interaction repair, and active saved rules could change what was available for selection. The recovery flow initially paused saved actions while inspecting and added a separately confirmed persistent interaction option instead of implicitly treating hiding and unlocking as equivalent.
+
+### Saved-hide device test
+
+1. Preview Hide and Unlock as needed, Test page, then return to Details. Check Keep scrolling and taps unlocked if the Unlock preview was required. Choose Save page actions and reload, reviewing both actions in confirmation.
+2. If the banner remains, select/preview it and save that second hide. Verify both effects return after reload, later navigation on the same origin and a full normal-browser restart.
+3. Test **Saved page actions** disable, enable, individual removal, interaction repair toggle and reset. Confirm other intentional dialogs and page actions still work. Confirm Browse is unchanged.
+4. Test Cancel on the save confirmation; it must not save. Confirm private edits do not change regular saved hides.
+5. If Save is unavailable, or a rule stops matching, report the structural diagnostic and selector shown. The tool skips ambiguous matches rather than guessing or broadening the hide.
+
+Earlier saved-hide verification passed 317 JVM and 21 emulator tests; the revised flow passed the expanded suite above and debug/release builds. On November 28, 2026, the user confirmed on Pixel that the buttons align correctly and saved hides and the scroll fix persist after reopening. This validates that tested Reddit recovery flow on Pixel, not all Reddit variants or sites. No additional device/provider version was supplied. Thor testing of the latest saved-action and layout changes remains outstanding.
+
+## Inspector usability follow-up
+
+The native toolbar now reserves space above the WebView rather than covering webpage content. Top-fixed banners remain available to the picker. Parent selection has a bounded child-selection history, and a new pick clears that history. Cancel/Close clear dialog listeners and session state before dismissing; late Technical-dialog callbacks cannot reopen Details after closure or Activity teardown.
+
+Inspector, Site controls and Settings alert dialogs use the shared black Material dialog builder. Custom dialog content uses the same explicit light-text palette in both system light and dark modes; host-window attachment and incognito secure flags remain intact. Saved elements stay hidden by default, with explicit Reveal saved/Hide saved controls for diagnosis.
+
+The reported Pixel parent/cancel crash still needs physical retesting. Emulator coverage exercises protected-root selection, child selection, cancellation, a queued Technical cancellation after Close, toolbar/content separation, and saved-action reveal/resume. These changes do not add a webpage long-press override or change Browse.
+
+Follow-up verification: 322 selected JVM tests and 25 emulator instrumentation tests passed, including light/dark custom-dialog contrast, parent-history recovery, queued-cancel closure, actual Hide/Unlock touch targets, and the saved-action runtime with explicit reveal. The emulator crash buffer was empty after the run. Physical Pixel/Thor retesting of the reported parent/cancel sequence and the revised toolbar remains required.
+Debug, Android test and release APK builds also passed. No device validation is implied by the emulator results.
+
+## Selection clarity and expanded capacity
+
+The smaller-selection action is labeled **Child element**. The toolbar and Details show a compact structural summary such as `<div id="prompt" class="banner overlay">`; only the already-sanitized tag, ID and first three classes are used. No raw HTML, page text or input values are read for this summary.
+
+Details shows the saved count and limit before saving. A new hide at capacity is disabled with instructions to remove a saved rule; existing hides and interaction-only actions remain saveable. Capacity is checked again before and after confirmation. A rejected write is caught without closing the inspector or discarding earlier saved rules. The storage loader and runtime support all 256 hides, including after restart; old entries remain compatible. This is a bounded manual-hide tool, not a downloaded cosmetic filter engine. Large sets add selector work during page mutations.
+
+A saved parent already hides descendants visually. Child rules are retained because those elements might move outside that parent later. No automatic parent promotion or destructive rule consolidation is performed.
+
+The user reported a crash after a limit warning. Emulator tests cover reaching capacity while confirmation is open and a failing save callback; the exact physical-device crash has not been captured, so physical retesting remains required.
+Expanded-capacity verification passed all 498 JVM tests and 30 emulator instrumentation tests, plus debug, Android test and release builds. The device suite includes all 256 active hides/restorations, capacity changing during confirmation, rejected-save recovery, and shared dialog attachment on simulated second-display and single-screen hosts. The user-reported physical-device crash still requires a device reproduction if it recurs; these results do not establish its exact cause.
+
+Device retest: verify Child element and the structural summary while moving through a banner's parents; save more than eight hides on the same origin and reopen; check Saved page actions still lists them. Check Inspector, Exit Incognito, link actions, battery reports and Settings DNS/filter-list dialogs for readable text in both light and dark system modes. Keep Browse and playback/module switching in the regression check.

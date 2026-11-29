@@ -111,10 +111,22 @@ internal fun ModuleButton(
 internal fun moduleThemeContext(context: Context): Context =
     ContextThemeWrapper(context, R.style.Theme_SlimBrowser_Module)
 
+/** The same fixed OLED palette for native dialog chrome and custom content in day/night modes. */
+internal fun moduleDialogContext(context: Context): Context =
+    ContextThemeWrapper(moduleThemeContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+
+/** Dialog sheets share the alert palette; callers inflate content with this dialog's context. */
+internal fun moduleSheetDialog(context: Context) =
+    com.google.android.material.bottomsheet.BottomSheetDialog(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+
+/** Content hosts keep the caller's original bottom-sheet theme; never apply the popup overlay. */
+internal fun moduleContentSheetDialog(context: Context) =
+    com.google.android.material.bottomsheet.BottomSheetDialog(context)
+
 internal fun moduleAlertBuilder(context: Context): MaterialAlertDialogBuilder {
     val density = context.resources.displayMetrics.density
     val border = density.toInt().coerceAtLeast(1)
-    return MaterialAlertDialogBuilder(moduleThemeContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+    return MaterialAlertDialogBuilder(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
         .setBackground(GradientDrawable().apply {
             setColor(android.graphics.Color.BLACK)
             cornerRadius = 20 * density

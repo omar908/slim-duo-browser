@@ -69,6 +69,49 @@ class SiteControlsViewTest {
         assertEquals(2, reloads())
     }
 
+    @Test fun inspectorEntryRequiresAnExplicitMainPageActionAndDoesNotEditPolicies() = withView { view, profile, reloads ->
+        val button = view.findViewById<Button>(R.id.inspector_open_button)
+        assertEquals(android.view.View.GONE, button.visibility)
+        var calls = 0
+        val before = profile.store.snapshot
+        view.setInspectorAction { calls++ }
+        assertEquals(android.view.View.VISIBLE, button.visibility)
+        button.performClick()
+        assertEquals(1, calls); assertEquals(0, reloads()); assertEquals(before, profile.store.snapshot)
+        view.setInspectorAction(null)
+        assertEquals(android.view.View.GONE, button.visibility)
+        button.performClick(); assertEquals(1, calls)
+    }
+    @Test fun savedHidesDisableAndResetRequireConfirmationAndDoNotChangeNoScript() = withView { view, profile, reloads ->
+        val site = SiteKey.fromUrl("https://publisher.example")!!
+        profile.saveElementHide(site, SavedHideRule.from(listOf("div#overlay"))!!)
+        val before = profile.store.snapshot
+        view.findViewById<Button>(R.id.inspector_saved_manage).performClick()
+        (ShadowDialog.getLatestDialog() as AlertDialog).findViewById<Button>(R.id.inspector_saved_toggle)!!.performClick()
+        assertTrue(profile.savedHides.site(site).enabled)
+        confirm()
+        assertFalse(profile.savedHides.site(site).enabled); assertEquals(1, reloads())
+        view.findViewById<Button>(R.id.inspector_saved_manage).performClick()
+        (ShadowDialog.getLatestDialog() as AlertDialog).findViewById<Button>(R.id.inspector_saved_reset)!!.performClick()
+        confirm()
+        assertTrue(profile.savedHides.site(site).rules.isEmpty()); assertEquals(2, reloads())
+        assertEquals(before, profile.store.snapshot)
+    }
+    @Test fun savedInteractionRepairRequiresConfirmationAndResetClearsBothActions() = withView { view, profile, reloads ->
+        val site = SiteKey.fromUrl("https://publisher.example")!!
+        profile.saveElementHide(site, SavedHideRule.from(listOf("div#banner"))!!)
+        view.findViewById<Button>(R.id.inspector_saved_manage).performClick()
+        (ShadowDialog.getLatestDialog() as AlertDialog).findViewById<Button>(R.id.inspector_saved_interaction)!!.performClick()
+        assertFalse(profile.savedHides.site(site).restoreInteraction)
+        confirm()
+        assertTrue(profile.savedHides.site(site).restoreInteraction); assertEquals(1, reloads())
+        view.findViewById<Button>(R.id.inspector_saved_manage).performClick()
+        (ShadowDialog.getLatestDialog() as AlertDialog).findViewById<Button>(R.id.inspector_saved_reset)!!.performClick()
+        confirm()
+        assertFalse(profile.savedHides.site(site).restoreInteraction)
+        assertTrue(profile.savedHides.site(site).rules.isEmpty()); assertEquals(2, reloads())
+    }
+
     @Test fun experimentalResetRequiresConfirmationAndLeavesExistingPoliciesUnchanged() = withView { view, profile, reloads ->
         val site = SiteKey.fromUrl("https://publisher.example")!!
         profile.setMainCsp(site, MainCspLevel.CUSTOM, setOf(ResourceHost.from("cdn.example.org")!!))

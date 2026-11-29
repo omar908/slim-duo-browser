@@ -14,8 +14,9 @@ object BrowserPrivacy {
     @Synchronized fun profile(context: Context, incognito: Boolean): PrivacyProfile {
         val prefs = context.applicationContext.getSharedPreferences("slimbrowser_prefs", Context.MODE_PRIVATE)
         val policyPrefs = context.applicationContext.getSharedPreferences(POLICY_PREFS_NAME, Context.MODE_PRIVATE)
-        if (incognito) return privateProfile ?: PrivacyProfile(prefs, true, policyPrefs).also { privateProfile = it }
-        return regular ?: PrivacyProfile(prefs, false, policyPrefs).also { regular = it }
+        val hidePrefs = context.applicationContext.getSharedPreferences("saved_main_page_hides", Context.MODE_PRIVATE)
+        if (incognito) return privateProfile ?: PrivacyProfile(prefs, true, policyPrefs, hidePrefs).also { privateProfile = it }
+        return regular ?: PrivacyProfile(prefs, false, policyPrefs, hidePrefs).also { regular = it }
     }
 
     @Synchronized fun endPrivateSession() {
@@ -30,11 +31,13 @@ object BrowserPrivacy {
 class PrivacyProfile(
     private val prefs: SharedPreferences,
     val incognito: Boolean,
-    private val policyPrefs: SharedPreferences = prefs
+    private val policyPrefs: SharedPreferences = prefs,
+    private val prefsForHides: SharedPreferences = policyPrefs
 ) {
     private val persistence = PreferencesContentPolicyPersistence(policyPrefs, prefs)
     val store = ContentPolicyStore(persistence, incognito)
     val mainCsp = MainCspSettings(policyPrefs, incognito)
+    val savedHides = SavedElementHides(prefsForHides, incognito)
     val adBlockDiagnostics = AdBlockDiagnostics()
     val requestTrace = RequestTrace()
     val observedResources = ObservedResources()
@@ -114,6 +117,12 @@ class PrivacyProfile(
     fun resetNoScript(site: SiteKey) = edit { store.resetSite(site, BlockingEngine.NOSCRIPT) }
     fun setMainCsp(site: SiteKey, level: MainCspLevel, hosts: Set<ResourceHost> = mainCsp.scriptHosts(site),
                    permissions: CustomScriptPermissions = mainCsp.permissions(site)) = edit { mainCsp.set(site, level, hosts, permissions) }
+    fun saveElementHide(site: SiteKey, rule: SavedHideRule) = publish { savedHides.add(site, rule) }
+    fun savePageActions(site: SiteKey, rule: SavedHideRule?, restore: Boolean) = publish { savedHides.saveActions(site, rule, restore) }
+    fun restorePageInteraction(site: SiteKey, enabled: Boolean) = publish { savedHides.setRestoreInteraction(site, enabled) }
+    fun enableElementHides(site: SiteKey, enabled: Boolean) = publish { savedHides.setEnabled(site, enabled) }
+    fun removeElementHide(site: SiteKey, rule: SavedHideRule) = publish { savedHides.remove(site, rule) }
+    fun resetElementHides(site: SiteKey) = publish { savedHides.reset(site) }
     fun setContentDefault(type: ControlledContent, permission: ContentPermission) = edit {
         store.setGlobal(store.snapshot.global.copy(contentDefaults = store.snapshot.global.contentDefaults + (type to permission)))
     }

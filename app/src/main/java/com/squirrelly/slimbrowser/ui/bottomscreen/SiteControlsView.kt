@@ -24,6 +24,16 @@ class SiteControlsView(
     private var site: SiteKey? = null
     private var closed = false
     private var confirmation: AlertDialog? = null
+    private var inspectPage: (() -> Unit)? = null
+    private val inspectorButton = com.google.android.material.button.MaterialButton(context).apply {
+        id = R.id.inspector_open_button
+        setText(R.string.inspector_open); visibility = View.GONE
+        setOnClickListener { if (!closed) inspectPage?.invoke() }
+    }
+    fun setInspectorAction(action: (() -> Unit)?) {
+        inspectPage = action
+        inspectorButton.visibility = if (action == null) View.GONE else View.VISIBLE
+    }
     private val title = TextView(context)
     private val status = TextView(context)
     private val modes = Spinner(context)
@@ -125,7 +135,7 @@ class SiteControlsView(
             val target = site
             val tab = page.tabId
             confirmation?.dismiss()
-            confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_content_edit)
+            confirmation = moduleAlertBuilder(context).setTitle(R.string.privacy_content_edit)
                 .setItems(ControlledContent.values().map { contentLabel(it) }.toTypedArray()) { _, index ->
                     if (!closed && target == site && tab == page.tabId) editPermission(ControlledContent.values()[index])
                 }.showInHost()
@@ -159,6 +169,11 @@ class SiteControlsView(
             setOnClickListener { confirmPolicyChange { target, _ -> profile.setMainCsp(target, MainCspLevel.OFF); renderCsp() } }
         })
         val playbackSection = section(column, R.string.settings_playback_site_title)
+        column.addView(inspectorButton, column.indexOfChild(playbackSection))
+        column.addView(com.google.android.material.button.MaterialButton(context).apply {
+            id = R.id.inspector_saved_manage; setText(R.string.inspector_saved_manage)
+            setOnClickListener { showSavedHides() }
+        }, column.indexOfChild(playbackSection))
         playbackSection.addView(playbackStatus)
         playbackModes.contentDescription = context.getString(R.string.settings_playback_site_title)
         playbackModes.adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item,
@@ -244,6 +259,7 @@ class SiteControlsView(
     }
 
     private fun editCspHosts() {
+        val context = moduleDialogContext(this.context)
         val target = site ?: return
         if (closed || !profile.canEdit || !DocumentStartCsp.available()) return
         val capturedTab = page.tabId
@@ -320,7 +336,7 @@ class SiteControlsView(
             }
         })
         confirmation?.dismiss()
-        confirmation = AlertDialog.Builder(context).setTitle(R.string.main_csp_hosts)
+        confirmation = moduleAlertBuilder(context).setTitle(R.string.main_csp_hosts)
             .setView(ScrollView(context).apply { addView(column) }).setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.privacy_apply) { _, _ ->
                 if (closed || site != target || page.tabId != capturedTab) return@setPositiveButton
@@ -328,6 +344,42 @@ class SiteControlsView(
                 val permissionsDraft = CustomScriptPermissions(inline.isChecked, own.isChecked)
                 confirmPolicyChange { origin, _ -> profile.setMainCsp(origin, MainCspLevel.CUSTOM, chosen, permissionsDraft); renderCsp() }
             }.showInHost()
+    }
+
+    private fun showSavedHides() {
+        val context = moduleDialogContext(this.context)
+        val target = site ?: return
+        val state = profile.savedHides.site(target)
+        val column = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            val p = (12 * resources.displayMetrics.density).toInt(); setPadding(p, p, p, p)
+        }
+        column.addView(TextView(context).apply {
+            text = target.origin + "\n" + context.getString(R.string.inspector_saved_state, state.rules.size,
+                context.getString(if (state.enabled) R.string.inspector_saved_enabled else R.string.inspector_saved_disabled)) +
+                "\n" + context.getString(R.string.inspector_saved_help) + "\n" + context.getString(R.string.inspector_saved_interaction_state,
+                    context.getString(if (state.restoreInteraction) R.string.inspector_saved_enabled else R.string.inspector_saved_disabled))
+        })
+        fun action(label: String, enabled: Boolean = true, actionId: Int = View.NO_ID, command: () -> Unit) {
+            column.addView(com.google.android.material.button.MaterialButton(context).apply {
+                id = actionId; text = label; isEnabled = enabled; setOnClickListener { if (!closed && site == target) command() }
+            })
+        }
+        action(context.getString(if (state.enabled) R.string.inspector_saved_disable else R.string.inspector_saved_enable), state.rules.isNotEmpty() || state.restoreInteraction, R.id.inspector_saved_toggle) {
+            confirmPolicyChange { origin, _ -> profile.enableElementHides(origin, !state.enabled) }
+        }
+        action(context.getString(if (state.restoreInteraction) R.string.inspector_saved_interaction_disable else R.string.inspector_saved_interaction_enable), actionId = R.id.inspector_saved_interaction) {
+            confirmPolicyChange { origin, _ -> profile.restorePageInteraction(origin, !state.restoreInteraction) }
+        }
+        for (rule in state.rules) action(context.getString(R.string.inspector_saved_remove, rule.label)) {
+            confirmPolicyChange { origin, _ -> profile.removeElementHide(origin, rule) }
+        }
+        action(context.getString(R.string.inspector_saved_reset), actionId = R.id.inspector_saved_reset) {
+            confirmPolicyChange { origin, _ -> profile.resetElementHides(origin) }
+        }
+        confirmation?.dismiss()
+        confirmation = moduleAlertBuilder(context).setTitle(R.string.inspector_saved_manage)
+            .setView(ScrollView(context).apply { addView(column) }).setPositiveButton(android.R.string.ok, null).showInHost()
     }
 
     private fun renderStatus() {
@@ -393,6 +445,7 @@ class SiteControlsView(
     })
 
     private fun editPermission(type: ControlledContent, host: ResourceHost? = null, observedPage: ObservationPage? = null) {
+        val context = moduleDialogContext(this.context)
         if (closed) return
         val target = site ?: return
         val captured = page
@@ -426,7 +479,7 @@ class SiteControlsView(
         column.addView(choices); column.addView(tabOnly)
         column.addView(TextView(context).apply { setText(R.string.privacy_reload_warning) })
         confirmation?.dismiss()
-        confirmation = AlertDialog.Builder(context).setTitle(if (host == null) contentLabel(type) else "${host.value} · ${contentLabel(type)}")
+        confirmation = moduleAlertBuilder(context).setTitle(if (host == null) contentLabel(type) else "${host.value} · ${contentLabel(type)}")
             .setView(column).setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.privacy_apply) { _, _ ->
                 if (closed || captured.tabId != page.tabId || site != target ||
@@ -448,7 +501,7 @@ class SiteControlsView(
         val keys = (saved.keys + temporary.keys).sortedWith(compareBy({ it.host.value }, { it.content.name }))
         if (keys.isEmpty()) { Toast.makeText(context, R.string.privacy_no_host_permissions, Toast.LENGTH_SHORT).show(); return }
         confirmation?.dismiss()
-        confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_host_permissions)
+        confirmation = moduleAlertBuilder(context).setTitle(R.string.privacy_host_permissions)
             .setItems(keys.map { "${it.host.value} · ${contentLabel(it.content)}\nSaved: ${saved[it] ?: "inherit"} · Tab: ${temporary[it] ?: "inherit"}" }.toTypedArray()) { _, index ->
                 if (!closed && target == site && tab == page.tabId) editPermission(keys[index].content, keys[index].host)
             }.showInHost()
@@ -519,7 +572,7 @@ class SiteControlsView(
         val target = site ?: return
         val captured = page
         confirmation?.dismiss()
-        confirmation = AlertDialog.Builder(context).setTitle(R.string.privacy_reload_title)
+        confirmation = moduleAlertBuilder(context).setTitle(R.string.privacy_reload_title)
             .setMessage(R.string.privacy_reload_warning)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.privacy_reload) { _, _ ->
