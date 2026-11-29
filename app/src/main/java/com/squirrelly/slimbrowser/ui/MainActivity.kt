@@ -135,7 +135,15 @@ open class MainActivity : AppCompatActivity() {
                     if (!tearingDown && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED))
                         applyPendingSettings(leavingSettings = true)
                 }
-            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }).apply { inspectPage = { startElementInspector() } },
+            }, reloadNeeded, { reloadBrowserPage() }, { updateReloadNeeded() }).apply {
+                inspectPage = { startElementInspector() }
+                inlineScripts = { complete ->
+                    val captured = requestPage
+                    com.squirrelly.slimbrowser.privacy.InlineScriptCatalog.scan(webView) { catalog ->
+                        complete(if (!tearingDown && captured == requestPage) catalog else null)
+                    }
+                }
+            },
             PlaybackModule(browserPlayback, this, { customView != null }, {
                 if (customView != null) webView.webChromeClient?.onHideCustomView()
             }, window), TabsModule(this, tabsChanged, ::selectModuleTab, ::closeModuleTab, ::createModuleTab),

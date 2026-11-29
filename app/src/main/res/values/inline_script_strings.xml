@@ -1,0 +1,27 @@
+<resources>
+    <item name="inline_scripts_open" type="id" />
+    <item name="inline_scripts_list" type="id" />
+    <string name="inline_scripts_hint_summary">Pattern hints: %1$s</string>
+    <string name="inline_scripts_hint_unknown">No recognized patterns</string>
+    <string name="inline_scripts_hint_requests">Network-related code</string>
+    <string name="inline_scripts_hint_storage">Browser storage</string>
+    <string name="inline_scripts_hint_dom">Page elements</string>
+    <string name="inline_scripts_hint_events">Event hooks</string>
+    <string name="inline_scripts_hint_dynamic">Generated-code markers</string>
+    <string name="inline_scripts_hint_analytics">Analytics markers</string>
+    <string name="inline_scripts_hint_framework">Framework markers</string>
+    <string name="inline_scripts_hint_help">Keyword hints only—not proof of behavior, purpose, safety or whether the page needs this script. Comments and strings can match too. No recognized patterns does not mean safe.</string>
+    <string name="inline_scripts_title">Individual inline scripts (experimental)</string>
+    <string name="inline_scripts_saved_count">%1$d saved inline fingerprints (used when broad inline permission is off)</string>
+    <string name="inline_scripts_help">Main page only. Pattern hints are keyword matches, not advice on what to allow or block. Check scripts to ALLOW. Apply and reload switches to Custom and blocks every unselected inline block and inline event handler. Custom’s own-origin and selected-host settings also apply to external scripts; configure them under Custom script hosts. This scan cannot undo scripts that already ran. New or changed scripts need approval. Only hashes are saved; previews stay in memory and may contain page-specific data.</string>
+    <string name="inline_scripts_count">%1$d unique blocks found; %2$d omitted by scan limits.</string>
+    <string name="inline_scripts_entry">Allow block · %1$d characters · %2$d occurrence(s)</string>
+    <string name="inline_scripts_saved_only">Saved allowance · not observed on this page</string>
+    <string name="inline_scripts_preview">Preview script (up to 2,048 characters)</string>
+    <string name="inline_scripts_clear">Clear selections</string>
+    <string name="inline_scripts_clear_short">Clear</string>
+    <string name="inline_scripts_apply_short">Apply</string>
+    <string name="inline_scripts_limit">Select at most 64 script fingerprints for this site.</string>
+    <string name="inline_scripts_empty">No executable inline blocks found. Inline event handlers, frames, removed scripts and scripts beyond the scan limits are not listed.</string>
+    <string name="inline_scripts_unavailable">Could not scan this page. Keep JavaScript enabled and retry after the main page finishes loading.</string>
+</resources>
