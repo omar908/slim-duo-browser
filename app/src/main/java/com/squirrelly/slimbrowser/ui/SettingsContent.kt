@@ -33,7 +33,6 @@ class SettingsContent(
 ) : ContextWrapper(SettingsUi.context(context)), AutoCloseable {
     val view: View = android.view.LayoutInflater.from(this).inflate(R.layout.activity_settings, null, false)
     private val popupContext get() = com.squirrelly.slimbrowser.ui.bottomscreen.moduleDialogContext(this)
-    private val layoutInflater get() = android.view.LayoutInflater.from(this)
     private val dialogs = mutableSetOf<android.app.Dialog>()
     private var closed = false
     private val observer = object : DefaultLifecycleObserver {
@@ -297,8 +296,8 @@ class SettingsContent(
     }
 
     private fun showManageSourcesDialog() {
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_adblock_sources, null)
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
+        val view = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.dialog_adblock_sources, null)
         dialog.setContentView(view)
 
         val btnAdd = view.findViewById<Button>(R.id.btnAddAdBlockSource)
@@ -314,7 +313,7 @@ class SettingsContent(
         rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
         rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<AdBlockViewHolder>() {
             override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): AdBlockViewHolder {
-                val itemView = layoutInflater.inflate(R.layout.item_adblock_source, parent, false)
+                val itemView = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.item_adblock_source, parent, false)
                 return AdBlockViewHolder(itemView)
             }
 
@@ -433,8 +432,8 @@ class SettingsContent(
         filterUpdater.update()
     }
     private fun showDnsSelectionDialog() {
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.dialog_dns_selection, null)
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
+        val view = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.dialog_dns_selection, null)
         dialog.setContentView(view)
 
         val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDnsProviders)
@@ -444,7 +443,7 @@ class SettingsContent(
         rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
         rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<DnsViewHolder>() {
             override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): DnsViewHolder {
-                val itemView = layoutInflater.inflate(R.layout.item_dns_provider, parent, false)
+                val itemView = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.item_dns_provider, parent, false)
                 return DnsViewHolder(itemView)
             }
 
@@ -537,7 +536,7 @@ class SettingsContent(
 
     private fun showRestartNotice() {
         refreshUI()
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
             .setTitle("Apply Changes?")
             .setMessage("DNS changes require a restart to ensure all network traffic is routed correctly. Restart now?")
             .setPositiveButton("Restart Now") { _, _ ->
@@ -675,7 +674,7 @@ class SettingsContent(
     }
 
     private fun showSiteControls(site: SiteKey, tabId: String?) {
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
         val targetPage = BrowserPageContext(tabId, site.origin)
         val controls = SiteControlsView(dialog.context, owner, privacyProfile) {
             if (tabId != null) {

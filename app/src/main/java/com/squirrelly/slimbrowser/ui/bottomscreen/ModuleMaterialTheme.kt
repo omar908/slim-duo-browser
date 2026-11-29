@@ -115,6 +115,10 @@ internal fun moduleThemeContext(context: Context): Context =
 internal fun moduleDialogContext(context: Context): Context =
     ContextThemeWrapper(moduleThemeContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
 
+/** Dialog sheets share the alert palette; callers inflate content with this dialog's context. */
+internal fun moduleSheetDialog(context: Context) =
+    com.google.android.material.bottomsheet.BottomSheetDialog(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+
 internal fun moduleAlertBuilder(context: Context): MaterialAlertDialogBuilder {
     val density = context.resources.displayMetrics.density
     val border = density.toInt().coerceAtLeast(1)

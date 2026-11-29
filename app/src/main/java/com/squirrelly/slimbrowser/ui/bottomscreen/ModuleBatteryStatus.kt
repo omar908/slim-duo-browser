@@ -403,7 +403,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
     private fun showBatteryDialog(title: Int, report: String) {
         if (!isAttachedToWindow) return
         sampleDialog?.dismiss()
-        sampleDialog = AlertDialog.Builder(context)
+        sampleDialog = moduleAlertBuilder(context)
             .setTitle(title)
             .setMessage(report)
             .setPositiveButton(android.R.string.ok, null)

@@ -15,6 +15,17 @@ data class ElementInspectorReport(val message: String, val diagnostic: JSONObjec
                                   val hideCandidate: SavedHideRule? = null, val canParent: Boolean = false,
                                   val canPrevious: Boolean = false, val savedRevealed: Boolean = false, val hasSavedActions: Boolean = false) {
     fun copyText() = "Temporary element inspector (page-reported structure)\n" + diagnostic.toString(2)
+    fun selectionSummary(): String? = diagnostic.optJSONObject("selected")?.let { selected ->
+        val tag = selected.optString("tag").takeIf { it.isNotEmpty() } ?: return@let null
+        buildString {
+            append('<').append(tag)
+            selected.optString("id").takeIf { it.isNotEmpty() }?.let { append(" id=\"").append(it).append('"') }
+            val classes = selected.optJSONArray("classes")
+            val names = (0 until minOf(3, classes?.length() ?: 0)).mapNotNull { classes?.optString(it)?.takeIf(String::isNotEmpty) }
+            if (names.isNotEmpty()) append(" class=\"").append(names.joinToString(" ")).append('"')
+            append('>')
+        }
+    }
     companion object {
         fun parse(raw: String?, origin: String): ElementInspectorReport? { return try {
             require(raw != null && raw.length <= 32_768)

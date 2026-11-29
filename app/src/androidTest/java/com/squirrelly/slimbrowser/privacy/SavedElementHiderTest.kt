@@ -54,6 +54,15 @@ class SavedElementHiderTest {
     private fun sync(rules: List<SavedHideRule>, enabled: Boolean = true, restore: Boolean = false) = main {
         assertTrue(hider.synchronize(if (rules.isEmpty() && !restore) emptyMap() else mapOf(site to SavedHideSite(enabled, rules, restore))))
     }
+    @Test fun fullRuleCapacityAppliesAndRestoresEveryElementWithoutTruncation() = withBrowser {
+        val count = SavedElementHides.MAX_HIDES_PER_ORIGIN
+        sync((1..count).map { SavedHideRule.from(listOf("div#bulk$it"))!! })
+        load("$origin/main")
+        js("for(let i=1;i<=$count;i++){const e=document.createElement('div');e.id='bulk'+i;document.body.appendChild(e);}")
+        waitFor("Array.from(document.querySelectorAll('[id^=bulk]')).filter(e=>e.style.display==='none').length===$count")
+        js("window.dispatchEvent(new PageTransitionEvent('pagehide',{persisted:true}));")
+        assertEquals("$count", js("Array.from(document.querySelectorAll('[id^=bulk]')).filter(e=>e.style.display!=='none').length"))
+    }
     @Test fun reappliesDelayedAndRecreatedElementsButNeverFramesOtherOriginsOrRootRepairs() = withBrowser {
         val overlay = SavedHideRule.from(listOf("div#overlay"))!!
         val backdrop = SavedHideRule.from(listOf("div#backdrop"))!!

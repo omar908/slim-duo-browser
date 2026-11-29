@@ -2,7 +2,7 @@
   'use strict';
   if(window!==window.top || !Object.prototype.hasOwnProperty.call(sites,location.origin))return;
   const config=sites[location.origin], rules=config.rules, repair=config.restoreInteraction===true;
-  if(!Array.isArray(rules)||rules.length>8)return;
+  if(!Array.isArray(rules)||rules.length>256)return;
   window.__slimSavedElementHides?.stop();
   let timer=null,stopped=false,paused=false;
   const changed=new Map(),observers=new Map(),rootChanges=new Map();
@@ -69,7 +69,7 @@
     for(const [e,entry] of changed)if(!e.isConnected||!matched.has(e)){restore(e,entry);changed.delete(e);}
     for(const e of matched) {
       if(!changed.has(e)) {
-        if(changed.size>=128)break;
+        if(changed.size>=256)break;
         changed.set(e,{value:e.style.getPropertyValue('display'),priority:e.style.getPropertyPriority('display'),hadStyle:e.hasAttribute('style')});
       }
       if(e.style.getPropertyValue('display')!=='none'||e.style.getPropertyPriority('display')!=='important')e.style.setProperty('display','none','important');

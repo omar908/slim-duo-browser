@@ -90,9 +90,29 @@ class SavedElementHidesTest {
         val path = mutableListOf("div#overlay")
         store.add(site, SavedHideRule(path)); path[0] = "body"
         assertEquals(rule, store.site(site).rules.single())
-        for (i in 1..7) store.add(site, SavedHideRule.from(listOf("div#item$i"))!!)
+        for (i in 1 until SavedElementHides.MAX_HIDES_PER_ORIGIN) store.add(site, SavedHideRule.from(listOf("div#item$i"))!!)
         val before = prefs.all.toMap()
         assertThrows(IllegalArgumentException::class.java) { store.add(site, SavedHideRule.from(listOf("div#ninth"))!!) }
-        assertEquals(before, prefs.all); assertEquals(8, store.site(site).rules.size)
+        assertEquals(before, prefs.all); assertEquals(SavedElementHides.MAX_HIDES_PER_ORIGIN, store.site(site).rules.size)
+        assertEquals(store.snapshot(), SavedElementHides(prefs, false).snapshot())
+        store.add(site, rule) // Saving an existing hide at capacity is still valid.
+        assertEquals(SavedElementHides.MAX_HIDES_PER_ORIGIN, store.site(site).rules.size)
+        store.remove(site, rule)
+        store.add(site, SavedHideRule.from(listOf("div#replacement"))!!)
+        assertEquals(SavedElementHides.MAX_HIDES_PER_ORIGIN, SavedElementHides(prefs, false).site(site).rules.size)
+    }
+    @Test fun expandedOriginCapacityRestoresAllEntriesAndRejectsOverflowAtomically() {
+        val prefs = prefs()
+        val entry = JSONObject().put("version", 1).put("enabled", true)
+            .put("rules", org.json.JSONArray(listOf(org.json.JSONArray(rule.path)))).toString()
+        val edit = prefs.edit()
+        repeat(SavedElementHides.MAX_ORIGINS) { edit.putString("https://site$it.test", entry) }
+        assertTrue(edit.commit())
+        val store = SavedElementHides(prefs, false)
+        assertEquals(SavedElementHides.MAX_ORIGINS, store.snapshot().size)
+        val before = prefs.all.toMap()
+        assertThrows(IllegalArgumentException::class.java) { store.add(SiteKey.fromUrl("https://overflow.test")!!, rule) }
+        assertEquals(before, prefs.all)
+        assertEquals(SavedElementHides.MAX_ORIGINS, store.snapshot().size)
     }
 }

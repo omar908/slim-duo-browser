@@ -31,16 +31,16 @@ data class SavedHideSite(val enabled: Boolean = true, val rules: List<SavedHideR
 class SavedElementHides(private val prefs: SharedPreferences, private val privateSession: Boolean) {
     private val sites = mutableMapOf<SiteKey, SavedHideSite>()
     init {
-        prefs.all.entries.take(64).forEach { (origin, raw) ->
+        prefs.all.entries.take(MAX_ORIGINS).forEach { (origin, raw) ->
             val site = SiteKey.fromUrl(origin) ?: return@forEach
             try {
-                require(raw is String && raw.length <= 16_384)
+                require(raw is String && raw.length <= 262_144)
                 val value = JSONObject(raw)
                 require(value.getInt("version") == 1)
                 val enabled = requireNotNull(value.get("enabled") as? Boolean)
                 val array = value.getJSONArray("rules")
                 val restore = if (value.has("restoreInteraction")) requireNotNull(value.get("restoreInteraction") as? Boolean) else false
-                require(array.length() in 0..8 && (array.length() > 0 || restore))
+                require(array.length() in 0..MAX_HIDES_PER_ORIGIN && (array.length() > 0 || restore))
                 val rules = (0 until array.length()).map { requireNotNull(SavedHideRule.from(array.getJSONArray(it))) }
                 sites[site] = SavedHideSite(enabled, rules.distinct(), restore)
             } catch (_: Exception) { /* A malformed entry never becomes a broad hide. Other origins survive. */ }
@@ -56,7 +56,7 @@ class SavedElementHides(private val prefs: SharedPreferences, private val privat
         val safe = rule?.let { requireNotNull(SavedHideRule.from(it.path)) }
         val current = site(site)
         val rules = (current.rules + listOfNotNull(safe)).distinct()
-        require(rules.size <= 8) { "Maximum eight saved hides per origin" }
+        require(rules.size <= MAX_HIDES_PER_ORIGIN) { "Maximum $MAX_HIDES_PER_ORIGIN saved hides per origin" }
         save(site, SavedHideSite(true, rules, restoreInteraction))
     }
     fun setEnabled(site: SiteKey, enabled: Boolean) { if (site(site).rules.isNotEmpty() || site(site).restoreInteraction) save(site, site(site).copy(enabled = enabled)) }
@@ -67,8 +67,8 @@ class SavedElementHides(private val prefs: SharedPreferences, private val privat
     private fun save(site: SiteKey, state: SavedHideSite) {
         val empty = state.rules.isEmpty() && !state.restoreInteraction
         val next = sites.toMutableMap().apply { if (empty) remove(site) else put(site, state) }
-        require(next.size <= 64)
-        require(encodeActive(next).toString().length <= 131_072) { "Saved hiding rules exceed the document budget" }
+        require(next.size <= MAX_ORIGINS) { "Maximum $MAX_ORIGINS saved origins" }
+        require(encodeActive(next.mapValues { it.value.copy(enabled = true) }).toString().length <= MAX_RULE_DATA) { "Saved hiding rules exceed the document budget" }
         if (!privateSession) {
             val edit = prefs.edit()
             if (empty) edit.remove(site.origin) else edit.putString(site.origin,
@@ -79,10 +79,13 @@ class SavedElementHides(private val prefs: SharedPreferences, private val privat
         sites.clear(); sites.putAll(next)
     }
     companion object {
+        const val MAX_HIDES_PER_ORIGIN = 256
+        const val MAX_ORIGINS = 512
+        const val MAX_RULE_DATA = 524_288
         fun encodeActive(sites: Map<SiteKey, SavedHideSite>): JSONObject = JSONObject().apply {
-            require(sites.size <= 64)
+            require(sites.size <= MAX_ORIGINS)
             sites.forEach { (site, state) ->
-                require(state.rules.size <= 8 && state.rules.all { SavedHideRule.from(it.path) == it })
+                require(state.rules.size <= MAX_HIDES_PER_ORIGIN && state.rules.all { SavedHideRule.from(it.path) == it })
                 if (state.enabled && (state.rules.isNotEmpty() || state.restoreInteraction)) put(site.origin,
                     JSONObject().put("rules", JSONArray(state.rules.map { JSONArray(it.path) })).put("restoreInteraction", state.restoreInteraction))
             }
@@ -108,6 +111,6 @@ class SavedElementHider(private val view: WebView) : AutoCloseable {
     }
     override fun close() { handler?.remove(); handler = null; applied = null }
     companion object {
-        fun script(runtime: String, active: JSONObject): String = "($runtime)($active);".also { require(it.length <= 262_144) }
+        fun script(runtime: String, active: JSONObject): String = "($runtime)($active);".also { require(it.length <= 1_048_576) }
     }
 }

@@ -19,6 +19,7 @@ import com.google.android.material.button.MaterialButton
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.privacy.SiteKey
 import com.squirrelly.slimbrowser.privacy.SavedHideRule
+import com.squirrelly.slimbrowser.privacy.SavedElementHides
 import com.squirrelly.slimbrowser.privacy.DocumentStartCsp
 import com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder
 import com.squirrelly.slimbrowser.ui.bottomscreen.moduleDialogContext
@@ -28,6 +29,7 @@ class ElementInspectorController(private val activity: Activity, private val vie
                                  private val parent: FrameLayout,
                                  private val reserveToolbar: (Int) -> Unit = {},
                                  private val savedInteraction: () -> Boolean = { false },
+                                 private val savedHides: () -> List<SavedHideRule> = { emptyList() },
                                  private val saveHide: ((SiteKey, SavedHideRule?, Boolean) -> Unit)? = null) : AutoCloseable {
     private var engine: ElementInspectorEngine? = null
     private var overlay: FrameLayout? = null
@@ -125,7 +127,7 @@ class ElementInspectorController(private val activity: Activity, private val vie
             report = outcome
             updateRevealButton(outcome)
             picker?.apply { picking = false; bounds = outcome.bounds; invalidate() }
-            status?.text = outcome.message
+            status?.text = listOfNotNull(outcome.selectionSummary(), outcome.message).joinToString("\n")
             if (showDetails) details()
         }
     }
@@ -140,7 +142,7 @@ class ElementInspectorController(private val activity: Activity, private val vie
             val p = (12 * resources.displayMetrics.density).toInt(); setPadding(p, p, p, p)
         }
         column.addView(TextView(context).apply {
-            text = current.message
+            text = listOfNotNull(current.selectionSummary(), current.message).joinToString("\n")
             setTextColor(Color.WHITE); textSize = 13f; maxLines = 3
         }, LinearLayout.LayoutParams(-1, (52 * context.resources.displayMetrics.density).toInt()))
         fun button(label: Int, enabled: Boolean = true, action: () -> Unit): MaterialButton {
@@ -163,12 +165,19 @@ class ElementInspectorController(private val activity: Activity, private val vie
         button(R.string.inspector_hide, current.hasSelection && !current.protected) { run(ElementInspectorEngine.Action.HIDE, showDetails = true) }
         button(R.string.inspector_repair) { run(ElementInspectorEngine.Action.REPAIR, showDetails = true) }
         if (saveHide != null) {
+            val saved = savedHides()
+            val atLimit = current.hideCandidate != null && current.hideCandidate !in saved && saved.size >= SavedElementHides.MAX_HIDES_PER_ORIGIN
+            column.addView(TextView(context).apply {
+                text = context.getString(if (atLimit) R.string.inspector_hide_limit else R.string.inspector_hide_count,
+                    saved.size, SavedElementHides.MAX_HIDES_PER_ORIGIN)
+                textSize = 12f
+            })
             val keep = CheckBox(context).apply {
                 id = R.id.inspector_keep_interaction; setText(R.string.inspector_keep_interaction)
                 setTextColor(Color.WHITE); textSize = 12f; isChecked = keepInteraction
             }
             column.addView(keep)
-            fun canSave() = DocumentStartCsp.available() && (current.hideCandidate != null || keepInteraction || savedInteraction())
+            fun canSave() = !atLimit && DocumentStartCsp.available() && (current.hideCandidate != null || keepInteraction || savedInteraction())
             val save = button(R.string.inspector_save, canSave()) { confirmSavedHide() }
             keep.setOnCheckedChangeListener { _, checked -> keepInteraction = checked; save.isEnabled = canSave() }
         }
@@ -223,6 +232,7 @@ class ElementInspectorController(private val activity: Activity, private val vie
             if (engine !== session || !canShowDialog()) return@perform
             busy = false
             val candidate = fresh?.hideCandidate
+            if (!hasHideCapacity(candidate)) { showHideLimit(); return@perform }
             val restore = keepInteraction
             if (fresh == null || (candidate == null && !restore && !savedInteraction())) {
                 Toast.makeText(activity, R.string.inspector_save_unavailable, Toast.LENGTH_LONG).show(); return@perform
@@ -241,11 +251,20 @@ class ElementInspectorController(private val activity: Activity, private val vie
                         if (latest == null || (candidate != null && latest.hideCandidate != candidate)) {
                             Toast.makeText(activity, R.string.inspector_save_unavailable, Toast.LENGTH_LONG).show(); return@checked
                         }
+                        if (!hasHideCapacity(candidate)) { showHideLimit(); return@checked }
                         try { saveHide?.invoke(site, candidate, restore) }
                         catch (_: RuntimeException) { Toast.makeText(activity, R.string.inspector_save_failed, Toast.LENGTH_LONG).show() }
                     }
                 }.create().also { it.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE); it.show() }
         }
+    }
+    private fun hasHideCapacity(candidate: SavedHideRule?): Boolean = savedHides().let {
+        candidate == null || candidate in it || it.size < SavedElementHides.MAX_HIDES_PER_ORIGIN
+    }
+    private fun showHideLimit() {
+        Toast.makeText(activity, activity.getString(R.string.inspector_hide_limit,
+            savedHides().size, SavedElementHides.MAX_HIDES_PER_ORIGIN), Toast.LENGTH_LONG).show()
+        details()
     }
     private fun fail() {
         close(); Toast.makeText(activity, R.string.inspector_expired, Toast.LENGTH_LONG).show()

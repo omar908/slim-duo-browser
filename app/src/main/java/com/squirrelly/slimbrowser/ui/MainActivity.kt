@@ -524,7 +524,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun showExitConfirmation() {
-        com.google.android.material.dialog.MaterialAlertDialogBuilder(this)
+        com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
             .setTitle("Exit Incognito?")
             .setMessage("All browsing activity, history, and tabs from this session will be permanently deleted.")
             .setPositiveButton("Exit") { _, _ -> 
@@ -1068,7 +1068,7 @@ open class MainActivity : AppCompatActivity() {
         if (!isIncognito) labels.add(R.string.link_open_incognito)
         val page = requestPage
         linkActionsDialog?.dismiss()
-        linkActionsDialog = androidx.appcompat.app.AlertDialog.Builder(sourceView?.context ?: this)
+        linkActionsDialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(sourceView?.context ?: this)
             .setTitle(R.string.link_actions_title)
             .setItems((labels + extra.map { it.label }).map { getString(it) }.toTypedArray()) { _, choice ->
                 if (tearingDown || (sourceView == null && page != requestPage) ||
@@ -1297,7 +1297,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun showVideoSelectionDialog() {
-        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+        val builder = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
         builder.setTitle("Detected Videos")
         
         val videoList = synchronized(detectedVideos) { detectedVideos.toList() }
@@ -1324,7 +1324,7 @@ open class MainActivity : AppCompatActivity() {
         val canOpenInBrowser = canOpenMediaInBrowser(url, detected = requestContext != null)
         val options = if (canOpenInBrowser) arrayOf("External Player", "Open in SlimBrowser")
             else arrayOf("External Player")
-        val builder = androidx.appcompat.app.AlertDialog.Builder(this)
+        val builder = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
         builder.setTitle("Play Video?")
         
         builder.setItems(options) { _, which ->
@@ -1577,7 +1577,7 @@ open class MainActivity : AppCompatActivity() {
             reloadPromptOffered = true
             appliedPrivacyRevision = privacyProfile.revision
             val captured = requestPage
-            androidx.appcompat.app.AlertDialog.Builder(this).setTitle(R.string.privacy_reload_title)
+            com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this).setTitle(R.string.privacy_reload_title)
                 .setMessage(R.string.privacy_reload_warning)
                 .setPositiveButton(R.string.privacy_reload) { _, _ -> if (captured == requestPage) reloadBrowserPage() }
                 .setNegativeButton(android.R.string.cancel, null).show()
@@ -2037,7 +2037,7 @@ open class MainActivity : AppCompatActivity() {
             moduleSheetHost?.selectModule(bottomScreenViewModel.selectedModuleId)
             return
         }
-        val dialog = com.google.android.material.bottomsheet.BottomSheetDialog(this)
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
         if (isIncognito) dialog.window?.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
         dialog.window?.decorView?.setViewTreeLifecycleOwner(this)
         val toolsContext = SettingsUi.context(dialog.context)
@@ -2095,6 +2095,8 @@ open class MainActivity : AppCompatActivity() {
                 val inspector = elementInspector ?: ElementInspectorController(this, webView,
                     findViewById<android.widget.FrameLayout>(R.id.container), reserveToolbar = ::reserveInspectorToolbar, savedInteraction = {
                         privacyProfile.savedHides.site(SiteKey.fromUrl(webView.url.orEmpty())).restoreInteraction
+                    }, savedHides = {
+                        privacyProfile.savedHides.site(SiteKey.fromUrl(webView.url.orEmpty())).rules
                     }) { site, rule, restore ->
                         if (SiteKey.fromUrl(webView.url.orEmpty()) == site) {
                             privacyProfile.savePageActions(site, rule, restore)

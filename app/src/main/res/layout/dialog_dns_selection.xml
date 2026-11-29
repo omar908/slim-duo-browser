@@ -28,7 +28,7 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:text="+ Custom DoH / DNS-Query URL"
-        android:textColor="@color/settings_accent"
+        android:textColor="?attr/colorPrimary"
         android:layout_marginTop="8dp"/>
 
 </LinearLayout>

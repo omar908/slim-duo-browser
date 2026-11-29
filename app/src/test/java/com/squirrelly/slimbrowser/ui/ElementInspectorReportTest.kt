@@ -21,6 +21,7 @@ class ElementInspectorReportTest {
         val report = parse(source)!!
         assertEquals(32, report.edits)
         val text = report.copyText()
+        assertEquals("<DIV id=\"modal\" class=\"overlay\">", report.selectionSummary())
         assertEquals("https://example.test", report.diagnostic.getString("origin")); assertTrue(text.contains("overlay"))
         for (secret in listOf("private", "textContent", "outerHTML", "backgroundImage", "fake.test")) assertFalse(text, text.contains(secret))
     }
@@ -33,6 +34,7 @@ class ElementInspectorReportTest {
             JSONObject().put("left", 2).put("top", 0).put("right", 1).put("bottom", 1))
         val report = parse(value)!!
         assertFalse(report.hasSelection); assertTrue(report.protected); assertNull(report.bounds)
+        assertNull(report.selectionSummary())
     }
     @Test fun classAndAncestorCountsAndIdentifiersAreBounded() {
         val element = JSONObject().put("tag", "div<script>").put("id", "a".repeat(1000))

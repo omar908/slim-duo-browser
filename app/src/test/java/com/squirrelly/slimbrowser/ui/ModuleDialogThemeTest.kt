@@ -5,6 +5,7 @@ import android.widget.TextView
 import androidx.activity.ComponentActivity
 import com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder
 import com.squirrelly.slimbrowser.ui.bottomscreen.moduleDialogContext
+import com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -31,6 +32,24 @@ class ModuleDialogThemeTest {
             assertNotEquals(Color.BLACK, dialog.getButton(-1).currentTextColor)
             assertNotEquals(Color.BLACK, dialog.getButton(-2).currentTextColor)
             dialog.dismiss()
+            val sheet = moduleSheetDialog(host.get())
+            val content = android.view.LayoutInflater.from(sheet.context)
+                .inflate(com.squirrelly.slimbrowser.R.layout.dialog_adblock_sources, null)
+            assertEquals(Color.WHITE, content.findViewById<TextView>(com.squirrelly.slimbrowser.R.id.tvAdBlockHeader).currentTextColor)
+            assertEquals(0xFFACC7FF.toInt(), content.findViewById<TextView>(com.squirrelly.slimbrowser.R.id.btnAddAdBlockSource).currentTextColor)
+            val tertiary = android.util.TypedValue()
+            assertTrue(sheet.context.theme.resolveAttribute(android.R.attr.textColorTertiary, tertiary, true))
+            val tertiaryColor = if (tertiary.resourceId != 0) sheet.context.getColor(tertiary.resourceId) else tertiary.data
+            assertNotEquals(Color.BLACK, tertiaryColor)
+            val editor = android.widget.EditText(sheet.context)
+            assertEquals(Color.WHITE, editor.currentTextColor)
+            assertNotEquals(Color.BLACK, editor.currentHintTextColor)
+            sheet.setContentView(content)
+            sheet.show()
+            val background = android.util.TypedValue()
+            assertTrue(sheet.context.theme.resolveAttribute(android.R.attr.colorBackground, background, true))
+            assertEquals(Color.BLACK, background.data)
+            sheet.dismiss()
         } finally { host.pause().stop().destroy() }
     }
 }

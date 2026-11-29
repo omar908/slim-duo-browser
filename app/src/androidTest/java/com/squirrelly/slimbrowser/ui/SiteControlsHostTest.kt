@@ -106,6 +106,9 @@ class SiteControlsHostTest {
         lateinit var web: android.webkit.WebView
         lateinit var controller: ElementInspectorController
         var saved: SavedHideRule? = null
+        var storedRules = emptyList<SavedHideRule>()
+        var rejectSave = false
+        var saveCalls = 0
         val dialogField = ElementInspectorController::class.java.getDeclaredField("dialog").apply { isAccessible = true }
         fun dialog() = dialogField.get(controller) as? AlertDialog
         fun waitFor(condition: () -> Boolean) {
@@ -129,7 +132,10 @@ class SiteControlsHostTest {
         }
         assertTrue(loaded.await(15, java.util.concurrent.TimeUnit.SECONDS))
         main {
-            controller = ElementInspectorController(rule.activity, web, rule.activity.findViewById(R.id.container), reserveToolbar = rule.activity::reserveInspectorToolbar) { site, candidate, restore ->
+            controller = ElementInspectorController(rule.activity, web, rule.activity.findViewById(R.id.container),
+                reserveToolbar = rule.activity::reserveInspectorToolbar, savedHides = { storedRules }) { site, candidate, restore ->
+                saveCalls++
+                if (rejectSave) throw IllegalArgumentException("Simulated storage limit")
                 assertEquals("https://save-ui.example.invalid", site.origin); assertTrue(restore); saved = candidate
             }
             MainActivity::class.java.getDeclaredField("elementInspector").apply { isAccessible = true }.set(rule.activity, controller)
@@ -178,6 +184,26 @@ class SiteControlsHostTest {
             main { dialog()!!.getButton(AlertDialog.BUTTON_POSITIVE).performClick() }
             waitFor { saved != null }
             main { assertEquals(listOf("div#changed"), saved!!.path) }
+            main { ElementInspectorController::class.java.getDeclaredMethod("details").apply { isAccessible = true }.invoke(controller) }
+            clickSave()
+            // Capacity can change while confirmation is open: reject without invoking storage or losing the inspector.
+            main {
+                storedRules = (1..SavedElementHides.MAX_HIDES_PER_ORIGIN).map { SavedHideRule.from(listOf("div#saved$it"))!! }
+                saved = null
+                dialog()!!.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+            }
+            waitFor { dialog()?.findViewById<View>(R.id.inspector_save_button)?.isEnabled == false }
+            main { assertNull(saved); assertTrue(controller.active) }
+            main {
+                storedRules = storedRules.dropLast(1)
+                rejectSave = true
+                ElementInspectorController::class.java.getDeclaredMethod("details").apply { isAccessible = true }.invoke(controller)
+            }
+            clickSave()
+            var callsBeforeFailure = 0
+            main { callsBeforeFailure = saveCalls; dialog()!!.getButton(AlertDialog.BUTTON_POSITIVE).performClick() }
+            waitFor { saveCalls > callsBeforeFailure && !busy.getBoolean(controller) }
+            main { assertTrue(controller.active); assertNull(saved) }
         } finally { main { controller.close() } }
     }
 
