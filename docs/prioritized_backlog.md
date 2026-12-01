@@ -13,8 +13,12 @@ next five tasks; the broader rankings below retain their existing context. Work 
 from current main on `codex/tracker-playback-idle-refinements`. IDLE-01, IDLE-02,
 HIDE-01 and MAL-01 are implemented: all 516 JVM tests, six combined emulator
 completion/Browse/input/playback tests, and debug, instrumentation and release builds
-passed. The earlier main-browser saved-action regressions also passed. Thor/Pixel
-validation is pending for all four. MEDIA-03 remains planned.
+passed. The earlier main-browser saved-action regressions also passed. On 2026-11-30
+the user confirmed all five changes passed manual validation (device not specified).
+MEDIA-03 now has a generic Vidstack quality
+adapter: live Gotaku emulator selection and three controlled Playback tests passed,
+along with all 516 JVM tests and debug/instrumentation/release builds. GitHub Actions
+remains an unresolved CI concern, separate from these local and manual results.
 
 | Order | ID | Item | Scope and acceptance |
 | --- | --- | --- | --- |
@@ -22,7 +26,7 @@ validation is pending for all four. MEDIA-03 remains planned.
 | 2 | IDLE-02 | Count fullscreen keyboard editing as interaction | Typing and editing in the keyboard's fullscreen editor must count as activity for the screen owning that field. Preserve independent top/bottom inactivity timers; do not keep both displays awake just because the keyboard is open. Cover insertion, deletion, and editor completion. |
 | 3 | HIDE-01 | Apply saved page actions in Browse | Keep element selection and rule editing on the main browser. Reuse the saved-hide engine in Browse for enabled origin-scoped hides and saved interaction/scroll repairs. Synchronize before navigation; changes apply on the lower page's next reload/navigation without forced reloads. Preserve private-session isolation and clean up with the lower WebView. Cover disable/reset, navigation, and module switching. This does not extend experimental NoScript/CSP permissions to Browse. |
 | 4 | MAL-01 | Offer Completed after reaching the episode total | After a successful manual progress save reaches the known, positive episode total, offer to mark the show Completed. Declining preserves the saved episode progress and current status. Do not silently change status or treat unknown totals as completion. |
-| 5 | MEDIA-03 | Recognize the affected Gotaku player's quality choices | Investigate a supplied episode URL and selected server/player before changing detection. Extend quality discovery/control where reliable, retaining existing player support and honest unavailable states. Exact site URL/server and device validation remain needed. |
+| 5 | MEDIA-03 | Recognize the affected Gotaku player's quality choices | The supplied `https://gotaku.to/title/2esjnq` loads a Vidstack embed on `gotakuplay.nl`. A generic public-API adapter exposes Auto/360p/720p/1080p and selection worked through Playback on the emulator. JW Player and unsupported/read-only states remain covered. User validation passed; other servers may use different players. |
 
 For each item, add focused regression coverage, record implementation and device
 validation separately, and preserve the reliability/performance requirements below.

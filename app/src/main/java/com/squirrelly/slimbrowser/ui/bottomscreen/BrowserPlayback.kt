@@ -290,6 +290,34 @@ internal class BrowserPlayback(
                         // Player APIs may be unavailable while the embed is loading.
                     }
                 }
+                // Vidstack exposes its quality list on the owning <media-player>, including
+                // cross-origin embeds reached through the existing frame-local controller.
+                // Use the public API, never menu text, stream URLs or private HLS internals.
+                if (!qualityLevels.length) {
+                    try {
+                        const player = closestInPlayer(video, 'media-player');
+                        const list = player?.qualities;
+                        const levels = list?.readonly === false && typeof list.toArray === 'function'
+                            ? list.toArray() : null;
+                        if (Array.isArray(levels) && levels.length > 1) {
+                            const hasAuto = typeof list.autoSelect === 'function';
+                            const offset = hasAuto ? 1 : 0;
+                            const choices = levels.slice(0, 16 - offset);
+                            qualityLevels = (hasAuto ? ['Auto'] : []).concat(choices.map((level, index) =>
+                                String(level?.height > 0 ? level.height + 'p' : level?.width > 0
+                                    ? level.width + 'w' : 'Quality ' + (index + 1)).slice(0, 32)));
+                            if (action === 'QUALITY' && Number.isInteger(value) && value >= 0 && value < qualityLevels.length) {
+                                if (hasAuto && value === 0) list.autoSelect();
+                                else choices[value - offset].selected = true;
+                            }
+                            const selected = choices.findIndex(level => level.selected === true);
+                            currentQuality = hasAuto && list.auto === true ? 0 :
+                                list.auto !== true && selected >= 0 ? selected + offset : null;
+                        }
+                    } catch (_) {
+                        // Loading, unsupported and read-only providers leave Quality unavailable.
+                    }
+                }
                 let captionTracks = [];
                 let currentCaption = null;
                 const captionChoices = (tracks, current, select) => {

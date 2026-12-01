@@ -231,6 +231,89 @@ class PlaybackModuleInstrumentedTest {
         }
     }
 
+    @Test fun vidstackQualitySelectionUsesTheOwningCrossOriginPlayerAndRespectsReadonlyAndBounds() {
+        lateinit var view: WebView
+        lateinit var playback: BrowserPlayback
+        val loaded = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.settings.javaScriptEnabled = true
+            playback = BrowserPlayback { view }
+            playback.install(view)
+            view.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
+                    val html = if (request.url.host == "vidstack.example.test") """
+                        <media-player id="unrelated"><video></video></media-player>
+                        <media-player id="active"><media-provider><video></video></media-provider></media-player>
+                        <script>
+                        document.querySelector('#unrelated').qualities = {readonly:false,toArray:()=>[{height:144},{height:240}]};
+                        const player = document.querySelector('#active');
+                        const v = player.querySelector('video');
+                        Object.defineProperties(v, {
+                            readyState:{value:4}, paused:{value:false,writable:true}, currentTime:{value:20,writable:true},
+                            seekable:{value:{length:1,start:()=>0,end:()=>120}}
+                        });
+                        v.play=()=>{v.paused=false;return Promise.resolve();};v.pause=()=>{v.paused=true;};
+                        let auto=true, selected=2, writes=0;
+                        const makeLevels=count=>Array.from({length:count},(_,i)=>({height:[360,720,1080][i]||1440+i,
+                            get selected(){return selected===i;},set selected(value){if(value){selected=i;auto=false;writes++;}}}));
+                        let levels=makeLevels(3);
+                        const list={readonly:false,toArray:()=>levels,get auto(){return auto;},autoSelect(){auto=true;writes++;}};
+                        player.qualities=list;
+                        addEventListener('message',event=>{
+                            if(event.data==='fixture:readonly')list.readonly=true;
+                            if(event.data==='fixture:loading'){list.readonly=false;levels=[];}
+                            if(event.data==='fixture:many'){levels=makeLevels(30);selected=29;auto=false;}
+                            if(event.data==='fixture:report')parent.postMessage({writes,auto,selected,time:v.currentTime,paused:v.paused},'*');
+                        });
+                        </script>
+                    """.trimIndent() else """
+                        <script>addEventListener('message',event=>{if(event.data&&typeof event.data==='object')window.fixtureReport=event.data;});</script>
+                        <iframe src="https://vidstack.example.test/player"></iframe>
+                    """.trimIndent()
+                    return android.webkit.WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
+                }
+                override fun onPageFinished(view: WebView, url: String?) { loaded.countDown() }
+            }
+            view.loadUrl("https://host.example.test/")
+        }
+        fun message(command: String) {
+            eval(view, "document.querySelector('iframe').contentWindow.postMessage('fixture:$command','*')")
+            // A status round trip waits for frame-local commands before checking their effects.
+            runAction(playback, Action.STATUS)
+        }
+        try {
+            assertTrue(loaded.await(15, TimeUnit.SECONDS))
+            assertEquals("true", eval(view, "document.querySelector('iframe').contentDocument===null"))
+            val initial = runAction(playback, Action.STATUS)!!
+            assertEquals(listOf("Auto", "360p", "720p", "1080p"), initial.qualityLevels)
+            assertEquals(0, initial.currentQuality)
+            runAction(playback, Action.QUALITY, 2.0)
+            assertEquals(2, runAction(playback, Action.STATUS)?.currentQuality)
+            runAction(playback, Action.QUALITY, 15.0) // Valid transport index, absent player choice.
+            assertEquals(2, runAction(playback, Action.STATUS)?.currentQuality)
+            runAction(playback, Action.QUALITY, 0.0)
+            assertEquals(0, runAction(playback, Action.STATUS)?.currentQuality)
+            message("report")
+            assertEquals("2", eval(view, "window.fixtureReport.writes"))
+            assertEquals("20", eval(view, "window.fixtureReport.time"))
+            assertEquals("false", eval(view, "window.fixtureReport.paused"))
+            message("readonly")
+            assertTrue(runAction(playback, Action.STATUS)!!.qualityLevels.isEmpty())
+            runAction(playback, Action.QUALITY, 1.0)
+            message("report")
+            assertEquals("2", eval(view, "window.fixtureReport.writes"))
+            message("loading")
+            assertTrue(runAction(playback, Action.STATUS)!!.qualityLevels.isEmpty())
+            message("many")
+            val bounded = runAction(playback, Action.STATUS)!!
+            assertEquals(16, bounded.qualityLevels.size)
+            assertNull("An unlisted selected level must not highlight another choice", bounded.currentQuality)
+            runAction(playback, Action.QUALITY, 15.0)
+            assertEquals(15, runAction(playback, Action.STATUS)?.currentQuality)
+        } finally { instrumentation.runOnMainSync { view.destroy() } }
+    }
+
     private val time = "document.querySelector('iframe').contentDocument.body.shadowRoot.querySelector('video').currentTime"
 
     private fun eval(view: WebView, script: String): String? = await { result ->

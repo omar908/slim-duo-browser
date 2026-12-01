@@ -486,3 +486,44 @@ unknown totals, already-completed shows, and staging without Save do not prompt.
 Test from both the Home list and show details, with existing episode drafts and
 module switching preserved. These are real MAL writes; use entries you intend to
 update, or restore their previous progress/status afterwards.
+
+## Vidstack quality support (Gotaku investigation)
+
+On 2026-11-29 the emulator loaded `https://gotaku.to/title/2esjnq` and observed a
+cross-origin `gotakuplay.nl` embed using Vidstack's `<media-player>`. Its public quality
+list exposed 360p, 720p and 1080p. Playback previously discovered quality only through
+JW Player, explaining why this player's quality choices were unavailable in the module.
+
+The frame-local controller now also reads the owning Vidstack player's documented
+[`qualities` API](https://vidstack.io/docs/player/api/video-quality/). It uses
+`toArray()`, each quality's `selected` setter, and `autoSelect()` where available.
+It does not scrape menu text, rewrite media URLs, access private streaming-engine
+internals, or add Gotaku-specific selectors. STATUS only reads choices. Read-only,
+loading, unsupported and single-quality lists remain unavailable. There are at most
+16 menu choices including Auto, and selection is checked against the exposed list.
+An active quality outside that bounded list does not falsely highlight another item.
+Existing JW Player support remains first in the detection path. This adds only
+quality support; other Vidstack-specific capabilities are not part of this change.
+
+The production controller script was evaluated in the live emulator player: it read
+Auto/360p/720p/1080p, switched 1080p to 720p, and restored 1080p. A subsequent live
+check used the actual Playback module menu to select 720p, enable Auto, and restore
+1080p; inspection of the owning site's player confirmed each choice. Controlled emulator
+coverage passed for inline/same-origin video, JW Player cross-origin quality/captions
+and playback actions, and Vidstack cross-origin quality selection. The Vidstack fixture
+checks owning-player selection, Auto restoration, read-only/loading lists, invalid
+indexes, bounded choices, unchanged position and continued playback. All 516 JVM
+tests, three Playback emulator tests, and debug/instrumentation/release builds passed.
+Thor/Pixel validation remains pending. On device, use
+Playback → Quality on the supplied page, switch between manual choices and Auto,
+and verify selection follows the site's player while playback/seek/mute/fullscreen
+and module switching remain usable. Server/player changes may expose different APIs.
+
+### Combined user validation — 2026-11-30
+
+The user confirmed all changes on `codex/tracker-playback-idle-refinements` work as
+intended: playback wake, fullscreen keyboard activity, Browse saved hiding rules and
+scroll repairs, the MAL completion prompt, and Vidstack quality support. The device
+was not specified in this report. This supersedes the pending device gates above for
+these five changes. GitHub Actions remains unresolved; the recorded passing local
+and emulator results do not claim that the latest CI run passed.
