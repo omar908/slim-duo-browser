@@ -17,8 +17,9 @@ passed. The earlier main-browser saved-action regressions also passed. On 2026-1
 the user confirmed all five changes passed manual validation (device not specified).
 MEDIA-03 now has a generic Vidstack quality
 adapter: live Gotaku emulator selection and three controlled Playback tests passed,
-along with all 516 JVM tests and debug/instrumentation/release builds. GitHub Actions
-remains an unresolved CI concern, separate from these local and manual results.
+along with all 516 JVM tests and debug/instrumentation/release builds. The user
+clarified that CI is limited by exhausted GitHub Actions minutes, not an unresolved
+pipeline defect. Local and manual results do not substitute for a new CI run.
 
 | Order | ID | Item | Scope and acceptance |
 | --- | --- | --- | --- |
@@ -33,6 +34,12 @@ validation separately, and preserve the reliability/performance requirements bel
 Update this queue as work progresses. The agreed order puts the two existing idle
 defects first, followed by shared saved-page behavior, the Tracker convenience, and
 player-specific investigation.
+
+Follow-ups from device testing: Vidstack fullscreen wrapper targeting is fixed with
+regression coverage and awaits device validation. Thor frame drops remain under
+investigation; stationary/scrolling traces reproduce the difference, with a correlated
+CPU-cluster boost during touch. No speculative frame-pacing workaround is enabled.
+See the [playback rendering investigation](features/playback_rendering_investigation.md).
 
 ## Workstreams
 

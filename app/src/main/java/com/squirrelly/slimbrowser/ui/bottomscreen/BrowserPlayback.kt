@@ -360,27 +360,38 @@ internal class BrowserPlayback(
                         break;
                     case 'FULLSCREEN':
                         // Site controls often sit beside the video inside the player wrapper.
-                        const player = video.closest(
+                        const vidstack = closestInPlayer(video, 'media-player');
+                        const player = vidstack || video.closest(
                             '.jwplayer, .video-js, .plyr, .artplayer-app, .dplayer, .fluid_video_wrapper, [data-shaka-player-container]'
                         ) || video;
-                        if (player.requestFullscreen) {
+                        // Vidstack's media target keeps its own layout/state/controls in sync;
+                        // fullscreening its raw video/provider can show native controls instead.
+                        const requestFullscreen = vidstack && typeof vidstack.enterFullscreen === 'function'
+                            ? () => vidstack.enterFullscreen('media')
+                            : typeof player.requestFullscreen === 'function' ? () => player.requestFullscreen() : null;
+                        if (requestFullscreen) {
                             const doc = video.ownerDocument;
                             const frameWindow = doc.defaultView;
                             const focusVideo = () => {
                                 if (!video.isConnected) return;
-                                const addedTabIndex = !video.hasAttribute('tabindex');
-                                if (addedTabIndex) video.tabIndex = -1;
-                                video.focus({ preventScroll: true });
-                                if (addedTabIndex) video.removeAttribute('tabindex');
+                                const focusTarget = vidstack || video;
+                                const addedTabIndex = !focusTarget.hasAttribute('tabindex');
+                                if (addedTabIndex) focusTarget.tabIndex = -1;
+                                focusTarget.focus({ preventScroll: true });
+                                if (addedTabIndex) focusTarget.removeAttribute('tabindex');
                             };
                             const onFullscreenChange = () => {
                                 focusVideo();
                                 if (!doc.fullscreenElement) doc.removeEventListener('fullscreenchange', onFullscreenChange);
                             };
-                            const enter = () => player.requestFullscreen().then(() => {
-                                focusVideo();
-                                if (doc.fullscreenElement) doc.addEventListener('fullscreenchange', onFullscreenChange);
-                            });
+                            const enter = () => {
+                                try {
+                                    return Promise.resolve(requestFullscreen()).then(() => {
+                                        focusVideo();
+                                        if (doc.fullscreenElement) doc.addEventListener('fullscreenchange', onFullscreenChange);
+                                    });
+                                } catch (error) { return Promise.reject(error); }
+                            };
                             enter().catch(() => {
                                 const retry = event => {
                                     if (!event.isTrusted || !video.isConnected) return;

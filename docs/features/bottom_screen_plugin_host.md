@@ -502,8 +502,9 @@ internals, or add Gotaku-specific selectors. STATUS only reads choices. Read-onl
 loading, unsupported and single-quality lists remain unavailable. There are at most
 16 menu choices including Auto, and selection is checked against the exposed list.
 An active quality outside that bounded list does not falsely highlight another item.
-Existing JW Player support remains first in the detection path. This adds only
-quality support; other Vidstack-specific capabilities are not part of this change.
+Existing JW Player support remains first in the quality detection path. The subsequent
+[fullscreen and rendering investigation](playback_rendering_investigation.md) adds
+Vidstack-aware fullscreen separately and records the still-open Thor frame-drop issue.
 
 The production controller script was evaluated in the live emulator player: it read
 Auto/360p/720p/1080p, switched 1080p to 720p, and restored 1080p. A subsequent live
@@ -525,5 +526,6 @@ The user confirmed all changes on `codex/tracker-playback-idle-refinements` work
 intended: playback wake, fullscreen keyboard activity, Browse saved hiding rules and
 scroll repairs, the MAL completion prompt, and Vidstack quality support. The device
 was not specified in this report. This supersedes the pending device gates above for
-these five changes. GitHub Actions remains unresolved; the recorded passing local
-and emulator results do not claim that the latest CI run passed.
+these five changes. The user clarified that GitHub Actions has no unresolved pipeline
+issue; CI availability is limited by exhausted Actions minutes. The recorded passing
+local and emulator results do not claim that a new CI run passed.
