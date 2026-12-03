@@ -100,7 +100,7 @@ private fun HistoryContent(history: HistoryManager, services: BottomScreenServic
         }
         if (domain == null) {
             OutlinedTextField(
-                value = query, onValueChange = { query = it },
+                value = query, onValueChange = idleAwareTextChange { query = it },
                 label = { Text("Search history") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 trailingIcon = if (query.isEmpty()) null else ({ ModuleButton(onClick = { query = "" }) { Text("Clear") } })
             )

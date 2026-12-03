@@ -9,7 +9,11 @@ import androidx.webkit.WebViewFeature
 import java.util.UUID
 import org.json.JSONObject
 
-internal class BrowserPlayback(private val onPlaying: () -> Unit = {}, private val currentView: () -> WebView?) {
+internal class BrowserPlayback(
+    private val onPlaying: () -> Unit = {},
+    private val onToggleRequested: () -> Unit = {},
+    private val currentView: () -> WebView?
+) {
     enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE, QUALITY, CAPTIONS, SKIP_SCENE }
 
     data class State(
@@ -93,6 +97,9 @@ internal class BrowserPlayback(private val onPlaying: () -> Unit = {}, private v
     }
 
     fun update(action: Action, value: Double? = null, result: (State?) -> Unit) {
+        // Wake before renderer work: an idle cover makes the WebView invisible, so waiting
+        // for a later status poll can leave playback running underneath the cover.
+        if (action == Action.TOGGLE) onToggleRequested()
         val view = currentView()
         if (action != Action.STATUS || view == null || !view.settings.javaScriptEnabled) {
             requestPlayback(action, value, result)
@@ -283,6 +290,34 @@ internal class BrowserPlayback(private val onPlaying: () -> Unit = {}, private v
                         // Player APIs may be unavailable while the embed is loading.
                     }
                 }
+                // Vidstack exposes its quality list on the owning <media-player>, including
+                // cross-origin embeds reached through the existing frame-local controller.
+                // Use the public API, never menu text, stream URLs or private HLS internals.
+                if (!qualityLevels.length) {
+                    try {
+                        const player = closestInPlayer(video, 'media-player');
+                        const list = player?.qualities;
+                        const levels = list?.readonly === false && typeof list.toArray === 'function'
+                            ? list.toArray() : null;
+                        if (Array.isArray(levels) && levels.length > 1) {
+                            const hasAuto = typeof list.autoSelect === 'function';
+                            const offset = hasAuto ? 1 : 0;
+                            const choices = levels.slice(0, 16 - offset);
+                            qualityLevels = (hasAuto ? ['Auto'] : []).concat(choices.map((level, index) =>
+                                String(level?.height > 0 ? level.height + 'p' : level?.width > 0
+                                    ? level.width + 'w' : 'Quality ' + (index + 1)).slice(0, 32)));
+                            if (action === 'QUALITY' && Number.isInteger(value) && value >= 0 && value < qualityLevels.length) {
+                                if (hasAuto && value === 0) list.autoSelect();
+                                else choices[value - offset].selected = true;
+                            }
+                            const selected = choices.findIndex(level => level.selected === true);
+                            currentQuality = hasAuto && list.auto === true ? 0 :
+                                list.auto !== true && selected >= 0 ? selected + offset : null;
+                        }
+                    } catch (_) {
+                        // Loading, unsupported and read-only providers leave Quality unavailable.
+                    }
+                }
                 let captionTracks = [];
                 let currentCaption = null;
                 const captionChoices = (tracks, current, select) => {
@@ -325,27 +360,38 @@ internal class BrowserPlayback(private val onPlaying: () -> Unit = {}, private v
                         break;
                     case 'FULLSCREEN':
                         // Site controls often sit beside the video inside the player wrapper.
-                        const player = video.closest(
+                        const vidstack = closestInPlayer(video, 'media-player');
+                        const player = vidstack || video.closest(
                             '.jwplayer, .video-js, .plyr, .artplayer-app, .dplayer, .fluid_video_wrapper, [data-shaka-player-container]'
                         ) || video;
-                        if (player.requestFullscreen) {
+                        // Vidstack's media target keeps its own layout/state/controls in sync;
+                        // fullscreening its raw video/provider can show native controls instead.
+                        const requestFullscreen = vidstack && typeof vidstack.enterFullscreen === 'function'
+                            ? () => vidstack.enterFullscreen('media')
+                            : typeof player.requestFullscreen === 'function' ? () => player.requestFullscreen() : null;
+                        if (requestFullscreen) {
                             const doc = video.ownerDocument;
                             const frameWindow = doc.defaultView;
                             const focusVideo = () => {
                                 if (!video.isConnected) return;
-                                const addedTabIndex = !video.hasAttribute('tabindex');
-                                if (addedTabIndex) video.tabIndex = -1;
-                                video.focus({ preventScroll: true });
-                                if (addedTabIndex) video.removeAttribute('tabindex');
+                                const focusTarget = vidstack || video;
+                                const addedTabIndex = !focusTarget.hasAttribute('tabindex');
+                                if (addedTabIndex) focusTarget.tabIndex = -1;
+                                focusTarget.focus({ preventScroll: true });
+                                if (addedTabIndex) focusTarget.removeAttribute('tabindex');
                             };
                             const onFullscreenChange = () => {
                                 focusVideo();
                                 if (!doc.fullscreenElement) doc.removeEventListener('fullscreenchange', onFullscreenChange);
                             };
-                            const enter = () => player.requestFullscreen().then(() => {
-                                focusVideo();
-                                if (doc.fullscreenElement) doc.addEventListener('fullscreenchange', onFullscreenChange);
-                            });
+                            const enter = () => {
+                                try {
+                                    return Promise.resolve(requestFullscreen()).then(() => {
+                                        focusVideo();
+                                        if (doc.fullscreenElement) doc.addEventListener('fullscreenchange', onFullscreenChange);
+                                    });
+                                } catch (error) { return Promise.reject(error); }
+                            };
                             enter().catch(() => {
                                 const retry = event => {
                                     if (!event.isTrusted || !video.isConnected) return;

@@ -24,6 +24,7 @@ import com.squirrelly.slimbrowser.privacy.BrowserPageContext
 import com.squirrelly.slimbrowser.privacy.ContentPolicyResolver
 import com.squirrelly.slimbrowser.privacy.PrivacyProfile
 import com.squirrelly.slimbrowser.privacy.SiteKey
+import com.squirrelly.slimbrowser.privacy.SavedElementHider
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -54,6 +55,9 @@ internal class BrowseModule(
     private var root: FrameLayout? = null
     private var displayContext: MutableContextWrapper? = null
     private var browser: WebView? = null
+    private var savedHider: SavedElementHider? = null
+    private var savedHideChanges: AutoCloseable? = null
+    private var savedHidesUnavailable = false
     private var pendingUrl: String? = null
     private var navigation: Job? = null
     private var returnSource: BrowseReturnSource? = null
@@ -122,8 +126,13 @@ internal class BrowseModule(
 
     private fun createBrowser(context: Context): LinearLayout {
         val themed = moduleThemeContext(context)
-        val view = WebView(themed).also { browser = it }
-        val address = EditText(themed).apply {
+        val view = IdleAwareWebView(themed).also { browser = it }
+        savedHider = SavedElementHider(view)
+        synchronizeSavedHides()
+        // Replace future-document handlers immediately on edits, without changing/reloading
+        // the retained page. This also covers renderer-initiated reloads and navigation.
+        savedHideChanges = profile.savedHides.observeChanges { synchronizeSavedHides() }
+        val address = IdleAwareEditText(themed).apply {
             setSingleLine()
             setHint(R.string.bottom_screen_browse_address)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
@@ -284,6 +293,7 @@ internal class BrowseModule(
     }
 
     private fun prepare(view: WebView, url: String) {
+        synchronizeSavedHides()
         page = BrowserPageContext(null, url, page.navigationId + 1)
         val snapshot = profile.store.snapshot
         view.settings.javaScriptEnabled = BrowserNoScriptPolicy.javaScriptEnabled(snapshot, page)
@@ -304,12 +314,26 @@ internal class BrowseModule(
     private fun destroyBrowser() {
         navigation?.cancel()
         pendingUrl = null
+        savedHideChanges?.close()
+        savedHideChanges = null
+        savedHider?.close()
+        savedHider = null
+        savedHidesUnavailable = false
         browser?.let { view ->
             (view.parent as? ViewGroup)?.removeView(view)
             view.destroy()
         }
         browser = null
         page = BrowserPageContext(null, null, page.navigationId + 1)
+    }
+
+    private fun synchronizeSavedHides() {
+        val available = savedHider?.synchronize(profile.savedHides.snapshot()) != false
+        if (!available && !savedHidesUnavailable) browser?.let {
+            android.widget.Toast.makeText(it.context, R.string.inspector_saved_unavailable,
+                android.widget.Toast.LENGTH_LONG).show()
+        }
+        savedHidesUnavailable = !available
     }
 
     override fun close() {

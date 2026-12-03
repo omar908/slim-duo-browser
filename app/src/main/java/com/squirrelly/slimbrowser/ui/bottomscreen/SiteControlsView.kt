@@ -449,7 +449,7 @@ class SiteControlsView(
         render()
         column.addView(ScrollView(context).apply { addView(rows) }, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, (160 * resources.displayMetrics.density).toInt()))
-        val input = EditText(context).apply {
+        val input = com.squirrelly.slimbrowser.ui.bottomscreen.IdleAwareEditText(context).apply {
             id = R.id.main_csp_host_input
             setHint(R.string.main_csp_host_hint); setSingleLine(true)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -464,7 +464,7 @@ class SiteControlsView(
                     host == null -> input.error = context.getString(R.string.main_csp_host_invalid)
                     MainCspSettings.isOwnHost(target, host) -> input.error = context.getString(R.string.main_csp_host_use_own)
                     host !in selected && selected.size >= 64 -> input.error = context.getString(R.string.main_csp_hosts_limit)
-                    else -> { selected.add(host); candidates.add(host); input.text.clear(); render() }
+                    else -> { selected.add(host); candidates.add(host); input.text?.clear(); render() }
                 }
             }
         })

@@ -267,6 +267,37 @@ The main screen and the dedicated bottom screen track inactivity independently. 
 
 Thor testing confirmed that the lower screen goes idle during top-screen playback and that tapping it restores the same module. The idle overlay keeps the module host attached, so battery comparison sampling can continue through idle. A regression test verifies that the wake tap does not activate the control underneath.
 
+### Playback and keyboard idle follow-up
+
+The Playback module now wakes a covered main screen before sending a Play/Pause
+command when **Allow main screen to idle during video playback** is off. The cover
+makes the underlying browser invisible, so waking must not depend solely on a later
+renderer status poll. Existing playback checks still defer idle while video is playing
+and allow paused playback to idle after the timeout. Enabling the setting preserves
+the option to control playback while the top screen stays idle.
+
+Keyboard input also counts as activity when Android shows its fullscreen extracted
+editor. Shared native input connections report composing/committed text, deletion,
+selection, context-menu and editor actions. Compose module fields report their input
+updates through a shared callback. Native module/dialog editors, address bars, and
+webpage fields use the same display-scoped routing. No text is stored by this routing.
+Only an attached editor's own active display is woken/reset; an open but untouched
+keyboard does not indefinitely suppress idle. Detached editors cannot wake a display.
+
+Verification passed all 509 JVM tests, three emulator instrumentation tests, and
+debug, instrumentation and release builds. Coverage includes the actual main-Activity
+Playback wake callback with the playback-idle setting both ways, pending idle-check
+invalidation, composing/deleting/Done through a real secondary-display input
+connection, timer independence, and controlled inline/cross-origin Playback actions.
+Thor/Pixel validation is pending for this follow-up.
+Device checks: use a short timeout, pause a video and let the top screen idle, then
+resume through Playback. With idle during playback disabled, the top screen should
+wake and stay awake during playback (inline and fullscreen). With it enabled, a
+Playback command should not wake it. While typing, composing, or deleting in a
+fullscreen keyboard editor, its owning display should remain awake without waking
+the other screen. Stop typing and confirm the normal idle timeout resumes. Repeat
+with a module field and the top address bar/page input, and check private-mode input.
+
 Thor testing also confirmed that the browser startup background is pure black. The launch window and the filter-loading overlay both use `#000000`.
 
 ## Independent bottom-screen Browse
@@ -283,6 +314,15 @@ Both screens also offer **Copy link text** when WebView supplies a nonblank labe
 ## Shared History and saved-page Shortcuts
 
 Both regular browser screens record visits in the same History list and retain separate Back and Forward stacks. Incognito uses its existing private History. Long press a History entry or tap **Link actions** to open the browser's shared link menu. **Copy link text** copies the saved page title. The menu offers **Open link on bottom screen** when Browse is available. The module host confirms link actions on its own screen, including when the main screen is idle.
+
+Browse also applies the session's enabled, exact-origin saved element hides and
+interaction/scroll repairs. Selection and editing stay on the main browser. Store
+changes update Browse's future-document handler without reloading its current page;
+reload/navigate the lower page to apply changed rules. Module switches retain the
+page, and closing it releases its handler/subscription. Private-session edits stay
+isolated. See [saved actions in Browse](element_inspector.md#applying-saved-actions-in-browse)
+for behavior, regression coverage, and the device checklist. Experimental NoScript/CSP
+permissions remain main-browser-only.
 
 Thor testing confirmed shared History and the saved-page Shortcuts grid. Tap a tile to open below, or long-press for Open above, Edit, Pin or Unpin, and Delete. Saved labels and URLs persist. The icon cache reuses favicons supplied by either regular WebView during browsing and uses a generic fallback when an icon is missing. Incognito displays an unavailable message and does not load saved shortcuts.
 
@@ -413,3 +453,79 @@ The audit covers Inspector, Site controls, Settings alerts and editor sheets, li
 The sheet-style correction restores only the module host, standalone Site controls and legacy History details. Popup alerts, DNS/filter-source editor styling and the inspector/hide-limit improvements remain intact. Light/dark regressions compare content-sheet attributes with the original framework bottom sheet and exercise the actual module and Site controls entry points. Physical Pixel/Thor retesting is pending.
 
 Sheet restoration verification passed all 501 JVM tests, four emulator host/dialog tests, and debug, Android test and release APK builds. The emulator checks cover single-screen Site controls/module switching and attached Settings confirmations on a simulated secondary display. Physical device validation remains pending.
+
+## Tracker completion prompt
+
+The shared episode controls in Minimal and Full offer **Mark Completed** after a
+successful manual progress increase reaches the show's known positive episode total.
+The prompt names the show and confirms the saved count (for example, 12/12). Progress
+is already saved before the prompt opens. **Not now**, Cancel, or dismissing the
+prompt leaves that count and the existing status intact.
+
+Accepting sends a separate status-only MAL update through the existing save/cache/list
+path; it does not resend or change the episode count. Only the explicit episode Save
+flow can offer the prompt: drafts, list/detail refreshes, unknown totals, counts below
+the total, already-completed entries, and already-at-total progress do not prompt.
+Server-confirmed counts that differ from the requested total do not prompt either.
+The existing shared black popup host keeps the confirmation on the current display.
+Before showing or accepting, the account, saved membership/progress and busy state are
+checked. A detached module cannot open the dialog. If the status write fails, normal
+Tracker error handling applies and the previously saved episode progress is retained.
+
+Verification passed all 516 JVM tests, six combined emulator tests (completion on a
+secondary display plus the prior Browse, input and Playback fixtures), and debug,
+instrumentation and release builds. Completion coverage includes known/unknown totals,
+confirmed versus unconfirmed progress, failed saves, decline/cancel, status-only
+acceptance, stale-state rejection, and dialog window ownership. No real MAL account
+or list was used by these tests. Thor/Pixel validation is pending. Device gate:
+in either Minimal or Full, save progress from below a known total to that total.
+Confirm the named prompt appears after saving. Decline once and verify count/status
+persist, then test acceptance on an appropriate entry and check Completed plus the
+unchanged episode count, including after Refresh/reopening. Verify lower counts,
+unknown totals, already-completed shows, and staging without Save do not prompt.
+Test from both the Home list and show details, with existing episode drafts and
+module switching preserved. These are real MAL writes; use entries you intend to
+update, or restore their previous progress/status afterwards.
+
+## Vidstack quality support (Gotaku investigation)
+
+On 2026-11-29 the emulator loaded `https://gotaku.to/title/2esjnq` and observed a
+cross-origin `gotakuplay.nl` embed using Vidstack's `<media-player>`. Its public quality
+list exposed 360p, 720p and 1080p. Playback previously discovered quality only through
+JW Player, explaining why this player's quality choices were unavailable in the module.
+
+The frame-local controller now also reads the owning Vidstack player's documented
+[`qualities` API](https://vidstack.io/docs/player/api/video-quality/). It uses
+`toArray()`, each quality's `selected` setter, and `autoSelect()` where available.
+It does not scrape menu text, rewrite media URLs, access private streaming-engine
+internals, or add Gotaku-specific selectors. STATUS only reads choices. Read-only,
+loading, unsupported and single-quality lists remain unavailable. There are at most
+16 menu choices including Auto, and selection is checked against the exposed list.
+An active quality outside that bounded list does not falsely highlight another item.
+Existing JW Player support remains first in the quality detection path. The subsequent
+[fullscreen and rendering investigation](playback_rendering_investigation.md) adds
+Vidstack-aware fullscreen separately and records the still-open Thor frame-drop issue.
+
+The production controller script was evaluated in the live emulator player: it read
+Auto/360p/720p/1080p, switched 1080p to 720p, and restored 1080p. A subsequent live
+check used the actual Playback module menu to select 720p, enable Auto, and restore
+1080p; inspection of the owning site's player confirmed each choice. Controlled emulator
+coverage passed for inline/same-origin video, JW Player cross-origin quality/captions
+and playback actions, and Vidstack cross-origin quality selection. The Vidstack fixture
+checks owning-player selection, Auto restoration, read-only/loading lists, invalid
+indexes, bounded choices, unchanged position and continued playback. All 516 JVM
+tests, three Playback emulator tests, and debug/instrumentation/release builds passed.
+Thor/Pixel validation remains pending. On device, use
+Playback → Quality on the supplied page, switch between manual choices and Auto,
+and verify selection follows the site's player while playback/seek/mute/fullscreen
+and module switching remain usable. Server/player changes may expose different APIs.
+
+### Combined user validation — 2026-11-30
+
+The user confirmed all changes on `codex/tracker-playback-idle-refinements` work as
+intended: playback wake, fullscreen keyboard activity, Browse saved hiding rules and
+scroll repairs, the MAL completion prompt, and Vidstack quality support. The device
+was not specified in this report. This supersedes the pending device gates above for
+these five changes. The user clarified that GitHub Actions has no unresolved pipeline
+issue; CI availability is limited by exhausted Actions minutes. The recorded passing
+local and emulator results do not claim that a new CI run passed.

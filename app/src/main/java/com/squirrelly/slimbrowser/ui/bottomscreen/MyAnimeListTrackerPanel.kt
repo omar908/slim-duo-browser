@@ -835,6 +835,7 @@ internal fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, dra
 
 @Composable
 private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDraft?, setDraft: (EpisodeDraft) -> Unit) {
+    val anchor = LocalView.current
     val saved = anime.watched.toString()
     val input = draft?.takeIf { it.baseline == anime.watched }?.input ?: TextFieldValue(saved, TextRange(saved.length))
     val text = input.text
@@ -859,7 +860,7 @@ private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDr
                 enabled = !busy && count != null && count > 0, onClick = { count?.let { stageCount(it - 1) } }) {
                 Text("−")
             }
-            OutlinedTextField(input, { value -> if (value.text.length <= 10 && value.text.all(Char::isDigit)) stage(value) },
+            OutlinedTextField(input, idleAwareTextChange { value -> if (value.text.length <= 10 && value.text.all(Char::isDigit)) stage(value) },
                 modifier = Modifier.weight(1f, fill = false).width(72.dp).height(56.dp)
                     .semantics { contentDescription = countLabel }, enabled = !busy, singleLine = true,
                 textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center),
@@ -880,7 +881,18 @@ private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDr
                 }
                 ModuleButton(enabled = !busy && count != null && count in 0..max && diff != 0, onClick = {
                     focus.clearFocus()
-                    count?.let { MyAnimeListTracker.save(anime, it) }
+                    count?.let { watched ->
+                        val account = MyAnimeListTracker.result.value.account
+                        saveEpisodesOfferingCompletion(anime, watched,
+                            save = { entry, episodes, done -> MyAnimeListTracker.save(entry, episodes, onSaved = done) },
+                            offer = { confirmed ->
+                                showTrackerCompletion(anchor, confirmed, isCurrent = {
+                                    val current = MyAnimeListTracker.result.value
+                                    account != null && current.account == account && !current.busy &&
+                                        current.progress[confirmed.id] == MyAnimeListProgress(confirmed.status, confirmed.watched)
+                                }) { MyAnimeListTracker.save(confirmed, null, "completed") }
+                            })
+                    }
                 }) {
                     Text(if (count != null && !compact) stringResource(R.string.tracker_save_watched, count)
                         else stringResource(R.string.shortcut_save))

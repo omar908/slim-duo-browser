@@ -61,7 +61,7 @@ internal fun TrackerTextField(
     )
 }
 
-internal class TrackerInlineEditText(context: Context) : AppCompatEditText(context) {
+internal class TrackerInlineEditText(context: Context) : IdleAwareEditText(context) {
     private val outline = GradientDrawable().apply {
         setColor(Color.TRANSPARENT)
         cornerRadius = 4 * resources.displayMetrics.density

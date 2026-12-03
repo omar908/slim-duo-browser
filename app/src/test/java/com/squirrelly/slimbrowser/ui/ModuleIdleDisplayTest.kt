@@ -20,6 +20,34 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class ModuleIdleDisplayTest {
+    @Test fun playbackDefersIdleAndWakeInvalidatesAnOutstandingIdleCheck() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val activity = controller.get()
+        val preferences = ModuleDisplayPreferences(activity)
+        preferences.primaryIdleOverride = 5
+        var reply: ((Boolean) -> Unit)? = null
+        val display = ModuleIdleDisplay(activity, View(activity), primary = true, checkIdle = { reply = it })
+        activity.setContentView(display)
+        controller.visible()
+        val main = shadowOf(Looper.getMainLooper())
+        try {
+            main.idleFor(Duration.ofSeconds(5))
+            reply!!(false) // Confirmed playing: keep the screen visible and recheck later.
+            assertEquals(View.GONE, display.getChildAt(1).visibility)
+            main.idleFor(Duration.ofSeconds(5))
+            val oldReply = reply!!
+            display.wake() // New playback/input activity while an asynchronous check is pending.
+            oldReply(true)
+            assertEquals(View.GONE, display.getChildAt(1).visibility)
+            main.idleFor(Duration.ofSeconds(5))
+            reply!!(true) // Paused playback can idle again after a fresh timeout.
+            assertEquals(View.VISIBLE, display.getChildAt(1).visibility)
+        } finally {
+            preferences.idle.edit().clear().commit()
+            controller.pause().stop().destroy()
+        }
+    }
+
     @Test fun primaryScreenUsesPlaybackStateForInlineAndFullscreenVideo() {
         assertFalse(allowsPrimaryIdleDuringVideo(paused = false, fullscreen = false))
         assertFalse(allowsPrimaryIdleDuringVideo(paused = false, fullscreen = true))

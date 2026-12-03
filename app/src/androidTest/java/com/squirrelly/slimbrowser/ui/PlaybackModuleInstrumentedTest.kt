@@ -231,6 +231,145 @@ class PlaybackModuleInstrumentedTest {
         }
     }
 
+    @Test fun vidstackQualitySelectionUsesTheOwningCrossOriginPlayerAndRespectsReadonlyAndBounds() {
+        lateinit var view: WebView
+        lateinit var playback: BrowserPlayback
+        val loaded = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.settings.javaScriptEnabled = true
+            playback = BrowserPlayback { view }
+            playback.install(view)
+            view.webViewClient = object : WebViewClient() {
+                override fun shouldInterceptRequest(view: WebView, request: android.webkit.WebResourceRequest): android.webkit.WebResourceResponse {
+                    val html = if (request.url.host == "vidstack.example.test") """
+                        <media-player id="unrelated"><video></video></media-player>
+                        <media-player id="active"><media-provider><video></video></media-provider></media-player>
+                        <script>
+                        document.querySelector('#unrelated').qualities = {readonly:false,toArray:()=>[{height:144},{height:240}]};
+                        const player = document.querySelector('#active');
+                        const v = player.querySelector('video');
+                        Object.defineProperties(v, {
+                            readyState:{value:4}, paused:{value:false,writable:true}, currentTime:{value:20,writable:true},
+                            seekable:{value:{length:1,start:()=>0,end:()=>120}}
+                        });
+                        v.play=()=>{v.paused=false;return Promise.resolve();};v.pause=()=>{v.paused=true;};
+                        let auto=true, selected=2, writes=0;
+                        const fullscreenRequests=[];
+                        let providerFullscreen=0;
+                        player.enterFullscreen=target=>{fullscreenRequests.push(target);return Promise.resolve();};
+                        v.requestFullscreen=()=>{providerFullscreen++;return Promise.resolve();};
+                        const makeLevels=count=>Array.from({length:count},(_,i)=>({height:[360,720,1080][i]||1440+i,
+                            get selected(){return selected===i;},set selected(value){if(value){selected=i;auto=false;writes++;}}}));
+                        let levels=makeLevels(3);
+                        const list={readonly:false,toArray:()=>levels,get auto(){return auto;},autoSelect(){auto=true;writes++;}};
+                        player.qualities=list;
+                        addEventListener('message',event=>{
+                            if(event.data==='fixture:readonly')list.readonly=true;
+                            if(event.data==='fixture:loading'){list.readonly=false;levels=[];}
+                            if(event.data==='fixture:many'){levels=makeLevels(30);selected=29;auto=false;}
+                            if(event.data==='fixture:shadow'){
+                                const host=document.createElement('div');player.appendChild(host);host.attachShadow({mode:'open'}).appendChild(v);
+                            }
+                            if(event.data==='fixture:report')parent.postMessage({writes,auto,selected,time:v.currentTime,paused:v.paused,
+                                fullscreenRequests,providerFullscreen},'*');
+                        });
+                        </script>
+                    """.trimIndent() else """
+                        <script>addEventListener('message',event=>{if(event.data&&typeof event.data==='object')window.fixtureReport=event.data;});</script>
+                        <iframe src="https://vidstack.example.test/player"></iframe>
+                    """.trimIndent()
+                    return android.webkit.WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
+                }
+                override fun onPageFinished(view: WebView, url: String?) { loaded.countDown() }
+            }
+            view.loadUrl("https://host.example.test/")
+        }
+        fun message(command: String) {
+            eval(view, "document.querySelector('iframe').contentWindow.postMessage('fixture:$command','*')")
+            // A status round trip waits for frame-local commands before checking their effects.
+            runAction(playback, Action.STATUS)
+        }
+        try {
+            assertTrue(loaded.await(15, TimeUnit.SECONDS))
+            assertEquals("true", eval(view, "document.querySelector('iframe').contentDocument===null"))
+            val initial = runAction(playback, Action.STATUS)!!
+            assertEquals(listOf("Auto", "360p", "720p", "1080p"), initial.qualityLevels)
+            assertEquals(0, initial.currentQuality)
+            runAction(playback, Action.QUALITY, 2.0)
+            assertEquals(2, runAction(playback, Action.STATUS)?.currentQuality)
+            runAction(playback, Action.QUALITY, 15.0) // Valid transport index, absent player choice.
+            assertEquals(2, runAction(playback, Action.STATUS)?.currentQuality)
+            runAction(playback, Action.QUALITY, 0.0)
+            assertEquals(0, runAction(playback, Action.STATUS)?.currentQuality)
+            message("report")
+            assertEquals("2", eval(view, "window.fixtureReport.writes"))
+            assertEquals("20", eval(view, "window.fixtureReport.time"))
+            assertEquals("false", eval(view, "window.fixtureReport.paused"))
+            runAction(playback, Action.FULLSCREEN)
+            message("shadow")
+            runAction(playback, Action.FULLSCREEN)
+            message("report")
+            assertEquals("[\"media\",\"media\"]", eval(view, "window.fixtureReport.fullscreenRequests"))
+            assertEquals("0", eval(view, "window.fixtureReport.providerFullscreen"))
+            message("readonly")
+            assertTrue(runAction(playback, Action.STATUS)!!.qualityLevels.isEmpty())
+            runAction(playback, Action.QUALITY, 1.0)
+            message("report")
+            assertEquals("2", eval(view, "window.fixtureReport.writes"))
+            message("loading")
+            assertTrue(runAction(playback, Action.STATUS)!!.qualityLevels.isEmpty())
+            message("many")
+            val bounded = runAction(playback, Action.STATUS)!!
+            assertEquals(16, bounded.qualityLevels.size)
+            assertNull("An unlisted selected level must not highlight another choice", bounded.currentQuality)
+            runAction(playback, Action.QUALITY, 15.0)
+            assertEquals(15, runAction(playback, Action.STATUS)?.currentQuality)
+        } finally { instrumentation.runOnMainSync { view.destroy() } }
+    }
+
+    @Test fun fullscreenKeepsVidstackControlsAndPreservesLegacyWrapperAndBareVideoFallbacks() {
+        lateinit var view: WebView
+        lateinit var playback: BrowserPlayback
+        val loaded = CountDownLatch(1)
+        instrumentation.runOnMainSync {
+            view = WebView(instrumentation.targetContext)
+            view.settings.javaScriptEnabled = true
+            playback = BrowserPlayback { view }
+            view.webViewClient = object : WebViewClient() {
+                override fun onPageFinished(view: WebView, url: String?) { loaded.countDown() }
+            }
+            view.loadDataWithBaseURL("https://fullscreen.example.test/",
+                "<media-player id='player'><media-provider><video></video></media-provider><button>Site controls</button></media-player>",
+                "text/html", "UTF-8", null)
+        }
+        fun entered() = eval(view, "JSON.stringify(window.entered)")
+        try {
+            assertTrue(loaded.await(15, TimeUnit.SECONDS))
+            eval(view, """
+                const v=document.querySelector('video'), player=document.querySelector('#player');
+                Object.defineProperties(v,{readyState:{value:4},paused:{value:false},currentTime:{value:20}});
+                window.entered=[];
+                v.requestFullscreen=()=>{entered.push('video');return Promise.resolve();};
+                player.requestFullscreen=()=>{entered.push('wrapper');return Promise.resolve();};
+                player.enterFullscreen=target=>{entered.push('vidstack:'+target);return Promise.resolve();};
+            """.trimIndent())
+            runAction(playback, Action.FULLSCREEN)
+            assertEquals("\"[\\\"vidstack:media\\\"]\"", entered())
+            eval(view, "delete player.enterFullscreen")
+            runAction(playback, Action.FULLSCREEN)
+            assertEquals("\"[\\\"vidstack:media\\\",\\\"wrapper\\\"]\"", entered())
+            // A legacy wrapper must keep its existing wrapper target.
+            eval(view, "const legacy=document.createElement('div');legacy.className='plyr';legacy.requestFullscreen=()=>{entered.push('legacy');return Promise.resolve();};document.body.appendChild(legacy);legacy.appendChild(v);")
+            runAction(playback, Action.FULLSCREEN)
+            assertEquals("\"legacy\"", eval(view, "entered.at(-1)"))
+            eval(view, "document.body.appendChild(v)")
+            runAction(playback, Action.FULLSCREEN)
+            assertEquals("\"video\"", eval(view, "entered.at(-1)"))
+            assertEquals("false", eval(view, "v.controls"))
+        } finally { instrumentation.runOnMainSync { view.destroy() } }
+    }
+
     private val time = "document.querySelector('iframe').contentDocument.body.shadowRoot.querySelector('video').currentTime"
 
     private fun eval(view: WebView, script: String): String? = await { result ->

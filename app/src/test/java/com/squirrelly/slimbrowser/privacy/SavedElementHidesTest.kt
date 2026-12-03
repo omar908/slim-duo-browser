@@ -15,6 +15,47 @@ class SavedElementHidesTest {
     private val site = SiteKey.fromUrl("https://example.test")!!
     private val rule = SavedHideRule.from(listOf("div#overlay"))!!
     private fun prefs() = ApplicationProvider.getApplicationContext<Context>().getSharedPreferences("saved-hides-test", 0).also { it.edit().clear().commit() }
+    @Test fun changeSubscriptionsSeePublishedRegularAndPrivateStateAndCanDetach() {
+        val prefs = prefs()
+        val regular = SavedElementHides(prefs, false)
+        val published = mutableListOf<Map<SiteKey, SavedHideSite>>()
+        val durable = mutableListOf<Map<SiteKey, SavedHideSite>>()
+        val subscription = regular.observeChanges {
+            published.add(regular.snapshot())
+            durable.add(SavedElementHides(prefs, false).snapshot())
+        }
+        regular.saveActions(site, rule, true)
+        regular.setEnabled(site, false)
+        assertEquals(2, published.size)
+        assertEquals(published, durable)
+        assertTrue(published.first().getValue(site).restoreInteraction)
+        assertFalse(published.last().getValue(site).enabled)
+        val private = SavedElementHides(prefs, true)
+        var privateChanges = 0
+        val privateSubscription = private.observeChanges { privateChanges++ }
+        private.reset(site)
+        assertEquals(1, privateChanges)
+        assertEquals(2, published.size)
+        assertFalse(SavedElementHides(prefs, false).site(site).enabled)
+        subscription.close(); subscription.close()
+        privateSubscription.close()
+        regular.reset(site)
+        private.add(site, rule)
+        assertEquals(2, published.size)
+        assertEquals(1, privateChanges)
+    }
+
+    @Test fun rejectedRulesNeverNotifyConsumersOrChangeTheirPublishedSnapshot() {
+        val store = SavedElementHides(prefs(), false)
+        var changes = 0
+        val subscription = store.observeChanges { changes++ }
+        try {
+            try { store.add(site, SavedHideRule(listOf("body"))); fail("Unsafe selector must fail") }
+            catch (_: IllegalArgumentException) { }
+            assertEquals(0, changes)
+            assertTrue(store.snapshot().isEmpty())
+        } finally { subscription.close() }
+    }
     @Test fun interactionOnlyActionsPersistAndAreIndependentlyDisabledOrReset() {
         val prefs = prefs()
         val store = SavedElementHides(prefs, false)

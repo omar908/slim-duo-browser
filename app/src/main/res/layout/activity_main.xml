@@ -15,7 +15,7 @@
         android:layout_height="match_parent">
 
         <!-- Browser Layer -->
-        <WebView
+        <com.squirrelly.slimbrowser.ui.bottomscreen.IdleAwareWebView
             android:id="@+id/webView"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
@@ -173,7 +173,7 @@
                     android:gravity="center_vertical"
                     android:paddingEnd="4dp">
 
-                    <EditText
+                    <com.squirrelly.slimbrowser.ui.bottomscreen.IdleAwareEditText
                         android:id="@+id/etUrlBar"
                         android:layout_width="0dp"
                         android:layout_height="40dp"
