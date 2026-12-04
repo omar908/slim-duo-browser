@@ -115,9 +115,80 @@ they do not prove a universal cause or fix for all players.
 
 The lab source/APKs remain local under ignored `.tools/runtime-repro`. No resume
 reset, provider update or bundled engine is included in this production change.
-A separate follow-up will implement the agreed manual **Fix Stutter** recovery
-action, with safe resume-data identification and an explanatory confirmation.
-Unrecognized players must not trigger broad storage clearing.
+The follow-up on `codex/playback-fix-stutter` implements the agreed manual
+**Fix Stutter** recovery action; the user validated production integration on Thor
+on 2026-12-03: it restores smooth playback, including after seeking back.
+
+## Manual Fix Stutter recovery
+
+Open **Playback → Show diagnostics → Fix Stutter**. The action is available on
+every HTTP(S) site with JavaScript and document-start support; there is no site
+allowlist. Detection is intentionally narrower than availability:
+
+- Generic local/session storage records must identify the exact active video source
+  URL. Supported JSON records have `src`, `url` or `videoUrl` plus numeric
+  `currentTime` or `position`. Numeric keys must use `resume:`, `resume_`,
+  `position:`, `position_`, `currentTime:` or `currentTime_` followed by that full
+  HTTP(S) source URL. No title-based or time-like-key guessing is performed.
+- The lab-validated Megaplay-style recipe requires agreement between the live
+  player's ID, its `/stream/s-…/<ID>/…` path, and its video container. It resets
+  only `vc_<ID>_time`, regardless of the player's hostname.
+- Structurally identified Anikoto-style companion records are paired with the
+  selected frame's exact URL and episode/server identity. Only the matching
+  episode's position and queued progress entry are reset; other shows are kept.
+
+Inspection does not write storage. Unknown players, recognized records with no
+saved position, and ambiguous video selection produce distinct feedback. Multiple
+playing videos or duplicate selected-frame URLs are refused. Storage inspection
+is bounded: at most 256 keys per store, 16 KiB per generic record, a 128 KiB shared
+generic read budget and 32 reset operations per document. Oversized companion
+records and malformed companion data are refused.
+
+After the shared black confirmation dialog, identity is inspected again. If the
+page, video or records changed, the operation stops. Otherwise an ephemeral
+document-start plan resets only the matching documents on reload, before player
+scripts read resume data. Each document preflights its operations before writes.
+Acknowledged documents are retired immediately; later reloads do not keep resetting
+progress. Navigation away, **Stop pending reset**, activity destruction or a
+two-minute timeout removes pending work. Stopping cannot undo writes already
+applied, and failure/timeout feedback states this explicitly.
+
+Cookies, player preferences and unrelated video records are kept. Server-synced
+resume history is not modified and may restore progress independently. No resume
+plans are persisted, no storage is uploaded, and no redraw loop, provider change
+or bundled engine is introduced. Recovery belongs to the main browser only;
+Browse does not install its bridge or reset scripts. Normal and incognito activity
+instances keep separate, memory-only recovery state.
+
+### Regression coverage and Thor validation
+
+The same 21 storage cases run in Node (`node scripts/test-playback-resume.mjs`) and
+in the Android WebView test engine. CI runs the Node cases alongside JVM tests.
+Controlled cross-origin instrumentation verifies both documents reset before their
+readers, other episodes/preferences remain, cancellation is read-only, a stale
+review cannot authorize reset, and the reset is one-shot. Existing Playback tests
+cover frame controls, quality and fullscreen alongside this change.
+
+Local verification on 2026-12-02 passed: all 516 JVM tests; all 21 storage cases
+in Node and WebView; six emulator instrumentation tests (two recovery tests and
+four existing Playback tests); debug, instrumentation and release builds, including
+release vital lint. These local results are separate from GitHub Actions results.
+
+On 2026-12-03, the user confirmed **Fix Stutter** restores smooth playback on Thor,
+including after seeking back to the previous position. This validates the recovery
+for the tested player; it does not establish a universal fix for every stutter cause
+or storage format. Additional coverage to retain when testing other players:
+
+1. Use a signed release, reproduce stationary stutter on the same Anikoto episode
+   and server, and leave cache/storage intact.
+2. Open Playback diagnostics, tap **Fix Stutter**, and first cancel. Confirm the
+   video keeps its position. Repeat and choose **Reset and reload**.
+3. Start the same player if needed. Confirm recovery reports completion, playback
+   starts at the beginning and stays smooth while stationary for 20–30 seconds.
+4. Seek back to the previous position and check it remains smooth. Check that
+   preferences, another episode's resume, and subsequent normal resume still work.
+5. Try another player. Unsupported feedback is expected when it lacks a recognized
+   exact-video record; report the site/player so detection can be extended safely.
 
 Any later
 rendering fix needs measured evidence and regression checks; resolution reduction is

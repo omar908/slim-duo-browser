@@ -506,6 +506,15 @@ Existing JW Player support remains first in the quality detection path. The subs
 [fullscreen and rendering investigation](playback_rendering_investigation.md) adds
 Vidstack-aware fullscreen separately and records the still-open Thor frame-drop issue.
 
+Playback diagnostics also exposes the manual **Fix Stutter** resume recovery action.
+It inspects the main browser's active video across frames, asks before resetting
+recognized video-specific resume data, and reloads without clearing cookies or
+other videos. It is available across sites, with explicit unsupported/no-position
+feedback rather than broad storage deletion. Browse remains outside this recovery
+path. Thor validation on 2026-12-03 confirmed smooth playback returns, including
+after seeking back. See the investigation document for detection bounds and
+additional checks for other players.
+
 The production controller script was evaluated in the live emulator player: it read
 Auto/360p/720p/1080p, switched 1080p to 720p, and restored 1080p. A subsequent live
 check used the actual Playback module menu to select 720p, enable Auto, and restore

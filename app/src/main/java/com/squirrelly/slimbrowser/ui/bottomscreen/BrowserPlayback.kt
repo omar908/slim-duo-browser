@@ -14,6 +14,7 @@ internal class BrowserPlayback(
     private val onToggleRequested: () -> Unit = {},
     private val currentView: () -> WebView?
 ) {
+    val resumeRecovery = PlaybackResumeRecovery(currentView)
     enum class Action { STATUS, TOGGLE, BACK, FORWARD, FINE_BACK, FINE_FORWARD, SEEK, SPEED, FULLSCREEN, TOGGLE_MUTE, QUALITY, CAPTIONS, SKIP_SCENE }
 
     data class State(
@@ -65,6 +66,7 @@ internal class BrowserPlayback(
     private var statusRequest: StatusRequest? = null
 
     fun install(view: WebView) {
+        resumeRecovery.install(view)
         if (!WebViewFeature.isFeatureSupported(WebViewFeature.WEB_MESSAGE_LISTENER) ||
             !WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) return
 

@@ -686,6 +686,7 @@ open class MainActivity : AppCompatActivity() {
                 elementInspector?.close()
                 super.onPageStarted(view, url, favicon)
                 browserPlayback.clearFrameTarget()
+                view?.let { browserPlayback.resumeRecovery.onPageStarted(it, url) }
                 url?.let {
                     preparePageContext(it)
                     applyDocumentPolicies()
@@ -2175,6 +2176,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         tearingDown = true
+        browserPlayback.resumeRecovery.cancel()
         elementInspector?.close()
         mainBrowserCsp?.close()
         savedElementHider?.close()

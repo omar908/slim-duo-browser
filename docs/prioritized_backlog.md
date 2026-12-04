@@ -41,6 +41,13 @@ investigation; stationary/scrolling traces reproduce the difference, with a corr
 CPU-cluster boost during touch. No speculative frame-pacing workaround is enabled.
 See the [playback rendering investigation](features/playback_rendering_investigation.md).
 
+`codex/playback-fix-stutter` adds manual, confirmed, exact-video resume recovery in
+Playback diagnostics after the standalone lab reset restored smooth playback on
+Thor (including seeking afterward). Availability is general; unsupported storage
+formats remain untouched. On 2026-12-03, the user validated main-browser recovery
+on Thor: smooth playback returns and remains smooth after seeking back. This does
+not mark all stutter causes resolved.
+
 ## Workstreams
 
 The four workstreams below were the initial discussion order. They are not a final ranking

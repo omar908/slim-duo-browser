@@ -1,0 +1,17 @@
+<resources>
+    <string name="playback_fix_stutter">Fix Stutter</string>
+    <string name="playback_fix_confirm">Reset this video’s saved playback position and reload the page? This may resolve stuttering. You can seek back afterward. Cookies, player preferences and other videos’ progress are kept. Account-synced progress is not changed.</string>
+    <string name="playback_fix_reset">Reset and reload</string>
+    <string name="playback_fix_inspecting">Checking this video’s saved resume data…</string>
+    <string name="playback_fix_unavailable">Resume recovery needs an HTTP(S) page with JavaScript and document-start support.</string>
+    <string name="playback_fix_unsupported">This player’s resume data is not supported yet. Nothing was changed.</string>
+    <string name="playback_fix_no_resume">No saved resume position found. Nothing was changed.</string>
+    <string name="playback_fix_ambiguous">Start one video and try again. Its resume data could not be identified safely; nothing was changed.</string>
+    <string name="playback_fix_changed">The page or video changed. Try Fix Stutter again.</string>
+    <string name="playback_fix_waiting">Resetting local resume data. Start the same video if needed after reload.</string>
+    <string name="playback_fix_done">Local resume data reset. Play the video from the beginning, then seek back if needed.</string>
+    <string name="playback_fix_timeout">Reset was not confirmed by every document. Some local resume data may have been reset. Try again with the same player.</string>
+    <string name="playback_fix_failed">Resume reset could not finish. Some local resume data may have been reset; no broad storage clearing was attempted.</string>
+    <string name="playback_fix_cancel">Stop pending reset</string>
+    <string name="playback_fix_cancelled">Pending reset stopped. Local data already reset is not restored.</string>
+</resources>
