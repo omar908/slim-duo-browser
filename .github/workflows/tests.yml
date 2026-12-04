@@ -53,6 +53,9 @@ jobs:
         # The wrapper is tracked without an executable bit; invoke it through Bash.
         run: bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest
 
+      - name: Run playback resume storage regressions
+        run: node scripts/test-playback-resume.mjs
+
       - name: Compile device regression tests
         # Check instrumentation sources without requiring a connected device or emulator.
         run: bash ./gradlew --no-daemon --stacktrace :app:assembleDebugAndroidTest

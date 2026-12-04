@@ -104,7 +104,7 @@ internal class PlaybackModule(
         })
 
         return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
-            PlaybackPanel(state, fullscreen, browserWindow, ::refresh) {
+            PlaybackPanel(state, fullscreen, browserWindow, playback.resumeRecovery, ::refresh) {
                 if (isFullscreen()) {
                     exitFullscreen()
                     fullscreen = isFullscreen()
@@ -127,6 +127,7 @@ private fun PlaybackPanel(
     state: BrowserPlayback.State?,
     fullscreen: Boolean,
     browserWindow: Window?,
+    recovery: PlaybackResumeRecovery,
     dispatch: (Action, Double?) -> Unit,
     toggleFullscreen: () -> Unit
 ) {
@@ -312,7 +313,7 @@ private fun PlaybackPanel(
                 PlaybackAdjustment.VOLUME -> PlaybackVolume()
                 null -> Unit
             }
-            PlaybackDiagnostics(state)
+            PlaybackDiagnostics(state, recovery)
         }
 
         preview?.let {
@@ -343,7 +344,23 @@ private fun PlaybackAction(
 }
 
 @Composable
-private fun PlaybackDiagnostics(state: BrowserPlayback.State?) {
+private fun PlaybackDiagnostics(state: BrowserPlayback.State?, recovery: PlaybackResumeRecovery) {
+    val anchor = androidx.compose.ui.platform.LocalView.current
+    var review by remember { mutableStateOf<PlaybackResumeRecovery.Review?>(null) }
+    review?.let { selected ->
+        androidx.compose.runtime.DisposableEffect(selected, anchor) {
+            val dialog = showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
+                .setTitle(R.string.playback_fix_stutter)
+                .setMessage(R.string.playback_fix_confirm)
+                .setNegativeButton(android.R.string.cancel) { _, _ -> review = null }
+                .setPositiveButton(R.string.playback_fix_reset) { _, _ ->
+                    review = null
+                    recovery.reset(selected)
+                })
+            dialog?.setOnCancelListener { review = null }
+            onDispose { dialog?.dismiss() }
+        }
+    }
     var expanded by remember { mutableStateOf(false) }
     var baseline by remember { mutableStateOf<Pair<Long, Long>?>(null) }
     val dropped = state?.droppedFrames
@@ -377,6 +394,15 @@ private fun PlaybackDiagnostics(state: BrowserPlayback.State?) {
             }))
         }
         PlaybackAction(stringResource(R.string.playback_reset_diagnostics), true, Modifier) { baseline = counts }
+        PlaybackAction(stringResource(R.string.playback_fix_stutter), !recovery.busy, Modifier) {
+            recovery.inspect { if (anchor.isAttachedToWindow) review = it }
+        }
+        recovery.message?.let { Text(stringResource(it), style = MaterialTheme.typography.bodyMedium) }
+        if (recovery.busy) {
+            PlaybackAction(stringResource(R.string.playback_fix_cancel), true, Modifier) {
+                recovery.cancel(R.string.playback_fix_cancelled)
+            }
+        }
     }
 }
 
