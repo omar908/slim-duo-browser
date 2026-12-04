@@ -576,14 +576,14 @@ open class MainActivity : AppCompatActivity() {
     private fun updateDomainLabel(url: String?) {
         val tvDomain = findViewById<android.widget.TextView>(R.id.tvDomainName)
         if (url.isNullOrEmpty()) {
-            tvDomain.text = "Slim Browser"
+            tvDomain.setText(R.string.app_name)
             return
         }
         try {
             val uri = android.net.Uri.parse(url)
-            tvDomain.text = uri.host ?: "Slim Browser"
+            tvDomain.text = uri.host ?: getString(R.string.app_name)
         } catch (e: Exception) {
-            tvDomain.text = "Slim Browser"
+            tvDomain.setText(R.string.app_name)
         }
     }
 
@@ -1333,7 +1333,7 @@ open class MainActivity : AppCompatActivity() {
 
     private fun showPlayOptionsDialog(url: String, requestContext: Map<String, String>? = null) {
         val canOpenInBrowser = canOpenMediaInBrowser(url, detected = requestContext != null)
-        val options = if (canOpenInBrowser) arrayOf("External Player", "Open in SlimBrowser")
+        val options = if (canOpenInBrowser) arrayOf("External Player", getString(R.string.open_in_app, getString(R.string.app_name)))
             else arrayOf("External Player")
         val builder = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
         builder.setTitle("Play Video?")
