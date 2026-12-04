@@ -1,32 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generated from docs/design/slim-duo-browser/icon-concept-a.svg; run node scripts/export-launcher-icons.mjs. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
-    android:width="108dp"
-    android:height="108dp"
-    android:viewportWidth="108"
-    android:viewportHeight="108">
-    <path
-        android:fillColor="#3DDC84"
-        android:pathData="M0,0h108v108h-108z"/>
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M9,0L9,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF"/>
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M99,0L99,108"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF"/>
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,9L108,9"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF"/>
-    <path
-        android:fillColor="#00000000"
-        android:pathData="M0,99L108,99"
-        android:strokeWidth="0.8"
-        android:strokeColor="#33FFFFFF"/>
-    <path
-        android:fillColor="#FFFFFF"
-        android:pathData="M53.98,30.38L29.7,73.57L44.8,73.57L54.1,56.12L63.38,73.57L78.49,73.57L54.21,30.38H53.98ZM48.65,49.23L54.1,38.99L59.54,49.23H48.65Z"/>
+    android:width="108dp" android:height="108dp"
+    android:viewportWidth="1080" android:viewportHeight="1080">
+    <group android:pivotX="540" android:pivotY="540" android:scaleX="0.60" android:scaleY="0.60">
+        <path android:fillColor="#FFFFFFFF" android:pathData="M938.9,677.5v110c0,98.6-58.9,157.5-157.5,157.5h-515c-39.1,0-69.5-10.4-90.4-31c-21.3-21-32.1-51.7-32.1-91.5 v-95c0-77.8,42.8-122.5,117.5-122.5h425c15.2,0,27.5,12.3,27.5,27.5S701.6,660,686.4,660h-425c-22.2,0-38.3,5.4-47.9,16 c-9.7,10.7-14.6,28-14.6,51.5v95c0,24.5,5.3,42,15.7,52.3c10.3,10.1,27.7,15.2,51.8,15.2h515c34.3,0,60.3-8.8,77.3-26 c16.7-17,25.2-42.8,25.2-76.5v-110c0-72.5-38.2-112.5-107.5-112.5h-480c-37,0-69.2-8.8-94.2-25.5c-7.1-5.1-13.7-10.9-19.7-17.4 c-27.7-29.5-42.3-71.2-42.3-120.7v-110c0-98.6,58.9-157.5,157.5-157.5h515c39.1,0,69.5,10.4,90.4,31c21.3,21,32.1,51.7,32.1,91.5v95 c0,77.8-42.8,122.5-117.5,122.5h-425c-15.2,0-27.5-12.3-27.5-27.5s12.3-27.5,27.5-27.5h425c22.1,0,38.3-5.4,47.9-16 c9.7-10.7,14.6-28,14.6-51.5v-95c0-24.5-5.3-42-15.7-52.3c-10.3-10.1-27.7-15.2-51.8-15.2h-515c-34.3,0-60.3,8.8-77.3,26 c-16.7,17-25.2,42.8-25.2,76.5v110c0,72.6,38.2,112.5,107.5,112.5h480c37,0,69.1,8.8,94.2,25.6c7.1,5.1,13.7,10.9,19.7,17.3 C924.2,586.4,938.9,628.1,938.9,677.5z" />
+    </group>
 </vector>

@@ -7,6 +7,28 @@ incremental work, not a commitment to implement every possible feature.
 
 ## Current agreed work queue
 
+Updated on 2026-12-03 after Fix Stutter passed Thor validation and its PR passed CI
+and merged. The previous five-item follow-up queue below is completed. The next
+focus is refinement of existing experiences, with detailed scope discussed as each
+item is reached. This is a discussion sequence, not authorization to implement all
+items at once; later Tracker and redirect work remain driven by concrete friction.
+
+| Order | ID | Refinement | Scope / next discussion |
+| --- | --- | --- | --- |
+| 1 | BRAND-01 | Slim Duo Browser name and icon | Implemented and user-validated on Thor/Pixel on 2026-12-03: the name/icon look correct, existing data and MAL login remain intact. The approved, edited outlined-S SVG supplies legacy, adaptive and themed launcher artwork. Application ID and integration identifiers stay stable. See the [identity and validation notes](design/slim-duo-browser/README.md). |
+| 2 | HISTORY-01 | Refine domain-grouped History | Preserve domain grouping. Explore search within a domain, individual and multiple-entry deletion, shared link actions, and retained list/scroll context when returning. Define deletion feedback/undo during the detailed discussion. |
+| 3 | DATA-01 | Optional cleanup when deleting a History domain group | The user clarified this means deleting an entire domain's History group, with extra cleanup choices in that flow. Distinguish history, cached content, cookies/session data, website storage, and saved site policies/hiding rules. Additional categories are explicit choices, not automatic deletion of logins or rules. Verify actual per-domain platform capabilities and host/subdomain scope before promising them; never silently substitute clearing all sites. |
+| 4 | SETTINGS-02 | Settings simplicity and recovery clarity | Bring everyday options forward, group technical/experimental controls under Advanced where appropriate, clarify global/site/effective values, and make recovery actions discoverable. Discuss organization and wording first; presets remain a separate decision where their semantics are useful. Preserve existing functionality and user choices. |
+| As needed | TRACKER-UX-01 | Tracker refinement | Improve concrete daily friction in finding a show and updating progress; review navigation consistency, loading/error/retry feedback, retained drafts/filters/scroll, and Thor space usage. Discuss specific pain points before adding catalog capability or redesigning working flows. |
+| Evidence-led | REDIR-01 | Remaining unexpected redirects | Preserve current handling and recovery banner. Start with a reproducible unwanted replacement and bounded diagnostics, then refine the demonstrated gap while protecting intentional links, logins and players. No automatic expansion of NoScript scope. |
+
+Reliability, performance, privacy isolation and shared host regressions apply to
+every item. The historical rankings below provide context; this queue governs the
+next discussion. BRAND-01 is validated; HISTORY-01 is the next topic to scope.
+Later queue items remain for discussion rather than automatic implementation.
+
+### Previous follow-up queue — completed
+
 Agreed on 2026-11-29, after the inline-script permissions PR merged. Track this
 follow-up work here rather than in a separate roadmap. The order below governs the
 next five tasks; the broader rankings below retain their existing context. Work starts
@@ -62,8 +84,9 @@ of implementation items. The priority numbers below record the agreed ranking. L
 
 ## Implementation and discussion backlog
 
-Status describes how settled the scope is, not whether implementation has started. No item
-in this table is marked implemented by this roadmap update.
+This table retains the earlier roadmap and recorded implementation checkpoints.
+The current queue above supersedes its scheduling; some historical descriptions
+below predate subsequent fixes and should not be read as fresh defect reports.
 
 | ID | Priority | Status | Item | Scope / next decision |
 | --- | --- | --- | --- | --- |
