@@ -211,4 +211,63 @@ class SettingsModuleIntegrationTest {
             shadowOf(Looper.getMainLooper()).idle()
         } finally { controller.pause().stop().destroy() }
     }
+
+    private fun descendants(view: View): List<View> = listOf(view) +
+        if (view is android.view.ViewGroup) (0 until view.childCount).flatMap { descendants(view.getChildAt(it)) } else emptyList()
+
+    @Test fun centralHistorySettingsAndModuleShortcutUseTheSameSessionAndStore() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        val activity = controller.get()
+        try {
+            activity.findViewById<View>(R.id.btnPanelSettings).performClick()
+            val sheet = sheet(activity)
+            sheet.findViewById<View>(R.id.settings_group_modules)!!.performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            descendants(sheet.window!!.decorView).filterIsInstance<android.widget.Button>()
+                .first { it.text.toString() == "History settings" }.performClick()
+            val session = androidx.lifecycle.ViewModelProvider(activity)[com.squirrelly.slimbrowser.ui.bottomscreen.HistorySessionModel::class.java].session!!
+            val before = session.history.options.rememberPosition
+            var dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            dialog.listView.performItemClick(null, 2, 2)
+            dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            dialog.listView.performItemClick(null, if (before) 0 else 1, 0)
+            repeat(200) {
+                shadowOf(Looper.getMainLooper()).idle()
+                if (session.busy) Thread.sleep(5)
+            }
+            assertFalse(session.busy)
+            assertEquals(!before, session.history.options.rememberPosition)
+            val host = descendants(sheet.window!!.decorView).filterIsInstance<com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost>().first()
+            assertTrue(host.selectModule("history"))
+            assertSame(session, androidx.lifecycle.ViewModelProvider(activity)[com.squirrelly.slimbrowser.ui.bottomscreen.HistorySessionModel::class.java].session)
+            com.squirrelly.slimbrowser.ui.bottomscreen.showHistoryOptions(host, session)
+            dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            assertEquals("Remember where I left off: "+ if (before) "Off" else "On", dialog.listView.adapter.getItem(2).toString())
+            dialog.dismiss()
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun advancedControlsAreReachableAndBackReturnsWithoutEditingPolicy() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        try {
+            val activity = controller.get()
+            val profile = BrowserPrivacy.profile(activity, false)
+            val before = profile.store.snapshot
+            activity.findViewById<View>(R.id.btnPanelSettings).performClick()
+            val sheet = sheet(activity)
+            sheet.findViewById<View>(R.id.settings_group_blocking)!!.performClick()
+            assertTrue(sheet.findViewById<View>(R.id.switchQueueNavigation)!!.isShown)
+            assertTrue(sheet.findViewById<View>(R.id.switchBlockImages)!!.isShown)
+            sheet.findViewById<View>(R.id.settings_adblock_header)!!.performClick()
+            assertFalse(sheet.findViewById<View>(R.id.btnClearBlocklist)!!.isShown)
+            descendants(sheet.window!!.decorView).filterIsInstance<android.widget.Button>()
+                .first { it.isShown && it.text.toString().startsWith("Advanced") }.performClick()
+            assertTrue(sheet.findViewById<View>(R.id.btnClearBlocklist)!!.isShown)
+            sheet.findViewById<View>(R.id.settings_category_back)!!.performClick()
+            assertTrue(sheet.findViewById<View>(R.id.switchQueueNavigation)!!.isShown)
+            sheet.findViewById<View>(R.id.settings_category_back)!!.performClick()
+            assertTrue(sheet.findViewById<View>(R.id.settings_group_modules)!!.isShown)
+            assertEquals(before, profile.store.snapshot)
+        } finally { controller.pause().stop().destroy() }
+    }
 }

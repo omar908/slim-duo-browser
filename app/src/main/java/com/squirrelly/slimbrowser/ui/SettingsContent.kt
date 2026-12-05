@@ -29,7 +29,8 @@ class SettingsContent(
     private val page: androidx.lifecycle.LiveData<BrowserPageContext>,
     private val onClose: () -> Unit,
     private val onCurrentSite: (() -> Unit)? = null,
-    private val onSettingsChanged: () -> Unit = {}
+    private val onSettingsChanged: () -> Unit = {},
+    private val moduleSettings: ((String, View) -> Unit)? = null
 ) : ContextWrapper(SettingsUi.context(context)), AutoCloseable {
     val view: View = android.view.LayoutInflater.from(this).inflate(R.layout.activity_settings, null, false)
     private val popupContext get() = com.squirrelly.slimbrowser.ui.bottomscreen.moduleDialogContext(this)
@@ -51,6 +52,9 @@ class SettingsContent(
     private lateinit var filterUpdater: com.squirrelly.slimbrowser.network.FilterUpdateClient
     private var cspProbe: ScriptPolicyProbe? = null
     private var cspProbeDialog: androidx.appcompat.app.AlertDialog? = null
+
+    private lateinit var navigation: SettingsNavigation
+    private var batteryDiagnostics: com.squirrelly.slimbrowser.ui.bottomscreen.ModuleBatteryStatus? = null
 
     init {
         val isIncognito = privacyProfile.incognito
@@ -295,12 +299,13 @@ class SettingsContent(
         refreshUI()
     }
 
-    private fun showManageSourcesDialog() {
+    private fun showManageSourcesDialog(advanced: Boolean = false) {
         val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
         val view = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.dialog_adblock_sources, null)
         dialog.setContentView(view)
 
         val btnAdd = view.findViewById<Button>(R.id.btnAddAdBlockSource)
+        btnAdd.visibility = if (advanced) View.VISIBLE else View.GONE
         btnAdd.isEnabled = !privacyProfile.incognito
         btnAdd.setOnClickListener {
             dialog.dismiss()
@@ -353,7 +358,7 @@ class SettingsContent(
                     }
                 }
 
-                if (!source.isDefault && !privacyProfile.incognito) {
+                if (advanced && !source.isDefault && !privacyProfile.incognito) {
                     holder.btnDelete.visibility = View.VISIBLE
                     holder.btnDelete.isEnabled = !changingSources
                     holder.btnDelete.setOnClickListener {
@@ -363,7 +368,7 @@ class SettingsContent(
                             .setPositiveButton("Remove") { _, _ ->
                                 NetworkManager.removeCustomSource(this@SettingsContent, source.url)
                                 dialog.dismiss()
-                                showManageSourcesDialog() // Refresh
+                                showManageSourcesDialog(advanced) // Refresh
                             }
                             .setNegativeButton("Cancel", null)
                             .showOwned()
@@ -399,12 +404,12 @@ class SettingsContent(
                 if (url.startsWith("https://") && Uri.parse(url).host != null && NetworkManager.getAllSources(this).size < FilterSourceRepository.MAX_SOURCES) {
                     NetworkManager.addCustomSource(this, url)
                     android.widget.Toast.makeText(this, "Added. Force Update to apply.", android.widget.Toast.LENGTH_SHORT).show()
-                    showManageSourcesDialog() // Re-open
+                    showManageSourcesDialog(advanced = true) // Re-open
                 } else {
                     android.widget.Toast.makeText(this, "Use a valid HTTPS URL (maximum 40 sources)", android.widget.Toast.LENGTH_SHORT).show()
                 }
             }
-            .setNegativeButton("Cancel") { _, _ -> showManageSourcesDialog() }
+            .setNegativeButton("Cancel") { _, _ -> showManageSourcesDialog(advanced = true) }
             .showOwned()
     }
 
@@ -464,6 +469,7 @@ class SettingsContent(
             override fun getItemCount() = providers.size
         }
 
+        view.findViewById<Button>(R.id.btnCustomDns).visibility = View.GONE
         view.findViewById<Button>(R.id.btnCustomDns).setOnClickListener {
             dialog.dismiss()
             showCustomDnsDialog()
@@ -647,6 +653,8 @@ class SettingsContent(
         cspProbe?.close()
         cspProbe = null
         settingsScope.cancel()
+        batteryDiagnostics?.stop()
+        batteryDiagnostics = null
         if (::filterUpdater.isInitialized) filterUpdater.close()
     }
 
@@ -723,7 +731,7 @@ class SettingsContent(
         }
     }
 
-    private fun showModuleDisplaySettings() {
+    private fun showModuleDisplaySettings(section: String? = null) {
         val preferences = ModuleDisplayPreferences(this)
         val column = android.widget.LinearLayout(popupContext).apply {
             orientation = android.widget.LinearLayout.VERTICAL
@@ -763,14 +771,30 @@ class SettingsContent(
                 }
             })
         }
+        if (section == null || section == "clock") {
         heading(R.string.settings_module_clock)
         toggle(R.string.bottom_screen_clock_seconds, preferences.clockSeconds) { preferences.clockSeconds = it }
+        }
+        if (section == null || section == "battery") {
         heading(R.string.settings_module_battery)
         choices(R.string.settings_module_battery_refresh, ModuleDisplayPreferences.refreshOptions,
             { preferences.refreshSeconds }, { preferences.refreshSeconds = it }, { batteryRefreshLabel(it) })
+        val advancedStart = column.childCount
         choices(R.string.bottom_screen_battery_method, BatteryEstimateMethod.entries,
             { preferences.method }, { preferences.method = it }, { getString(it.labelRes()) })
         toggle(R.string.bottom_screen_battery_accept_positive, preferences.positiveCurrent) { preferences.positiveCurrent = it }
+        val advanced = android.widget.LinearLayout(popupContext).apply { orientation = android.widget.LinearLayout.VERTICAL; visibility = View.GONE }
+        while (column.childCount > advancedStart) {
+            val child = column.getChildAt(advancedStart); column.removeView(child); advanced.addView(child)
+        }
+        column.addView(com.google.android.material.button.MaterialButton(popupContext).apply {
+            text = "Advanced  ▸"
+            setOnClickListener { advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
+        })
+        SettingsEntries.organize(advanced)
+        column.addView(advanced)
+        }
+        if (section == null || section == "idle") {
         heading(R.string.settings_module_idle)
         column.addView(TextView(popupContext).apply { setText(R.string.settings_module_idle_help) })
         fun idleTimeoutLabel(seconds: Int): String =
@@ -800,36 +824,44 @@ class SettingsContent(
         column.removeView(idleClock)
         column.addView(idleClock, column.indexOfChild(idleSeconds))
         toggle(R.string.settings_module_idle_battery, preferences.idleBattery) { preferences.idleBattery = it }
+        }
+        SettingsEntries.organize(column)
         com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
-            .setTitle(R.string.settings_module_display)
+            .setTitle(when (section) { "clock" -> R.string.settings_module_clock; "battery" -> R.string.settings_module_battery; "idle" -> R.string.settings_module_idle; else -> R.string.settings_module_display })
             .setView(androidx.core.widget.NestedScrollView(popupContext).apply { addView(column) })
             .setPositiveButton(android.R.string.ok, null)
             .showOwned()
     }
 
+    internal fun navigateBack(): Boolean = navigation.back()
+
     private fun configureSections() {
-        val sections = listOf(
-            Triple(R.id.settings_browsing_header, R.id.settings_browsing_body, R.string.settings_section_browsing),
-            Triple(R.id.settings_adblock_header, R.id.settings_adblock_body, R.string.settings_section_adblock),
-            Triple(R.id.settings_scripts_header, R.id.settings_scripts_body, R.string.settings_section_scripts),
-            Triple(R.id.settings_sites_header, R.id.settings_sites_body, R.string.settings_section_sites),
-            Triple(R.id.settings_appearance_header, R.id.settings_appearance_body, R.string.settings_section_appearance),
-            Triple(R.id.settings_dns_header, R.id.settings_dns_body, R.string.settings_section_dns),
-            Triple(R.id.settings_storage_header, R.id.settings_storage_body, R.string.settings_section_storage),
-            Triple(R.id.settings_diagnostics_header, R.id.settings_diagnostics_body, R.string.settings_section_diagnostics)
-        )
-        sections.forEach { (headerId, bodyId, labelId) ->
-            val header = findViewById<Button>(headerId)
-            val body = findViewById<View>(bodyId)
-            androidx.core.view.ViewCompat.setAccessibilityHeading(header, true)
-            fun expand(expanded: Boolean) {
-                body.visibility = if (expanded) View.VISIBLE else View.GONE
-                header.text = getString(if (expanded) R.string.settings_section_open else R.string.settings_section_closed, getString(labelId))
-                androidx.core.view.ViewCompat.setStateDescription(header,
-                    getString(if (expanded) R.string.settings_expanded else R.string.settings_collapsed))
+        findViewById<View>(R.id.btnModuleDisplay).visibility = View.GONE
+        navigation = SettingsNavigation(view)
+        findViewById<Button>(R.id.btnManageSources).text = "Filter lists"
+        navigation.addAdvanced("ads", "Filter list details & custom sources") { showManageSourcesDialog(advanced = true) }
+        navigation.addAdvanced("dns", "Custom DoH URL") { showCustomDnsDialog() }
+        navigation.add("screens", "Idle") { showModuleDisplaySettings("idle") }
+        findViewById<View>(R.id.btnModuleDisplay).visibility = View.GONE
+        navigation.add("modules", "Default module", enabled = moduleSettings != null) { moduleSettings?.invoke("default", view) }
+        navigation.add("modules", "Organize & pin modules", enabled = moduleSettings != null) { moduleSettings?.invoke("organize", view) }
+        navigation.section("modules", "Shared header")
+        navigation.add("modules", "Clock") { showModuleDisplaySettings("clock") }
+        navigation.add("modules", "Battery") { showModuleDisplaySettings("battery") }
+        navigation.section("modules", "Module preferences")
+        navigation.add("modules", "History settings", enabled = moduleSettings != null) { moduleSettings?.invoke("history", view) }
+        navigation.add("modules", "MyAnimeList Tracker settings", enabled = moduleSettings != null) { moduleSettings?.invoke("myanimelist_tracker", view) }
+        if (moduleSettings == null) navigation.note("modules", "Open Settings from the browser to configure modules")
+        navigation.note("troubleshooting", getString(R.string.app_name) + " · " + packageManager.getPackageInfo(packageName, 0).versionName)
+        navigation.add("troubleshooting", "Battery diagnostics") {
+            if (moduleSettings != null) {
+                moduleSettings.invoke("battery", view)
+                return@add
             }
-            expand(false)
-            header.setOnClickListener { expand(body.visibility != View.VISIBLE) }
+            val tools = batteryDiagnostics ?: com.squirrelly.slimbrowser.ui.bottomscreen.ModuleBatteryStatus(this).also {
+                batteryDiagnostics = it; it.start()
+            }
+            tools.showDiagnostics(view)
         }
     }
 }

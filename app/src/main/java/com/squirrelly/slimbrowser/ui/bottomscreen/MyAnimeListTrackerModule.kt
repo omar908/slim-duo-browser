@@ -24,6 +24,8 @@ internal class MyAnimeListTrackerModule(
     override val iconRes = R.drawable.ic_module_tracker
     private val navigation by lazy { TrackerNavigationState() }
 
+    internal fun openSettings() { navigation.settingsOpen = true }
+
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View =
         moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {

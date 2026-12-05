@@ -142,3 +142,15 @@ Pixel scrolling/return behavior before accepting this UI follow-up.
 Validation for this follow-up: 366 JVM tests (including category/policy invariance and
 light/dark text contrast), 12 combined emulator regressions, and debug/instrumentation/release
 builds passed. The compact sheet was visually inspected in both emulator themes. The user confirmed the new organization works on Thor and Pixel.
+
+## Five-group Settings follow-up
+
+The `codex/settings-organization` follow-up replaces the historical expandable-card
+layout above with five category destinations: Blocking & privacy, Browsing & network,
+Appearance & screens, Modules, and Troubleshooting & about. Current site remains its
+sibling tab. Relevant technical controls move under local Advanced sections.
+
+Existing stores, defaults, policy behavior and shortcut entry points are retained.
+Central module settings route to existing editors/controllers rather than duplicate
+preferences. See [Settings organization](settings_organization.md) for the complete
+map, shared-entry contracts and pending Thor/Pixel checklist.

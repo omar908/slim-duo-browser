@@ -25,6 +25,7 @@ data class BrowserPageState(
 interface BottomScreenServices {
     val page: LiveData<BrowserPageState>
     fun inspectNowPlaying(result: (NowPlayingPage?) -> Unit) { result(null) }
+    fun showModuleSettings(id: String, anchor: View) = Unit
     fun openUrl(url: String)
     val supportsBottomBrowsing: Boolean get() = false
     fun openOnBottom(url: String) = Unit
@@ -42,6 +43,9 @@ interface BottomScreenModule {
 
     /** User left this module by switching tools or closing a foreground host. */
     fun onUserLeave() = Unit
+
+    /** Local navigation consumed by a single-screen host before closing its sheet. */
+    fun onBack(): Boolean = false
 
     /** Use the supplied display-themed context and observe only with this mount's owner. */
     fun createView(

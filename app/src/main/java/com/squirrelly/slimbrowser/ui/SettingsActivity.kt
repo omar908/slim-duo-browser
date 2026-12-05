@@ -17,6 +17,9 @@ open class SettingsActivity : AppCompatActivity() {
             intent.getStringExtra(PrivacyProfile.TAB_EXTRA), intent.getStringExtra(PrivacyProfile.SITE_EXTRA)))
         content = SettingsContent(this, this, profile, page, { finish() })
         setContentView(content!!.view)
+        onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() { if (content?.navigateBack() != true) finish() }
+        })
     }
     override fun onDestroy() {
         content?.close()

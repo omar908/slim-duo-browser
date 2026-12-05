@@ -712,17 +712,19 @@ class SiteControlsHostTest {
             activity.findViewById<View>(R.id.btnPanelSettings).performClick()
             sheet = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
                 .get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
-            // Expand categories to exercise a long list with actual touch scrolling.
-            listOf(R.id.settings_browsing_header, R.id.settings_adblock_header, R.id.settings_scripts_header,
-                R.id.settings_sites_header, R.id.settings_appearance_header, R.id.settings_dns_header,
-                R.id.settings_storage_header, R.id.settings_diagnostics_header).forEach {
-                sheet.findViewById<View>(it)!!.performClick()
+            // Exercise the real Ads page in a compact viewport, as on handheld sheets.
+            sheet.findViewById<View>(R.id.settings_group_blocking)!!.performClick()
+            sheet.findViewById<View>(R.id.settings_adblock_header)!!.performClick()
+            sheet.findViewById<View>(R.id.settings_global_content)!!.apply {
+                layoutParams = layoutParams.apply { height = (240 * resources.displayMetrics.density).toInt() }
             }
         }
         instrumentation.waitForIdleSync()
         val content = androidx.test.espresso.Espresso.onView(
             androidx.test.espresso.matcher.ViewMatchers.withId(R.id.settings_global_content))
         content.perform(androidx.test.espresso.action.ViewActions.swipeUp(), androidx.test.espresso.action.ViewActions.swipeUp())
+        // Let the previous fling finish before starting a genuinely fresh reverse drag.
+        Thread.sleep(800)
         var before = 0
         main {
             before = sheet.findViewById<View>(R.id.settings_global_content)!!.scrollY
@@ -733,6 +735,7 @@ class SiteControlsHostTest {
             androidx.test.espresso.action.GeneralLocation.TOP_CENTER,
             androidx.test.espresso.action.GeneralLocation.CENTER,
             androidx.test.espresso.action.Press.FINGER))
+        Thread.sleep(500)
         main {
             assertTrue(sheet.isShowing)
             assertEquals(com.google.android.material.bottomsheet.BottomSheetBehavior.STATE_EXPANDED, sheet.behavior.state)
