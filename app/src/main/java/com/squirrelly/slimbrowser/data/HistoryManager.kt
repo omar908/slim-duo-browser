@@ -214,6 +214,10 @@ class HistoryManager(context: Context, val databaseFile: String = "history.db") 
         if (removed > 0) store.epoch++ // Explicit retention cleanup must not be undone from an earlier token.
         changed(); removed
     }.await()
+    suspend fun configureRememberPosition(enabled: Boolean) = enqueue {
+        options.saveRememberPosition(enabled)
+        changed()
+    }.await()
     private fun prune(db: SQLiteDatabase, retention: Int): Int {
         if (retention == 0 || DatabaseUtils.queryNumEntries(db, "history") <= retention) return 0
         return db.delete("history", "_id IN (SELECT _id FROM history ORDER BY timestamp DESC,_id DESC LIMIT -1 OFFSET ?)", arrayOf(retention.toString()))
@@ -233,6 +237,8 @@ class HistoryOptions(context: Context, privateSession: Boolean) {
     private val prefs = context.getSharedPreferences(if (privateSession) "history_incognito_options" else "history_options", Context.MODE_PRIVATE)
     val retention get() = prefs.getInt("retention", 0).takeIf { it in RETENTION_CHOICES } ?: 0
     val batchSize get() = prefs.getInt("batch_size", 100).takeIf { it in BATCH_CHOICES } ?: 100
+    val rememberPosition get() = prefs.getBoolean("remember_position", false)
+    internal fun saveRememberPosition(enabled: Boolean) { prefs.edit().putBoolean("remember_position", enabled).apply() }
     internal fun save(retention: Int, batchSize: Int) { prefs.edit().putInt("retention", retention).putInt("batch_size", batchSize).apply() }
     companion object {
         val RETENTION_CHOICES = listOf(0, 10_000, 50_000, 100_000)

@@ -210,6 +210,7 @@ class BottomScreenModuleHost(
         val module = modules.firstOrNull { it.id == id } ?: return false
         closeLauncher()
         if (activeId == id) return true
+        notifyUserLeave()
         unmount()
         val newOwner = MountOwner()
         newOwner.registry.currentState = Lifecycle.State.CREATED
@@ -352,10 +353,18 @@ class BottomScreenModuleHost(
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
-    override fun close() {
+    private fun notifyUserLeave() {
+        modules.firstOrNull { it.id == activeId }?.onUserLeave()
+    }
+
+    override fun close() = close(preserveModuleState = !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED))
+
+    /** Lifecycle/display restoration is distinct from an intentional close. */
+    fun close(preserveModuleState: Boolean) {
         batteryStatus.stop()
         if (closed) return
         closed = true
+        if (!preserveModuleState) notifyUserLeave()
         owner.lifecycle.removeObserver(observer)
         closeLauncher()
         unmount()

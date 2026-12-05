@@ -33,14 +33,17 @@ class HistoryModuleInstrumentedTest {
     private lateinit var session: HistorySession
     private var originalRetention = 0
     private var originalBatch = 100
+    private var originalRemember = false
     @Before fun prepare() {
         rule.launchActivity(Intent(Intent.ACTION_VIEW, Uri.parse("about:blank")))
         main {
             history = MainActivity::class.java.getDeclaredField("historyManager").apply { isAccessible = true }.get(rule.activity) as HistoryManager
             originalRetention = history.options.retention; originalBatch = history.options.batchSize
+            originalRemember = history.options.rememberPosition
         }
         runBlocking {
             history.configure(0, 100)
+            history.configureRememberPosition(true) // Existing continuity cases exercise the opt-in mode.
             history.deleteDomainAndWait(domain)
             repeat(225) { index -> history.recordVisit("https://$domain/$index", "Fixture Series - Episode $index", System.currentTimeMillis() + 100000 + index) }
         }
@@ -54,7 +57,10 @@ class HistoryModuleInstrumentedTest {
         waitFor { !session.listing.loading && session.listing.groups.any { it.domain == domain } }
     }
     @After fun cleanup() {
-        if (::history.isInitialized) runBlocking { history.deleteDomainAndWait(domain); history.configure(originalRetention, originalBatch) }
+        if (::history.isInitialized) runBlocking {
+            history.deleteDomainAndWait(domain); history.configure(originalRetention, originalBatch)
+            history.configureRememberPosition(originalRemember)
+        }
         rule.finishActivity()
     }
     @Test fun domainSearchTitleCollapseAndQuerySurviveModuleSwitchesAndSheetRecreation() {
@@ -94,13 +100,14 @@ class HistoryModuleInstrumentedTest {
         waitFor { !session.listing.loading && session.listing.pages.size == 200 }
         setSearch("Episode 22")
         waitFor { !session.listing.loading && session.listing.loadedQuery == "Episode 22" && session.listing.pages.size == 6 }
-        click("Actions")
+        click("Entry actions for ${session.listing.pages.first().title}", description = true)
         click("Delete history entry")
         click("Delete")
         waitFor { !session.busy && session.undoToken?.count == 1 }
         assertEquals(224L, history.count(domain))
         click("Undo")
         waitFor { !session.busy && session.undoToken == null && history.count(domain) == 225L }
+        click("History menu", description = true)
         click("Select entries")
         click("Select loaded")
         waitFor { session.listing.selected.size == 6 }
@@ -116,7 +123,7 @@ class HistoryModuleInstrumentedTest {
     @Test fun historyOptionsLoadMoreAndScrollPositionWorkInTheSharedSheet() {
         click(domain)
         waitFor { !session.listing.loading && session.listing.pages.size == 100 }
-        click("History options", description = true)
+        openHistoryOptions()
         click("Load batch: 100 pages")
         click("50 pages")
         waitFor { history.options.batchSize == 50 && !session.listing.loading && session.listing.pages.size == 50 }
@@ -138,7 +145,7 @@ class HistoryModuleInstrumentedTest {
         val index = session.listing.position.firstVisibleItemIndex
         main { host.selectModule("links"); host.selectModule("history") }
         waitFor { !session.listing.loading && session.listing.position.firstVisibleItemIndex == index }
-        click("History options", description = true)
+        openHistoryOptions()
         click("Saved page limit: Unlimited (default)")
         click("50,000 pages · heavy use")
         waitFor { history.options.retention == 50000 && !session.busy }
@@ -157,6 +164,77 @@ class HistoryModuleInstrumentedTest {
         waitFor { !session.search.loading && session.search.loadedQuery == "does-not-exist-in-fixture" && session.search.pages.isEmpty() }
         setSearch(" ", "Search all history")
         waitFor { session.grouped && !session.domains.loading }
+    }
+    @Test fun domainOverflowConfirmsDeletionAndUndoKeepsTheWholeGroup() {
+        assertNull(textNode("Delete"))
+        click("Domain actions for $domain", description = true)
+        assertNull(session.domain)
+        click("Delete domain history")
+        click("Cancel")
+        assertEquals(225L, history.count(domain))
+        click("Domain actions for $domain", description = true)
+        click("Delete domain history")
+        click("Delete history")
+        waitFor { !session.busy && session.undoToken?.count == 225 }
+        assertEquals(0L, history.count(domain))
+        click("Undo")
+        waitFor { !session.busy && history.count(domain) == 225L }
+        waitFor { !session.domains.loading && session.domains.groups.any { it.domain == domain } }
+        // Undo restores the newest group above the retained overview viewport.
+        main { runBlocking { session.domains.position.scrollToItem(0) } }
+        click("Domain actions for $domain", description = true)
+        click("Open domain")
+        waitFor { session.domain == domain && !session.listing.loading }
+        assertNull(textNode("Delete domain"))
+        assertNull(textNode("Select entries"))
+        click("History menu", description = true)
+        click("Delete domain history")
+        click("Cancel")
+        assertEquals(225L, history.count(domain))
+    }
+    @Test fun overviewDefaultResetsAfterSwitchAndCloseButNotAfterBackgrounding() {
+        openHistoryOptions()
+        click("Remember where I left off: On")
+        click("Start at domain overview (default)")
+        waitFor { !history.options.rememberPosition && !session.busy }
+        click(domain)
+        setSearch("Episode 22")
+        waitFor { session.listing.loadedQuery == "Episode 22" && !session.listing.loading }
+        main { assertTrue(rule.activity.moveTaskToBack(true)) }
+        waitFor { !rule.activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) }
+        main {
+            rule.activity.startActivity(Intent(rule.activity, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT))
+        }
+        waitFor { rule.activity.lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) }
+        main {
+            rule.activity.findViewById<View>(R.id.btnPanelHistory).performClick()
+            host = currentHost()
+        }
+        waitFor { textNode("Search this domain", description = true) != null && !session.listing.loading }
+        assertEquals(domain, session.domain)
+        assertEquals("Episode 22", session.listing.input.text)
+        main { host.selectModule("links"); host.selectModule("history") }
+        waitFor { session.domain == null && session.grouped && !session.domains.loading }
+        assertEquals(0, session.domains.position.firstVisibleItemIndex)
+        click(domain)
+        waitFor { !session.listing.loading }
+        assertEquals("", session.listing.input.text)
+        main {
+            val sheet = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }.get(rule.activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+            sheet.dismiss()
+        }
+        instrumentation.waitForIdleSync()
+        main { rule.activity.findViewById<View>(R.id.btnPanelHistory).performClick() }
+        waitFor { session.domain == null && session.grouped && !session.domains.loading }
+    }
+    private fun currentHost(): BottomScreenModuleHost {
+        val sheet = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }.get(rule.activity) as com.google.android.material.bottomsheet.BottomSheetDialog
+        return findHost(sheet.window!!.decorView)!!
+    }
+    private fun openHistoryOptions() {
+        click("History menu", description = true)
+        click("History options")
     }
     private fun setSearch(text: String, field: String = "Search this domain") {
         waitFor { textNode(field, description = true) != null }

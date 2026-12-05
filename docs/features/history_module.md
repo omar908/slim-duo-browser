@@ -17,17 +17,17 @@ to share History; private history remains in its separate session database.
   **Load more**. Keyset cursors use time plus ID (or domain for domain groups), so
   equal timestamps do not repeat/skip a batch. Stable row/header keys preserve
   anchors when pages merge into title sections.
-- The default batch is 100. **History → gear → Load batch** offers 50, 100 or 200.
+- The default batch is 100. **History → ⋮ → History options → Load batch** offers 50, 100 or 200.
   Loading more appends the next batch; it does not reread every preceding batch.
   Changes from either browser invalidate and refresh the loaded window.
 
 ## Deletion and undo
 
-**Actions → Delete history entry** deletes one entry after confirmation. **Select
-entries** enables checkboxes and row selection. **Select loaded** selects only the
+**Entry ⋮ → Delete history entry** deletes one entry after confirmation. **History
+⋮ → Select entries** enables checkboxes and row selection. **Select loaded** selects only the
 currently loaded results, including collapsed sections—not every unloaded match.
 The toolbar confirms the selection count before deletion. Shared link actions
-remain available through Actions/long-press.
+remain available through the entry's ⋮ button or long-press.
 
 Deleting a domain group removes all its history, including entries outside the
 current search. Confirmations name the domain/scope. Website cache, cookies,
@@ -56,13 +56,13 @@ old implementation's 500/200 limits were display/query limits; its storage was
 uncapped. **Unlimited remains the default**, so installing the update does not
 silently remove existing history.
 
-**History → gear → Saved page limit** offers Unlimited, 10,000, 50,000 and 100,000
+**History → ⋮ → History options → Saved page limit** offers Unlimited, 10,000, 50,000 and 100,000
 pages. 50,000 is the suggested heavy-use preset, not a measured universal optimum.
 Size depends on URL/title lengths. Choosing a cap that removes existing records
 requires a separate confirmation explaining permanent oldest-first cleanup.
 Subsequent visits maintain the selected cap. This retention cleanup is not
 undoable; ordinary entry/domain deletion is. Private settings are separate from
-regular settings and persist only numeric options, not private navigation data.
+regular settings and persist only non-sensitive options, not private navigation data.
 
 Schema version 2 only adds query indexes. Version-1 data is retained, with no
 DROP TABLE migration. Legacy activity query methods also lose their old hidden
@@ -71,10 +71,33 @@ DROP TABLE migration. Legacy activity query methods also lose their old hidden
 ## Retained navigation and lifecycle
 
 An activity-scoped model owns the session rather than the disposable module view.
-It retains domain choice, global and per-domain queries, selection, loaded windows,
-collapsed sections, scroll positions and undo across module/presentation changes
-and activity recreation. Lifecycle-scoped change collection stops when unmounted
+It retains domain choice, queries, selection, loaded windows, collapsed sections,
+scroll positions and undo during lifecycle restoration. Intentional reopening
+applies the option below. Lifecycle-scoped change collection stops when unmounted
 or backgrounded; there is no history polling loop.
+
+### Overflow controls and reopening preference
+
+The main History ⋮ menu contains **Select entries** (when entries are shown),
+**Delete domain history** (inside a domain), and **History options**. Domain rows
+have a ⋮ menu for **Open domain** and **Delete domain history**, also available by
+long-press. Entry rows use a compact ⋮ button for the existing shared link actions
+and History-specific deletion/selection actions. Search, Back, title sections,
+Undo and active selection controls stay visible; confirmations still use the
+shared dialog component.
+
+**History options → Remember where I left off** is off by default. After explicitly
+closing History or switching to another module, reopening starts at the domain
+overview with fresh query/scroll/selection context. Undo is retained independently.
+Enabling the option restores the prior domain, query, collapsed sections, scroll
+and selection when returning. A change applies on the next intentional reentry.
+
+Pressing Home/switching apps and rotating preserve context regardless of this
+option. Back from a domain to the overview also preserves its overview position.
+The host therefore reports intentional module departure separately from lifecycle
+closure. Thor presentation restoration and automatic display-mode transfers opt
+out of departure notification; background closures also preserve state. This hook
+has no effect on other modules unless they implement it.
 
 Regular navigation metadata is additionally written to Android saved state when
 provided by the activity: it can restore domain/query/collapse/scroll context after
@@ -84,6 +107,8 @@ budget. Entries, selected IDs and undo data are excluded. Private navigation nev
 enters this saved-state provider. A fully new activity without restored state
 starts at the domain overview. Initial data loads happen before measuring a
 restored list, so an empty first frame cannot clamp its saved scroll position.
+Saved state also records an intentional departure, so process restoration cannot
+accidentally bypass the overview default when the user had left History.
 
 ## Validation gate
 
@@ -103,13 +128,15 @@ pending. Retain this checklist for device and future regression testing:
 
 1. Open a domain, confirm title grouping remains useful, collapse a section and
    search within the domain. Clear/edit an existing query, including with the IME.
-2. Load more results, scroll down, switch modules, close/reopen the Pixel sheet,
-   background/foreground and rotate where available. Check context/scroll retention.
+2. Load more results and scroll down. With the default reopening option, switching
+   modules or closing/reopening History returns to the domain overview. Enable
+   Remember where I left off and repeat to check context/scroll retention. In both
+   modes, app switching and rotation preserve context; Back preserves overview scroll.
 3. Delete one entry through Actions, then select several loaded entries and delete.
    Undo both; verify a newly revisited URL keeps its newer progress/title.
 4. Delete an entire test domain, undo it, then confirm clearing all history prevents
    an earlier undo from resurrecting records. Check private history stays separate.
-5. Change the load batch through the gear. Review retention choices; use disposable
+5. Change the load batch through the History ⋮ menu and History options. Review retention choices; use disposable
    history if testing a lower cap, since confirmed retention cleanup is permanent.
 6. Confirm top-screen playback continues and the shared Pixel sheet still scrolls
    correctly. Link actions retain their existing destinations and bottom feedback.
@@ -135,3 +162,18 @@ Follow-up verification passed all 545 JVM tests, six emulator UI/shared-sheet te
 (including the new global-search case), and debug/instrumentation/release builds
 with release vital lint. On 2026-12-04 the user confirmed global History search no
 longer crashes on Pixel. Thor validation of the History refinement remains pending.
+
+### Overflow and reopening follow-up verification (2026-12-04)
+
+All 550 JVM tests and eight emulator UI/shared-sheet tests pass. Coverage includes
+domain overflow deletion/cancel/undo, entry actions and selection, History options,
+the default overview behavior after switching modules or closing the sheet, and
+preserved domain/query context after Home/app switching. Existing paging, search,
+opt-in context retention and shared-sheet regressions also pass. Debug,
+instrumentation and release builds, including release vital lint, pass.
+
+The overflow menus and reopening preference still need Thor and Pixel validation.
+Earlier Pixel validation above applies to the preceding History implementation,
+not this follow-up UI. Check the default behavior first, then enable Remember where
+I left off and repeat. Verify automatic Thor display restoration and rotation keep
+the current context in both modes.

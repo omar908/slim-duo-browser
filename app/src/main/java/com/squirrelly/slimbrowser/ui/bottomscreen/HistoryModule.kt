@@ -10,6 +10,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -44,6 +45,7 @@ internal class HistoryModule(
     override val iconRes = R.drawable.ic_history
     internal var session: HistorySession? = null
         private set
+    override fun onUserLeave() { session?.onUserLeave() }
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View {
@@ -61,11 +63,19 @@ internal class HistoryModule(
                 })
             }
         }
+        state.onEnter()
         return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
             HistoryContent(state, services, lifecycleOwner)
         }
     }
     companion object { const val ID = "history" }
+}
+
+@Composable
+private fun HistoryOverflowIcon(description: String, enabled: Boolean = true, active: Boolean = false, onClick: () -> Unit) {
+    ModuleButton(onClick, Modifier.size(48.dp), enabled = enabled, active = active) {
+        Icon(painterResource(R.drawable.ic_more_vert), description, Modifier.size(24.dp))
+    }
 }
 
 @Composable
@@ -81,6 +91,7 @@ private fun HistoryContent(session: HistorySession, services: BottomScreenServic
     val configuration = session.configurationRevision
     val currentResults = listing.loadedQuery == input.text.trim() && listing.loadedHost == host
     val sections = remember(listing.pages) { listing.pages.groupBy { historyTitleSection(it.title) } }
+    var menuOpen by remember(host, listing) { mutableStateOf(false) }
 
     LaunchedEffect(listing, input.text.trim(), loadRequest, configuration) {
         lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
@@ -117,15 +128,25 @@ private fun HistoryContent(session: HistorySession, services: BottomScreenServic
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 ModuleButton(onClick = session::back) { Text("Back") }
                 Text(host, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                ModuleButton(onClick = { deleteDomain = host }, enabled = !session.busy) { Text("Delete domain") }
             }
         }
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
             TrackerTextField(input, session::updateQuery, if (host == null) "Search all history" else "Search this domain",
                 Modifier.weight(1f), showHint = true, onSubmit = { loadRequest++ })
             if (input.text.isNotEmpty()) ModuleButton(onClick = { session.updateQuery(TextFieldValue()) }) { Text("Clear") }
-            ModuleButton(onClick = { showHistoryOptions(anchor, session) }, enabled = !session.busy) {
-                Icon(painterResource(R.drawable.ic_settings), "History options", Modifier.size(22.dp))
+            Box {
+                HistoryOverflowIcon(stringResource(R.string.history_menu), enabled = !session.busy, active = menuOpen) { menuOpen = true }
+                DropdownMenu(expanded = menuOpen && !session.busy, onDismissRequest = { menuOpen = false }) {
+                    if (!grouped && !listing.selecting) DropdownMenuItem(
+                        text = { Text("Select entries") },
+                        enabled = listing.pages.isNotEmpty() && currentResults && !listing.loading,
+                        onClick = { menuOpen = false; listing.selecting = true })
+                    if (host != null) DropdownMenuItem(
+                        text = { Text(stringResource(R.string.history_delete_domain), color = MaterialTheme.colorScheme.error) },
+                        onClick = { menuOpen = false; deleteDomain = host })
+                    DropdownMenuItem(text = { Text(stringResource(R.string.history_options)) },
+                        onClick = { menuOpen = false; showHistoryOptions(anchor, session) })
+                }
             }
         }
         if (!grouped) {
@@ -137,7 +158,7 @@ private fun HistoryContent(session: HistorySession, services: BottomScreenServic
                     }
                     ModuleButton(onClick = listing::stopSelecting, modifier = Modifier.weight(1f)) { Text("Cancel") }
                 }
-            } else ModuleButton(onClick = { listing.selecting = true }, enabled = listing.pages.isNotEmpty() && !session.busy && currentResults && !listing.loading) { Text("Select entries") }
+            }
         }
         if (listing.error) Row {
             Text("History could not be loaded.", modifier = Modifier.weight(1f))
@@ -151,10 +172,24 @@ private fun HistoryContent(session: HistorySession, services: BottomScreenServic
             if (grouped) {
                 if (!listing.loading && listing.groups.isEmpty()) item { Text("No browsing history") }
                 items(listing.groups, key = { "domain:${it.domain}" }) { group ->
+                    var domainMenu by remember(group.domain) { mutableStateOf(false) }
                     ModuleListItem(
                         headlineContent = { Text(group.domain) },
                         supportingContent = { Text("${group.lastTitle} · ${group.visitCount} saved pages", maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                        trailingContent = { ModuleButton(onClick = { deleteDomain = group.domain }, enabled = !session.busy) { Text("Delete") } },
+                        trailingContent = {
+                            Box {
+                                HistoryOverflowIcon(stringResource(R.string.history_domain_actions, group.domain), !session.busy, domainMenu) { domainMenu = true }
+                                DropdownMenu(expanded = domainMenu && !session.busy, onDismissRequest = { domainMenu = false }) {
+                                    DropdownMenuItem(text = { Text("Open domain") }, onClick = {
+                                        domainMenu = false; session.openDomain(group.domain)
+                                    })
+                                    DropdownMenuItem(text = { Text(stringResource(R.string.history_delete_domain), color = MaterialTheme.colorScheme.error) }, onClick = {
+                                        domainMenu = false; deleteDomain = group.domain
+                                    })
+                                }
+                            }
+                        },
+                        onLongClick = { domainMenu = true },
                         onClick = { session.openDomain(group.domain) }
                     )
                 }
@@ -178,7 +213,8 @@ private fun HistoryContent(session: HistorySession, services: BottomScreenServic
                             supportingContent = { Text(page.url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                             trailingContent = {
                                 if (listing.selecting) Checkbox(page.id in listing.selected, { listing.toggle(page.id) }, enabled = !session.busy)
-                                else ModuleButton(onClick = actions, enabled = currentResults && !listing.loading && !session.busy) { Text("Actions") }
+                                else HistoryOverflowIcon(stringResource(R.string.history_entry_actions, page.title.ifBlank { page.url }),
+                                    enabled = currentResults && !listing.loading && !session.busy, onClick = actions)
                             },
                             selected = page.id in listing.selected,
                             onLongClick = actions,
@@ -215,8 +251,15 @@ internal fun showHistoryOptions(anchor: View, session: HistorySession) {
     val options = session.history.options
     fun limitLabel(value: Int) = if (value == 0) "Unlimited (default)" else if (value == 50_000) "50,000 pages · heavy use" else "${java.text.NumberFormat.getIntegerInstance().format(value)} pages"
     showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("History options")
-        .setItems(arrayOf("Saved page limit: ${limitLabel(options.retention)}", "Load batch: ${options.batchSize} pages")) { _, which ->
-            if (which == 1) {
+        .setItems(arrayOf("Saved page limit: ${limitLabel(options.retention)}", "Load batch: ${options.batchSize} pages",
+            "Remember where I left off: ${if (options.rememberPosition) "On" else "Off"}")) { _, which ->
+            if (which == 2) {
+                showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("When reopening History")
+                    .setSingleChoiceItems(arrayOf("Start at domain overview (default)", "Remember where I left off"),
+                        if (options.rememberPosition) 1 else 0) { dialog, index ->
+                        dialog.dismiss(); session.rememberPosition(index == 1)
+                    }.setNegativeButton(android.R.string.cancel, null))
+            } else if (which == 1) {
                 val choices = HistoryOptions.BATCH_CHOICES
                 showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("Pages per load")
                     .setSingleChoiceItems(choices.map { "$it pages" }.toTypedArray(), choices.indexOf(options.batchSize)) { dialog, index ->

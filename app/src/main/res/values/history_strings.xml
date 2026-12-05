@@ -2,4 +2,8 @@
     <string name="history_delete_entry">Delete history entry</string>
     <string name="history_select_entry">Select history entry</string>
     <string name="history_options">History options</string>
+    <string name="history_menu">History menu</string>
+    <string name="history_domain_actions">Domain actions for %1$s</string>
+    <string name="history_entry_actions">Entry actions for %1$s</string>
+    <string name="history_delete_domain">Delete domain history</string>
 </resources>

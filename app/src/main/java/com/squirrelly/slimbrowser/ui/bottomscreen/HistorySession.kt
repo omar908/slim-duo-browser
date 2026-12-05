@@ -59,8 +59,11 @@ internal class HistoryListing(saved: Bundle? = null) {
 internal class HistorySession(val history: HistoryManager, saved: Bundle? = null) : AutoCloseable {
     val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     var domain by mutableStateOf(saved?.getString("domain"))
-    val domains = HistoryListing(saved?.getBundle("domains"))
-    val search = HistoryListing(saved?.getBundle("search"))
+    var domains by mutableStateOf(HistoryListing(saved?.getBundle("domains")))
+        private set
+    var search by mutableStateOf(HistoryListing(saved?.getBundle("search")))
+        private set
+    private var leftByUser = saved?.getBoolean("left_by_user") ?: false
     private val domainStates = linkedMapOf<String, HistoryListing>().apply {
         saved?.getBundle("detail")?.let { details ->
             for (host in details.keySet().take(32)) put(host, HistoryListing(details.getBundle(host)))
@@ -80,6 +83,16 @@ internal class HistorySession(val history: HistoryManager, saved: Bundle? = null
 
     fun openDomain(host: String) { listing.stopSelecting(); domain = host; listing.stopSelecting() }
     fun back() { listing.stopSelecting(); domain = null }
+    fun onUserLeave() { leftByUser = true }
+    fun onEnter() {
+        if (leftByUser && !history.options.rememberPosition) {
+            domain = null
+            domains = HistoryListing()
+            search = HistoryListing()
+            domainStates.clear()
+        }
+        leftByUser = false
+    }
     fun updateQuery(value: TextFieldValue) {
         val target = if (domain == null) search else listing
         if (target.input.text != value.text) {
@@ -92,6 +105,7 @@ internal class HistorySession(val history: HistoryManager, saved: Bundle? = null
         target.input = value
     }
     fun snapshot(): Bundle? = if (history.privateSession) null else Bundle().apply {
+        putBoolean("left_by_user", leftByUser)
         putString("domain", domain?.takeIf { it.length <= 253 }); putBundle("domains", domains.snapshot()); putBundle("search", search.snapshot())
         putBundle("detail", Bundle().apply {
             // Save current detail first, then other recent contexts. Selection/undo are session-only.
@@ -165,6 +179,11 @@ internal class HistorySession(val history: HistoryManager, saved: Bundle? = null
         configurationRevision++
         if (removed > 0) { undoToken = null; message = "$removed oldest history entries removed to apply the limit." }
         else message = "History options saved"
+    }
+    fun rememberPosition(enabled: Boolean) = operation {
+        history.configureRememberPosition(enabled)
+        configurationRevision++
+        message = "History options saved"
     }
     private fun operation(block: suspend () -> Unit) {
         if (busy) return
