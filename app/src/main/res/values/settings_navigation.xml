@@ -1,0 +1,8 @@
+<resources>
+    <item name="settings_category_back" type="id" />
+    <item name="settings_group_blocking" type="id" />
+    <item name="settings_group_network" type="id" />
+    <item name="settings_group_screens" type="id" />
+    <item name="settings_group_modules" type="id" />
+    <item name="settings_group_troubleshooting" type="id" />
+</resources>

@@ -330,4 +330,36 @@ class BottomScreenModuleHostTest {
         single.close()
         controller.pause().stop().destroy()
     }
+
+    @Test fun centralDefaultPickerAndHeaderShortcutRoundTripThroughOnePreference() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
+        val context = ContextThemeWrapper(controller.get(), R.style.Theme_SlimBrowser)
+        val prefs = ModulePreferences(context)
+        val original = prefs.defaultModule
+        val first = Module("first"); val second = Module("second")
+        val host = BottomScreenModuleHost(context, owner, listOf(first, second), Services(), "first") {}
+        controller.get().setContentView(host)
+        controller.visible()
+        org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+        try {
+            first.mountedServices.showModuleSettings("default", host)
+            var dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            dialog.listView.performItemClick(null, 1, 1)
+            assertEquals("second", ModulePreferences(context).defaultModule)
+            val star = BottomScreenModuleHost::class.java.getDeclaredField("defaultButton").apply { isAccessible = true }.get(host) as View
+            assertFalse(star.isSelected)
+            host.selectModule("second")
+            assertTrue(star.isSelected)
+            host.selectModule("first")
+            star.performClick()
+            first.mountedServices.showModuleSettings("default", host)
+            dialog = org.robolectric.shadows.ShadowDialog.getLatestDialog() as androidx.appcompat.app.AlertDialog
+            assertEquals(0, dialog.listView.checkedItemPosition)
+            dialog.dismiss()
+        } finally {
+            host.close(); prefs.defaultModule = original
+            controller.pause().stop().destroy()
+        }
+    }
 }

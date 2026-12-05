@@ -7,6 +7,8 @@ import android.widget.Button
 import android.widget.LinearLayout
 import android.widget.FrameLayout
 import androidx.lifecycle.*
+import androidx.activity.OnBackPressedCallback
+import androidx.activity.findViewTreeOnBackPressedDispatcherOwner
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.privacy.*
 import com.squirrelly.slimbrowser.ui.SettingsContent
@@ -21,6 +23,9 @@ class SettingsModule(
     private val reloadPage: () -> Unit,
     private val settingsChanged: () -> Unit
 ) : BottomScreenModule {
+    private var backAction: (() -> Boolean)? = null
+    override fun onBack(): Boolean = backAction?.invoke() ?: false
+
     var inspectPage: (() -> Unit)? = null
     var inlineScripts: InlineScriptScanner? = null
     override val id = ID
@@ -78,7 +83,7 @@ class SettingsModule(
         }.apply { id = R.id.settings_site_content; setInspectorAction(this@SettingsModule.inspectPage)
             setInlineScriptScanner(this@SettingsModule.inlineScripts) }
         val settings = SettingsContent(themed, lifecycleOwner, profile, page, closeTools,
-            { siteButton.performClick() }, settingsChanged)
+            { siteButton.performClick() }, settingsChanged, { id, anchor -> services.showModuleSettings(id, anchor) })
         settings.view.id = R.id.settings_global_content
         settings.view.findViewById<View>(R.id.btnCloseSettings).visibility = View.GONE
         body.addView(settings.view)
@@ -90,9 +95,15 @@ class SettingsModule(
         }
         tabs.addOnButtonCheckedListener { _, id, checked -> if (checked) selectSite(id == siteButton.id) }
         selectSite(false)
+        val back: () -> Boolean = {
+            if (siteControls.visibility == View.VISIBLE) { selectSite(false); true }
+            else settings.navigateBack()
+        }
+        backAction = back
         page.observe(lifecycleOwner) { siteControls.bind(it) }
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
+                if (backAction === back) backAction = null
                 settings.close()
                 siteControls.close()
                 returnedToBrowser()

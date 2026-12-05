@@ -13,6 +13,7 @@ import android.text.Spanned
 import android.text.TextUtils
 import android.text.style.ForegroundColorSpan
 import android.view.WindowManager
+import android.view.View
 import android.widget.PopupWindow
 import android.widget.Toast
 import androidx.appcompat.app.AlertDialog
@@ -206,9 +207,11 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         estimator.reset()
     }
 
-    private fun showRefreshMenu() {
+    internal fun showDiagnostics(anchor: View) = showRefreshMenu(anchor)
+
+    private fun showRefreshMenu(anchor: View = this) {
         refreshMenu?.dismiss()
-        refreshMenu = PopupMenu(context, this).apply {
+        refreshMenu = PopupMenu(context, anchor).apply {
             refreshOptions.forEach { seconds ->
                 menu.add(0, seconds, 0, context.batteryRefreshLabel(seconds)).isCheckable = true
             }

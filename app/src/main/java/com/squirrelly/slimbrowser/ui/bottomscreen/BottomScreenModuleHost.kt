@@ -58,6 +58,25 @@ class BottomScreenModuleHost(
         feedbackView = null
     }
     private val moduleServices = object : BottomScreenServices by services {
+        override fun showModuleSettings(id: String, anchor: View) {
+            if (closed) return
+            when (id) {
+                "default" -> showTrackerDialog(anchor, moduleAlertBuilder(context).setTitle("Default module")
+                    .setSingleChoiceItems(modules.map { context.getString(it.titleRes) }.toTypedArray(),
+                        modules.indexOfFirst { it.id == preferences.defaultModule }) { dialog, index ->
+                        preferences.defaultModule = modules[index].id
+                        updateDefaultButton()
+                        dialog.dismiss()
+                    }.setNegativeButton(android.R.string.cancel, null))
+                "organize" -> openLauncher()
+                "battery" -> batteryStatus.showDiagnostics(anchor)
+                HistoryModule.ID -> (modules.firstOrNull { it.id == id } as? HistoryModule)?.showSettings(anchor)
+                MyAnimeListTrackerModule.ID -> {
+                    (modules.firstOrNull { it.id == id } as? MyAnimeListTrackerModule)?.openSettings()
+                    selectModule(id)
+                }
+            }
+        }
         override fun inspectNowPlaying(result: (NowPlayingPage?) -> Unit) =
             services.inspectNowPlaying(result)
 
@@ -352,6 +371,12 @@ class BottomScreenModuleHost(
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    fun handleBack(): Boolean {
+        if (closed) return false
+        if (launcher != null) { closeLauncher(); return true }
+        return modules.firstOrNull { it.id == activeId }?.onBack() ?: false
+    }
 
     private fun notifyUserLeave() {
         modules.firstOrNull { it.id == activeId }?.onUserLeave()

@@ -2081,7 +2081,20 @@ open class MainActivity : AppCompatActivity() {
             android.view.ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
         dialog.setContentView(column)
         column.layoutParams.height = (resources.displayMetrics.heightPixels * 0.8).toInt()
+        // The sheet owns local module navigation; secondary-display hosts do not
+        // register this callback and cannot consume the top video's Back action.
+        val moduleBack = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (!host.handleBack()) {
+                    isEnabled = false
+                    try { dialog.onBackPressedDispatcher.onBackPressed() }
+                    finally { isEnabled = true }
+                }
+            }
+        }
+        dialog.onBackPressedDispatcher.addCallback(this, moduleBack)
         dialog.setOnDismissListener {
+            moduleBack.remove()
             host.close()
             if (moduleSheet === dialog) {
                 moduleSheet = null

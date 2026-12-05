@@ -124,6 +124,7 @@ class HistoryModuleInstrumentedTest {
         click(domain)
         waitFor { !session.listing.loading && session.listing.pages.size == 100 }
         openHistoryOptions()
+        click("Advanced")
         click("Load batch: 100 pages")
         click("50 pages")
         waitFor { history.options.batchSize == 50 && !session.listing.loading && session.listing.pages.size == 50 }

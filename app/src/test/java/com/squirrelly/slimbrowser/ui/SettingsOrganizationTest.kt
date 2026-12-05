@@ -25,7 +25,7 @@ class SettingsOrganizationTest {
             val profile = BrowserPrivacy.profile(activity, false)
             val before = profile.store.snapshot
             val sections = listOf(
-                Triple(R.id.settings_browsing_header, R.id.settings_browsing_body, R.id.switchQueueNavigation),
+                Triple(R.id.settings_browsing_header, R.id.settings_browsing_body, R.id.switchPlaybackWithoutGesture),
                 Triple(R.id.settings_adblock_header, R.id.settings_adblock_body, R.id.switchEnableAdBlock),
                 Triple(R.id.settings_scripts_header, R.id.settings_scripts_body, R.id.btnNoScriptDefaults),
                 Triple(R.id.settings_sites_header, R.id.settings_sites_body, R.id.btnSavedSitePolicies),
@@ -36,12 +36,12 @@ class SettingsOrganizationTest {
             )
             sections.forEach { (header, body, control) ->
                 val content = activity.findViewById<View>(body)
-                assertEquals(View.GONE, content.visibility)
+                assertFalse(content.isShown)
                 activity.findViewById<View>(header).performClick()
-                assertEquals(View.VISIBLE, content.visibility)
-                assertNotNull(content.findViewById<View>(control))
-                activity.findViewById<View>(header).performClick()
-                assertEquals(View.GONE, content.visibility)
+                assertTrue(content.isShown)
+                assertNotNull(activity.findViewById<View>(control))
+                activity.findViewById<View>(R.id.settings_category_back).performClick()
+                assertFalse(content.isShown)
             }
             assertEquals(before, profile.store.snapshot)
         } finally { controller.pause().stop().destroy() }

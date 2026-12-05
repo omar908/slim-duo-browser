@@ -49,7 +49,15 @@ internal class HistoryModule(
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View {
-        val state = session ?: run {
+        val state = settingsSession()
+        state.onEnter()
+        return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
+            HistoryContent(state, services, lifecycleOwner)
+        }
+    }
+    internal fun showSettings(anchor: View) = showHistoryOptions(anchor, settingsSession())
+
+    private fun settingsSession(): HistorySession = session ?: run {
             val manager = history()
             val key = "history-navigation"
             val restored = if (manager.privateSession) null else savedStateOwner.savedStateRegistry.consumeRestoredStateForKey(key)
@@ -63,11 +71,6 @@ internal class HistoryModule(
                 })
             }
         }
-        state.onEnter()
-        return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
-            HistoryContent(state, services, lifecycleOwner)
-        }
-    }
     companion object { const val ID = "history" }
 }
 
@@ -251,7 +254,7 @@ internal fun showHistoryOptions(anchor: View, session: HistorySession) {
     val options = session.history.options
     fun limitLabel(value: Int) = if (value == 0) "Unlimited (default)" else if (value == 50_000) "50,000 pages · heavy use" else "${java.text.NumberFormat.getIntegerInstance().format(value)} pages"
     showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("History options")
-        .setItems(arrayOf("Saved page limit: ${limitLabel(options.retention)}", "Load batch: ${options.batchSize} pages",
+        .setItems(arrayOf("Saved page limit: ${limitLabel(options.retention)}", "Advanced",
             "Remember where I left off: ${if (options.rememberPosition) "On" else "Off"}")) { _, which ->
             if (which == 2) {
                 showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("When reopening History")
@@ -260,10 +263,13 @@ internal fun showHistoryOptions(anchor: View, session: HistorySession) {
                         dialog.dismiss(); session.rememberPosition(index == 1)
                     }.setNegativeButton(android.R.string.cancel, null))
             } else if (which == 1) {
+                showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("Advanced History settings")
+                    .setItems(arrayOf("Load batch: ${options.batchSize} pages")) { _, _ ->
                 val choices = HistoryOptions.BATCH_CHOICES
                 showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("Pages per load")
                     .setSingleChoiceItems(choices.map { "$it pages" }.toTypedArray(), choices.indexOf(options.batchSize)) { dialog, index ->
                         dialog.dismiss(); session.configure(options.retention, choices[index])
+                    }.setNegativeButton(android.R.string.cancel, null))
                     }.setNegativeButton(android.R.string.cancel, null))
             } else {
                 val choices = HistoryOptions.RETENTION_CHOICES
