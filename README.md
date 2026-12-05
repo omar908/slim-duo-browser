@@ -15,3 +15,4 @@ deferred capabilities and paused research.
 - [Built-in filtering and site policies](docs/features/adblock_noscript_webview_spec.md)
 - [Bottom-screen module host](docs/features/bottom_screen_plugin_host.md)
 - [Reusable Settings module](docs/features/reusable_settings_module.md)
+- [History, search and retention](docs/features/history_module.md)

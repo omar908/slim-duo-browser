@@ -1,0 +1,5 @@
+<resources>
+    <string name="history_delete_entry">Delete history entry</string>
+    <string name="history_select_entry">Select history entry</string>
+    <string name="history_options">History options</string>
+</resources>

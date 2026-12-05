@@ -16,7 +16,7 @@ items at once; later Tracker and redirect work remain driven by concrete frictio
 | Order | ID | Refinement | Scope / next discussion |
 | --- | --- | --- | --- |
 | 1 | BRAND-01 | Slim Duo Browser name and icon | Implemented and user-validated on Thor/Pixel on 2026-12-03: the name/icon look correct, existing data and MAL login remain intact. The approved, edited outlined-S SVG supplies legacy, adaptive and themed launcher artwork. Application ID and integration identifiers stay stable. See the [identity and validation notes](design/slim-duo-browser/README.md). |
-| 2 | HISTORY-01 | Refine domain-grouped History | Preserve domain grouping. Explore search within a domain, individual and multiple-entry deletion, shared link actions, and retained list/scroll context when returning. Define deletion feedback/undo during the detailed discussion. |
+| 2 | HISTORY-01 | Refine domain-grouped History | Implemented on `codex/history-refinements`; user-validated on Pixel on 2026-12-04, including the global-search crash fix. Thor validation pending. Preserve domain and title-section grouping; add per-domain search, exact-entry/multi-select deletion with undo, retained navigation/scroll, accurate full-history counts and paged results. History's gear offers load-batch sizes and explicit storage caps, with Unlimited retained by default. See the [History notes](features/history_module.md). |
 | 3 | DATA-01 | Optional cleanup when deleting a History domain group | The user clarified this means deleting an entire domain's History group, with extra cleanup choices in that flow. Distinguish history, cached content, cookies/session data, website storage, and saved site policies/hiding rules. Additional categories are explicit choices, not automatic deletion of logins or rules. Verify actual per-domain platform capabilities and host/subdomain scope before promising them; never silently substitute clearing all sites. |
 | 4 | SETTINGS-02 | Settings simplicity and recovery clarity | Bring everyday options forward, group technical/experimental controls under Advanced where appropriate, clarify global/site/effective values, and make recovery actions discoverable. Discuss organization and wording first; presets remain a separate decision where their semantics are useful. Preserve existing functionality and user choices. |
 | As needed | TRACKER-UX-01 | Tracker refinement | Improve concrete daily friction in finding a show and updating progress; review navigation consistency, loading/error/retry feedback, retained drafts/filters/scroll, and Thor space usage. Discuss specific pain points before adding catalog capability or redesigning working flows. |
@@ -24,8 +24,8 @@ items at once; later Tracker and redirect work remain driven by concrete frictio
 
 Reliability, performance, privacy isolation and shared host regressions apply to
 every item. The historical rankings below provide context; this queue governs the
-next discussion. BRAND-01 is validated; HISTORY-01 is the next topic to scope.
-Later queue items remain for discussion rather than automatic implementation.
+next discussion. BRAND-01 is validated; HISTORY-01 is Pixel-validated and awaits Thor validation.
+DATA-01 remains the next separate discussion rather than automatic implementation.
 
 ### Previous follow-up queue — completed
 

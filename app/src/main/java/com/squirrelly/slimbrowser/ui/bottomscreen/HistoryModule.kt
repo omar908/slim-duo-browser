@@ -3,37 +3,37 @@ package com.squirrelly.slimbrowser.ui.bottomscreen
 import android.content.Context
 import android.view.View
 import android.view.ViewGroup
-import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
-import androidx.compose.material3.Card
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.Text
-import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.DefaultLifecycleObserver
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStoreOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.savedstate.SavedStateRegistryOwner
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.data.HistoryManager
+import com.squirrelly.slimbrowser.data.HistoryOptions
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+internal class HistorySessionModel : ViewModel() {
+    var session: HistorySession? = null
+    override fun onCleared() { session?.close() }
+}
 
 internal class HistoryModule(
     private val history: () -> HistoryManager,
@@ -42,119 +42,204 @@ internal class HistoryModule(
     override val id = ID
     override val titleRes = R.string.bottom_screen_history
     override val iconRes = R.drawable.ic_history
+    internal var session: HistorySession? = null
+        private set
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
-                            services: BottomScreenServices): View =
-        moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
-            HistoryContent(history(), services)
+                            services: BottomScreenServices): View {
+        val state = session ?: run {
+            val manager = history()
+            val key = "history-navigation"
+            val restored = if (manager.privateSession) null else savedStateOwner.savedStateRegistry.consumeRestoredStateForKey(key)
+            val model = (savedStateOwner as? ViewModelStoreOwner)?.let { ViewModelProvider(it)[HistorySessionModel::class.java] }
+            (model?.session ?: HistorySession(manager, restored)).also { created ->
+                model?.session = created
+                session = created
+                if (!manager.privateSession) savedStateOwner.savedStateRegistry.registerSavedStateProvider(key) { created.snapshot() ?: android.os.Bundle() }
+                if (model == null) savedStateOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
+                    override fun onDestroy(owner: LifecycleOwner) { created.close() }
+                })
+            }
         }
-
+        return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
+            HistoryContent(state, services, lifecycleOwner)
+        }
+    }
     companion object { const val ID = "history" }
 }
 
 @Composable
-private fun HistoryContent(history: HistoryManager, services: BottomScreenServices) {
+private fun HistoryContent(session: HistorySession, services: BottomScreenServices, lifecycleOwner: LifecycleOwner) {
     val anchor = LocalView.current
-    var query by remember { mutableStateOf("") }
-    var domain by remember { mutableStateOf<String?>(null) }
+    val listing = session.listing
+    val host = session.domain
+    val grouped = session.grouped
+    val input = if (host == null) session.search.input else listing.input
     var deleteDomain by remember { mutableStateOf<String?>(null) }
-    var revision by remember { mutableStateOf(0) }
-    var groups by remember { mutableStateOf<List<HistoryManager.DomainGroup>>(emptyList()) }
-    var pages by remember { mutableStateOf<List<HistoryManager.HistoryItem>>(emptyList()) }
-    var loading by remember { mutableStateOf(true) }
-    val scope = rememberCoroutineScope()
+    var deleteEntries by remember { mutableStateOf<Set<Long>?>(null) }
+    var loadRequest by remember { mutableStateOf(0) }
+    val configuration = session.configurationRevision
+    val currentResults = listing.loadedQuery == input.text.trim() && listing.loadedHost == host
+    val sections = remember(listing.pages) { listing.pages.groupBy { historyTitleSection(it.title) } }
 
-    LaunchedEffect(query, domain, revision) {
-        loading = true
-        val selectedDomain = domain
-        val search = query.trim()
-        when {
-            selectedDomain != null -> pages = withContext(Dispatchers.IO) { history.getHistoryForDomain(selectedDomain) }
-            search.isNotEmpty() -> {
-                delay(300)
-                pages = withContext(Dispatchers.IO) { history.searchHistory(search) }
+    LaunchedEffect(listing, input.text.trim(), loadRequest, configuration) {
+        lifecycleOwner.lifecycle.repeatOnLifecycle(Lifecycle.State.STARTED) {
+            session.history.changes.collectLatest {
+                if (input.text.isNotBlank()) delay(300)
+                session.load(listing, host, input.text.trim(), grouped)
             }
-            else -> groups = withContext(Dispatchers.IO) { history.getGroupedHistory() }
         }
-        loading = false
     }
-
-    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        deleteDomain?.let { host ->
-            // Keep confirmation in the host window, including on a secondary display.
-            Card(Modifier.fillMaxWidth()) {
-                Column(Modifier.padding(12.dp)) {
-                    Text("Delete all history for $host?", style = MaterialTheme.typography.titleMedium)
-                    Row {
-                        ModuleButton(onClick = { deleteDomain = null }) { Text("Cancel") }
+    deleteDomain?.let { domain ->
+        DisposableEffect(domain, anchor) {
+            val dialog = showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
+                .setTitle("Delete history for $domain?")
+                .setMessage("This removes every saved history entry for this domain, including entries outside the current search. Website data, cookies and site settings are kept. You can undo this deletion during this app session.")
+                .setNegativeButton(android.R.string.cancel) { _, _ -> deleteDomain = null }
+                .setPositiveButton("Delete history") { _, _ -> deleteDomain = null; session.remove(host = domain) })
+            dialog?.setOnCancelListener { deleteDomain = null }
+            onDispose { dialog?.dismiss() }
+        }
+    }
+    deleteEntries?.let { ids ->
+        DisposableEffect(ids, anchor) {
+            val dialog = showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
+                .setTitle("Delete ${ids.size} history ${if (ids.size == 1) "entry" else "entries"}?")
+                .setMessage("Website data is kept. You can undo this deletion during this app session.")
+                .setNegativeButton(android.R.string.cancel) { _, _ -> deleteEntries = null }
+                .setPositiveButton("Delete") { _, _ -> deleteEntries = null; session.remove(ids) })
+            dialog?.setOnCancelListener { deleteEntries = null }
+            onDispose { dialog?.dismiss() }
+        }
+    }
+    Column(Modifier.fillMaxSize().padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (host != null) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                ModuleButton(onClick = session::back) { Text("Back") }
+                Text(host, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                ModuleButton(onClick = { deleteDomain = host }, enabled = !session.busy) { Text("Delete domain") }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            TrackerTextField(input, session::updateQuery, if (host == null) "Search all history" else "Search this domain",
+                Modifier.weight(1f), showHint = true, onSubmit = { loadRequest++ })
+            if (input.text.isNotEmpty()) ModuleButton(onClick = { session.updateQuery(TextFieldValue()) }) { Text("Clear") }
+            ModuleButton(onClick = { showHistoryOptions(anchor, session) }, enabled = !session.busy) {
+                Icon(painterResource(R.drawable.ic_settings), "History options", Modifier.size(22.dp))
+            }
+        }
+        if (!grouped) {
+            if (listing.selecting) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    ModuleButton(onClick = { listing.selected = listing.pages.map { it.id }.toSet() }, modifier = Modifier.weight(1f), enabled = !listing.loading) { Text("Select loaded") }
+                    ModuleButton(onClick = { deleteEntries = listing.selected.toSet() }, modifier = Modifier.weight(1f), enabled = listing.selected.isNotEmpty() && !session.busy) {
+                        Text("Delete (${listing.selected.size})", color = MaterialTheme.colorScheme.error)
+                    }
+                    ModuleButton(onClick = listing::stopSelecting, modifier = Modifier.weight(1f)) { Text("Cancel") }
+                }
+            } else ModuleButton(onClick = { listing.selecting = true }, enabled = listing.pages.isNotEmpty() && !session.busy && currentResults && !listing.loading) { Text("Select entries") }
+        }
+        if (listing.error) Row {
+            Text("History could not be loaded.", modifier = Modifier.weight(1f))
+            ModuleButton(onClick = { loadRequest++ }) { Text("Retry") }
+        }
+        if (listing.loading && listing.groups.isEmpty() && listing.pages.isEmpty()) Text("Loading history…")
+        // Do not measure an empty list against a restored scroll index before its
+        // first data load; LazyColumn would otherwise clamp that index back to zero.
+        if (listing.loadedRevision < 0 && !listing.error) Spacer(Modifier.weight(1f))
+        else ModuleScrollableList(Modifier.weight(1f).fillMaxWidth(), state = listing.position) {
+            if (grouped) {
+                if (!listing.loading && listing.groups.isEmpty()) item { Text("No browsing history") }
+                items(listing.groups, key = { "domain:${it.domain}" }) { group ->
+                    ModuleListItem(
+                        headlineContent = { Text(group.domain) },
+                        supportingContent = { Text("${group.lastTitle} · ${group.visitCount} saved pages", maxLines = 2, overflow = TextOverflow.Ellipsis) },
+                        trailingContent = { ModuleButton(onClick = { deleteDomain = group.domain }, enabled = !session.busy) { Text("Delete") } },
+                        onClick = { session.openDomain(group.domain) }
+                    )
+                }
+            } else {
+                if (!listing.loading && listing.pages.isEmpty()) item { Text("No matching history") }
+                sections.forEach { (section, entries) ->
+                    if (section != null) item(key = "section:$section") {
                         ModuleButton(onClick = {
-                            deleteDomain = null
-                            scope.launch {
-                                withContext(Dispatchers.IO) { history.deleteDomain(host) }
-                                revision++
-                            }
-                        }) { Text("Delete history") }
+                            listing.collapsed = if (section in listing.collapsed) listing.collapsed - section else listing.collapsed + section
+                        }) { Text(if (section in listing.collapsed) "▸ $section" else "▾ $section") }
                     }
-                }
-            }
-        }
-        if (domain == null) {
-            OutlinedTextField(
-                value = query, onValueChange = idleAwareTextChange { query = it },
-                label = { Text("Search history") }, singleLine = true, modifier = Modifier.fillMaxWidth(),
-                trailingIcon = if (query.isEmpty()) null else ({ ModuleButton(onClick = { query = "" }) { Text("Clear") } })
-            )
-        } else {
-            ModuleButton(onClick = { domain = null }) { Text("Back to history") }
-            Text(domain.orEmpty(), style = MaterialTheme.typography.titleMedium)
-        }
-        when {
-            loading -> Text("Loading history…")
-            domain == null && query.isBlank() -> {
-                if (groups.isEmpty()) Text("No browsing history")
-                ModuleScrollableList {
-                    items(groups, key = { it.domain }) { group ->
-                        ModuleListItem(
-                            headlineContent = { Text(group.domain) },
-                            supportingContent = { Text("${group.lastTitle} · ${group.visitCount}", maxLines = 2, overflow = TextOverflow.Ellipsis) },
-                            trailingContent = { ModuleButton(onClick = { deleteDomain = group.domain }) { Text("Delete") } },
-                            onClick = { domain = group.domain }
-                        )
-                    }
-                }
-            }
-            else -> {
-                if (pages.isEmpty()) Text("No matching history")
-                val sections = remember(pages) {
-                    pages.groupBy { page ->
-                        val title = page.title.trim()
-                        val separator = listOf(" - ", " | ", " : ").firstOrNull { it in title }
-                        if (separator != null) title.substringBefore(separator).trim()
-                        else title.split(Regex("\\s+")).take(2).takeIf { it.size == 2 }?.joinToString(" ")
-                    }
-                }
-                var collapsed by remember(sections) { mutableStateOf(emptySet<String>()) }
-                ModuleScrollableList {
-                    sections.forEach { (section, entries) ->
-                        if (section != null) item {
-                            ModuleButton(onClick = {
-                                collapsed = if (section in collapsed) collapsed - section else collapsed + section
-                            }) { Text(if (section in collapsed) "▸ $section" else "▾ $section") }
+                    if (section == null || section !in listing.collapsed) items(entries, key = { "page:${it.id}" }) { page ->
+                        val actions = {
+                            if (currentResults && !listing.loading && !session.busy) services.showLinkActions(page.url, page.title, anchor, listOf(
+                                ModuleLinkAction(R.string.history_delete_entry) { deleteEntries = setOf(page.id) },
+                                ModuleLinkAction(R.string.history_select_entry) { listing.selecting = true; listing.toggle(page.id) }
+                            ))
                         }
-                        if (section == null || section !in collapsed) items(entries) { page ->
-                        val actions = { services.showLinkActions(page.url, page.title, anchor) }
                         ModuleListItem(
                             headlineContent = { Text(page.title.ifBlank { page.url }, maxLines = 2, overflow = TextOverflow.Ellipsis) },
                             supportingContent = { Text(page.url, maxLines = 1, overflow = TextOverflow.Ellipsis) },
-                            trailingContent = { ModuleButton(onClick = actions) { Text(stringResource(R.string.link_actions_title)) } },
+                            trailingContent = {
+                                if (listing.selecting) Checkbox(page.id in listing.selected, { listing.toggle(page.id) }, enabled = !session.busy)
+                                else ModuleButton(onClick = actions, enabled = currentResults && !listing.loading && !session.busy) { Text("Actions") }
+                            },
+                            selected = page.id in listing.selected,
                             onLongClick = actions,
-                            onClick = { services.openUrl(page.url) }
+                            onClick = { if (currentResults && !listing.loading && !session.busy) {
+                                if (listing.selecting) listing.toggle(page.id) else services.openUrl(page.url)
+                            } }
                         )
-                        }
+                    }
+                }
+            }
+            item(key = "paging-footer") {
+                Column {
+                    val shown = if (grouped) listing.groups.size else listing.pages.size
+                    Text("$shown of ${listing.total} ${if (grouped) "domains" else "saved pages"}", style = MaterialTheme.typography.labelMedium)
+                    if (listing.more) ModuleButton(onClick = { listing.requestedBatches++; loadRequest++ }, enabled = !listing.loading) {
+                        Text(if (listing.loading) "Loading…" else "Load more")
                     }
                 }
             }
         }
+        session.message?.let { message ->
+            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.medium) {
+                Row(Modifier.fillMaxWidth().padding(horizontal = 8.dp), verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text(message, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    if (session.undoToken != null) ModuleButton(onClick = { session.undo() }, enabled = !session.busy) { Text("Undo") }
+                    ModuleButton(onClick = session::dismissUndo, enabled = !session.busy) { Text("Dismiss") }
+                }
+            }
+        }
     }
+}
 
+internal fun showHistoryOptions(anchor: View, session: HistorySession) {
+    val options = session.history.options
+    fun limitLabel(value: Int) = if (value == 0) "Unlimited (default)" else if (value == 50_000) "50,000 pages · heavy use" else "${java.text.NumberFormat.getIntegerInstance().format(value)} pages"
+    showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("History options")
+        .setItems(arrayOf("Saved page limit: ${limitLabel(options.retention)}", "Load batch: ${options.batchSize} pages")) { _, which ->
+            if (which == 1) {
+                val choices = HistoryOptions.BATCH_CHOICES
+                showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("Pages per load")
+                    .setSingleChoiceItems(choices.map { "$it pages" }.toTypedArray(), choices.indexOf(options.batchSize)) { dialog, index ->
+                        dialog.dismiss(); session.configure(options.retention, choices[index])
+                    }.setNegativeButton(android.R.string.cancel, null))
+            } else {
+                val choices = HistoryOptions.RETENTION_CHOICES
+                showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("Maximum saved pages")
+                    .setSingleChoiceItems(choices.map(::limitLabel).toTypedArray(), choices.indexOf(options.retention)) { dialog, index ->
+                        dialog.dismiss()
+                        val limit = choices[index]
+                        session.scope.launch {
+                            val count = try { withContext(Dispatchers.IO) { session.history.count() } }
+                            catch (error: kotlinx.coroutines.CancellationException) { throw error }
+                            catch (_: Exception) { session.reportError(); return@launch }
+                            if (limit > 0 && count > limit) {
+                                showTrackerDialog(anchor, moduleAlertBuilder(anchor.context).setTitle("Apply history limit?")
+                                    .setMessage("You have $count saved pages. Keep the newest $limit pages and permanently remove older entries? Future visits will maintain this limit. This cleanup cannot be undone; website data is kept.")
+                                    .setNegativeButton(android.R.string.cancel, null)
+                                    .setPositiveButton("Apply limit") { _, _ -> session.configure(limit, options.batchSize) })
+                            } else session.configure(limit, options.batchSize)
+                        }
+                    }.setNegativeButton(android.R.string.cancel, null))
+            }
+        }.setNegativeButton("Close", null))
 }

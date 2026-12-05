@@ -28,6 +28,7 @@ internal fun TrackerTextField(
     label: String,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    showHint: Boolean = false,
     onSubmit: (String) -> Unit
 ) {
     val change = rememberUpdatedState(onValueChange)
@@ -53,6 +54,8 @@ internal fun TrackerTextField(
         },
         update = { input ->
             input.contentDescription = label
+            input.hint = if (showHint) label else null
+            input.setHintTextColor(colors.onSurfaceVariant.toArgb())
             input.isEnabled = enabled
             input.setTextColor((if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)).toArgb())
             input.setOutline(colors.outline.toArgb())

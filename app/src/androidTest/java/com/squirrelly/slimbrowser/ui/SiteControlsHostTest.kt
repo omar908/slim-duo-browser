@@ -746,6 +746,14 @@ class SiteControlsHostTest {
             val reopened = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
                 .get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
             assertTrue(reopened.isShowing)
+            // The toolbar now opens the last-used module, rather than always Links.
+            // Select Links explicitly through the shared host before checking it.
+            assertTrue(findHost(reopened.window!!.decorView)!!.selectModule("links"))
+        }
+        instrumentation.waitForIdleSync()
+        main {
+            val reopened = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }
+                .get(activity) as com.google.android.material.bottomsheet.BottomSheetDialog
             assertNotNull(reopened.window!!.decorView.findViewWithTag<androidx.compose.ui.platform.ComposeView>("links"))
             assertNull(reopened.findViewById<View>(R.id.settings_global_content))
             reopened.dismiss()
