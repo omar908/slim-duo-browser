@@ -1958,7 +1958,10 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun setupNavigatorForMode(mode: DisplayModeHelper.Mode, panel: View) {
-        if (mode != DisplayModeHelper.Mode.SINGLE_SCREEN) moduleSheet?.dismiss()
+        if (mode != DisplayModeHelper.Mode.SINGLE_SCREEN) {
+            moduleSheetHost?.close(preserveModuleState = true)
+            moduleSheet?.dismiss()
+        }
         val dragHandle = panel.findViewById<View>(R.id.sheetDragHandle)
         val coordinator = findViewById<View>(R.id.navigatorCoordinator)
         when (mode) {

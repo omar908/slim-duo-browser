@@ -49,7 +49,7 @@ class BottomScreenPresentation private constructor(
     }
 
     override fun onStop() {
-        host?.close()
+        host?.close(preserveModuleState = true)
         host = null
         idleDisplay = null
         super.onStop()
@@ -58,7 +58,7 @@ class BottomScreenPresentation private constructor(
     override fun dismiss() {
         cancelled = true
         handler.removeCallbacks(showWhenReady)
-        host?.close()
+        host?.close(preserveModuleState = true)
         host = null
         idleDisplay = null
         super.dismiss()

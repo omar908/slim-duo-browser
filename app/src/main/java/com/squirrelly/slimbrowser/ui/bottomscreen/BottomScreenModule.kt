@@ -40,6 +40,9 @@ interface BottomScreenModule {
     @get:StringRes val titleRes: Int
     @get:DrawableRes val iconRes: Int get() = com.squirrelly.slimbrowser.R.drawable.ic_modules
 
+    /** User left this module by switching tools or closing a foreground host. */
+    fun onUserLeave() = Unit
+
     /** Use the supplied display-themed context and observe only with this mount's owner. */
     fun createView(
         context: Context,

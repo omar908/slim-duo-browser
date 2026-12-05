@@ -42,6 +42,8 @@ class BottomScreenModuleHostTest {
     private class Module(override val id: String) : BottomScreenModule {
         override val titleRes = R.string.bottom_screen_links
         var updates = 0
+        var userLeaves = 0
+        override fun onUserLeave() { userLeaves++ }
         lateinit var owner: LifecycleOwner
         lateinit var mountedServices: BottomScreenServices
         override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
@@ -58,6 +60,36 @@ class BottomScreenModuleHostTest {
         }
     }
 
+    @Test fun userSwitchAndForegroundCloseNotifyDepartureOnce() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
+        val first = Module("first"); val second = Module("second")
+        val host = BottomScreenModuleHost(ContextThemeWrapper(controller.get(), R.style.Theme_SlimBrowser),
+            owner, listOf(first, second), Services(), first.id) {}
+        try {
+            assertEquals(0, first.userLeaves)
+            host.selectModule(first.id); assertEquals(0, first.userLeaves)
+            host.selectModule(second.id); assertEquals(1, first.userLeaves)
+            host.close(); assertEquals(1, second.userLeaves)
+            host.close(); assertEquals(1, second.userLeaves)
+        } finally { host.close(); controller.pause().stop().destroy() }
+    }
+    @Test fun backgroundAndDisplayRestorationDoNotNotifyUserDeparture() {
+        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }
+        val context = ContextThemeWrapper(controller.get(), R.style.Theme_SlimBrowser)
+        val first = Module("first")
+        val host = BottomScreenModuleHost(context, owner, listOf(first), Services(), first.id) {}
+        try {
+            owner.registry.currentState = Lifecycle.State.CREATED
+            host.close()
+            assertEquals(0, first.userLeaves)
+            owner.registry.currentState = Lifecycle.State.STARTED
+            val replacement = BottomScreenModuleHost(context, owner, listOf(first), Services(), first.id) {}
+            replacement.close(preserveModuleState = true)
+            assertEquals(0, first.userLeaves)
+        } finally { host.close(); controller.pause().stop().destroy() }
+    }
     @Test fun nowPlayingUsesTheBrowserServiceThroughTheModuleHost() {
         val controller = Robolectric.buildActivity(Activity::class.java).setup()
         val owner = Owner().apply { registry.currentState = Lifecycle.State.STARTED }

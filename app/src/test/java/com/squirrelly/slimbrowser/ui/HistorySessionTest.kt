@@ -197,6 +197,59 @@ class HistorySessionTest {
         assertEquals(8, state.listing.position.firstVisibleItemIndex)
         assertEquals(17, state.listing.position.firstVisibleItemScrollOffset)
     }
+    @Test fun defaultReopenStartsAtOverviewButLifecycleRestoreKeepsTheCurrentView() {
+        assertFalse(history.options.rememberPosition)
+        val state = session(Bundle().apply {
+            putString("domain", "example.test")
+            putBundle("domains", Bundle().apply { putInt("index", 7); putInt("offset", 13) })
+            putBundle("detail", Bundle().apply { putBundle("example.test", Bundle().apply {
+                putString("query", "Episode"); putInt("index", 4); putInt("offset", 23)
+            }) })
+        })
+        state.onEnter() // Background/rotation did not mark an intentional departure.
+        assertEquals("example.test", state.domain); assertEquals("Episode", state.listing.input.text)
+        assertEquals(4, state.listing.position.firstVisibleItemIndex)
+        state.back()
+        assertEquals(7, state.listing.position.firstVisibleItemIndex)
+        state.openDomain("example.test")
+        state.onUserLeave()
+        val savedWhileAway = state.snapshot()
+        state.onEnter()
+        assertNull(state.domain); assertEquals("", state.search.input.text)
+        assertEquals(0, state.listing.position.firstVisibleItemIndex)
+        state.openDomain("example.test"); assertEquals("", state.listing.input.text)
+        val restoredWhileAway = session(savedWhileAway)
+        restoredWhileAway.onEnter()
+        assertNull(restoredWhileAway.domain)
+    }
+    @Test fun rememberPositionOptInRestoresThePreviousListingAndIsProfileScoped() = runBlocking {
+        history.configureRememberPosition(true)
+        val state = session()
+        state.openDomain("example.test"); state.updateQuery(TextFieldValue("Episode"))
+        state.listing.collapsed = setOf("Series Name")
+        val listing = state.listing
+        state.onUserLeave(); state.onEnter()
+        assertSame(listing, state.listing)
+        assertEquals("Episode", state.listing.input.text)
+        assertEquals(setOf("Series Name"), state.listing.collapsed)
+        val private = HistoryManager(context, "history_incognito.db")
+        try { assertFalse(private.options.rememberPosition) }
+        finally { private.close(); context.deleteDatabase("history_incognito.db") }
+        history.configureRememberPosition(false)
+        assertEquals("example.test", state.domain) // Setting changes take effect on the next entry.
+        state.onUserLeave(); state.onEnter()
+        assertNull(state.domain)
+    }
+    @Test fun returningToOverviewDoesNotDiscardPendingUndo() = runBlocking {
+        seed(3)
+        val state = session(); state.openDomain("example.test")
+        state.remove(host = "example.test"); awaitIdle(state)
+        val token = state.undoToken
+        state.onUserLeave(); state.onEnter()
+        assertNull(state.domain); assertSame(token, state.undoToken)
+        state.undo(); awaitIdle(state)
+        assertEquals(3L, history.count())
+    }
     private fun awaitIdle(state: HistorySession) {
         val until = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(10)
         while (state.busy && System.nanoTime() < until) { shadowOf(Looper.getMainLooper()).idle(); Thread.sleep(10) }
