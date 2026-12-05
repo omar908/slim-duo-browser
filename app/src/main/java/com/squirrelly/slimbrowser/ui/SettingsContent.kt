@@ -791,6 +791,7 @@ class SettingsContent(
             text = "Advanced  ▸"
             setOnClickListener { advanced.visibility = if (advanced.visibility == View.VISIBLE) View.GONE else View.VISIBLE }
         })
+        SettingsEntries.organize(advanced)
         column.addView(advanced)
         }
         if (section == null || section == "idle") {
@@ -824,6 +825,7 @@ class SettingsContent(
         column.addView(idleClock, column.indexOfChild(idleSeconds))
         toggle(R.string.settings_module_idle_battery, preferences.idleBattery) { preferences.idleBattery = it }
         }
+        SettingsEntries.organize(column)
         com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
             .setTitle(when (section) { "clock" -> R.string.settings_module_clock; "battery" -> R.string.settings_module_battery; "idle" -> R.string.settings_module_idle; else -> R.string.settings_module_display })
             .setView(androidx.core.widget.NestedScrollView(popupContext).apply { addView(column) })
@@ -834,16 +836,19 @@ class SettingsContent(
     internal fun navigateBack(): Boolean = navigation.back()
 
     private fun configureSections() {
+        findViewById<View>(R.id.btnModuleDisplay).visibility = View.GONE
         navigation = SettingsNavigation(view)
         findViewById<Button>(R.id.btnManageSources).text = "Filter lists"
         navigation.addAdvanced("ads", "Filter list details & custom sources") { showManageSourcesDialog(advanced = true) }
         navigation.addAdvanced("dns", "Custom DoH URL") { showCustomDnsDialog() }
-        navigation.add("screens", "Clock") { showModuleDisplaySettings("clock") }
         navigation.add("screens", "Idle") { showModuleDisplaySettings("idle") }
-        navigation.add("screens", "Battery") { showModuleDisplaySettings("battery") }
         findViewById<View>(R.id.btnModuleDisplay).visibility = View.GONE
         navigation.add("modules", "Default module", enabled = moduleSettings != null) { moduleSettings?.invoke("default", view) }
         navigation.add("modules", "Organize & pin modules", enabled = moduleSettings != null) { moduleSettings?.invoke("organize", view) }
+        navigation.section("modules", "Shared header")
+        navigation.add("modules", "Clock") { showModuleDisplaySettings("clock") }
+        navigation.add("modules", "Battery") { showModuleDisplaySettings("battery") }
+        navigation.section("modules", "Module preferences")
         navigation.add("modules", "History settings", enabled = moduleSettings != null) { moduleSettings?.invoke("history", view) }
         navigation.add("modules", "MyAnimeList Tracker settings", enabled = moduleSettings != null) { moduleSettings?.invoke("myanimelist_tracker", view) }
         if (moduleSettings == null) navigation.note("modules", "Open Settings from the browser to configure modules")

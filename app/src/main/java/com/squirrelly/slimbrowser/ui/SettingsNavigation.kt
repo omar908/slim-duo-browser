@@ -48,7 +48,7 @@ internal class SettingsNavigation(private val root: View) {
         }
         val landing = page("root", "Settings")
         val groups = listOf("blocking" to "Blocking & privacy", "network" to "Browsing & network",
-            "screens" to "Screens & battery", "modules" to "Modules", "troubleshooting" to "Troubleshooting & about")
+            "screens" to "Appearance & screens", "modules" to "Modules", "troubleshooting" to "Troubleshooting & about")
         groups.forEachIndexed { index, (key, title) ->
             page(key, title)
             landing.addView(button(title) { open(key) }.apply { id = groupIds[index] })
@@ -64,15 +64,19 @@ internal class SettingsNavigation(private val root: View) {
         // Put image loading and redirect protection alongside blocking, not playback permissions.
         val browsing = bodies.getValue("browsing")
         val blocking = pages.getValue("blocking")
-        listOf(R.id.switchQueueNavigation, R.id.switchBlockImages).forEach { id -> move(root.findViewById(id), blocking, 1) }
+        move(root.findViewById(R.id.switchQueueNavigation), blocking, 1)
         // Navigation help immediately follows its switch in the old layout.
         val navigationHelp = (0 until browsing.childCount).map { browsing.getChildAt(it) }
             .filterIsInstance<TextView>().firstOrNull { it.text.toString() == context.getString(R.string.privacy_navigation_help) }
         navigationHelp?.let { move(it, blocking, 2) }
+        move(root.findViewById(R.id.switchBlockImages), blocking, if (navigationHelp == null) 2 else 3)
         advanced("ads", bodies.getValue("ads"), listOf(R.id.btnClearBlocklist))
         advanced("scripts", bodies.getValue("scripts"), listOf(R.id.btnNoScriptDefaults))
         advanced("dns", bodies.getValue("dns"), listOf(R.id.btnTestDns))
         move(root.findViewById(R.id.btnFilteringLicenses), pages.getValue("troubleshooting"))
+        bodies.values.forEach { SettingsEntries.organize(it) }
+        advancedPages.values.forEach { SettingsEntries.organize(it) }
+        pages.values.forEach { SettingsEntries.organize(it, skipHeading = true) }
         show("root")
     }
     private fun move(view: View, target: LinearLayout, index: Int = target.childCount) {
@@ -96,9 +100,18 @@ internal class SettingsNavigation(private val root: View) {
         text = title; isAllCaps = false; minHeight = (48 * resources.displayMetrics.density).toInt()
         setOnClickListener { action() }
     }
-    fun add(key: String, title: String, enabled: Boolean = true, action: () -> Unit) { pages.getValue(key).addView(button(title, action).apply { isEnabled = enabled }) }
-    fun addAdvanced(key: String, title: String, action: () -> Unit) { advancedPages.getValue(key).addView(button(title, action)) }
+    fun add(key: String, title: String, enabled: Boolean = true, action: () -> Unit) { SettingsEntries.add(pages.getValue(key), button(title, action).apply { isEnabled = enabled }) }
+    fun addAdvanced(key: String, title: String, action: () -> Unit) { SettingsEntries.add(advancedPages.getValue(key), button(title, action)) }
     fun note(key: String, text: String) { pages.getValue(key).addView(TextView(context).apply { this.text = text; setPadding(0, 12, 0, 12) }) }
+    fun section(key: String, title: String) {
+        pages.getValue(key).addView(TextView(context).apply {
+            text = title; textSize = 18f
+            setTypeface(typeface, android.graphics.Typeface.BOLD)
+            val gap = (12 * resources.displayMetrics.density).toInt()
+            setPadding(0, gap, 0, gap)
+            androidx.core.view.ViewCompat.setAccessibilityHeading(this, true)
+        })
+    }
     fun open(key: String) { if (key != current) { history.addLast(current); show(key) } }
     fun back(): Boolean {
         if (history.isEmpty()) return false

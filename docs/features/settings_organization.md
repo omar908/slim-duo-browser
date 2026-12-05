@@ -12,8 +12,8 @@ that follows the category navigation stack.
 | --- | --- | --- |
 | Blocking & privacy | Redirect protection, image blocking, Ads, Scripts, site settings and exceptions, clear browsing data | AdBlock rule reset and custom source management; NoScript content defaults |
 | Browsing & network | Playback without a page tap, DNS provider | Custom DoH URL and DNS connection check |
-| Screens & battery | Theme, clock seconds, idle timeouts and idle content, battery refresh | Battery estimation method and positive-current handling |
-| Modules | Default module, organize/pin launcher, History settings, MyAnimeList Tracker settings | History load batch |
+| Appearance & screens | Theme, idle timeouts and idle content | None initially |
+| Modules | Default module, organize/pin launcher; Shared header: Clock and Battery; History settings, MyAnimeList Tracker settings | History load batch; battery estimation method and positive-current handling |
 | Troubleshooting & about | Request counters/trace, controlled-response and document-start CSP checks, battery diagnostics, licenses and app version | The diagnostic destination is already technical |
 
 Filter lists retains enable/disable controls and update status. Its Advanced
@@ -83,3 +83,30 @@ Final verification also passed all 555 JVM tests and debug, instrumentation and
 release builds (including release vital lint). Regression coverage adds central/
 header default-module round trips and central History session sharing, along with
 the clock/battery preference contracts. `git diff --check` is clean.
+
+## Entry clarity follow-up
+
+General Settings pages and Clock/Battery/Idle editors now use `SettingsEntries` for
+inset theme-aware separators and consistent spacing. A control and its supporting
+help text share one entry; separators appear between entries rather than splitting
+help from the control. Collapsed Advanced containers retain their visibility rules.
+
+The original relocation of redirect protection and image blocking inserted both
+switches at the same position, reversing them and placing redirect help beneath
+Block images. Explicit ordering and a regression now keep redirect protection and
+its help together before the separate image setting.
+
+Theme remains available at Appearance & screens → Appearance & display → Theme. It
+still persists `theme_mode` and applies AppCompat night mode; this follow-up does
+not remove it or move clock/battery preferences. Clock and Battery now live under Modules → Shared header, with no extra submenu level. Appearance & screens retains Theme and Idle. Physical-device validation of the entry layout is pending.
+
+Verification: focused Settings regressions, three emulator navigation/scrolling/
+secondary-display checks, and debug/instrumentation/release builds pass. Regression
+coverage explicitly checks redirect-help association, separate image entries,
+collapsed containers, spinner labels, and retained Theme access.
+
+Shared-header placement verification: focused Settings tests and debug,
+instrumentation and release builds pass. The updated emulator navigation/native
+Back/clock-shortcut check passes with Clock entered from Modules. The new placement
+and separators still await physical Thor/Pixel validation. Accent customization is
+only a proposal; this work does not change theme modes, accent colors or backgrounds.

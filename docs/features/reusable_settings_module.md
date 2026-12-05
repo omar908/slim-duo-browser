@@ -147,7 +147,7 @@ builds passed. The compact sheet was visually inspected in both emulator themes.
 
 The `codex/settings-organization` follow-up replaces the historical expandable-card
 layout above with five category destinations: Blocking & privacy, Browsing & network,
-Screens & battery, Modules, and Troubleshooting & about. Current site remains its
+Appearance & screens, Modules, and Troubleshooting & about. Current site remains its
 sibling tab. Relevant technical controls move under local Advanced sections.
 
 Existing stores, defaults, policy behavior and shortcut entry points are retained.

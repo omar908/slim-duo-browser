@@ -35,7 +35,7 @@ class SettingsNavigationInstrumentedTest {
             onView(withId(R.id.settings_adblock_header)).perform(scrollTo(), click())
             androidx.test.espresso.Espresso.pressBack()
             onView(withId(R.id.settings_category_back)).perform(scrollTo(), click())
-            onView(withId(R.id.settings_group_screens)).perform(scrollTo(), click())
+            onView(withId(R.id.settings_group_modules)).perform(scrollTo(), click())
             onView(allOf(withText("Clock"), isDisplayed())).perform(scrollTo(), click())
             clickWindowText(activity.getString(R.string.bottom_screen_clock_seconds))
             assertEquals(!original, preferences.clockSeconds)
