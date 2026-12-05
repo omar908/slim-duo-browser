@@ -538,3 +538,15 @@ was not specified in this report. This supersedes the pending device gates above
 these five changes. The user clarified that GitHub Actions has no unresolved pipeline
 issue; CI availability is limited by exhausted Actions minutes. The recorded passing
 local and emulator results do not claim that a new CI run passed.
+
+## History refinement checkpoint
+
+The shared History module preserves domain groups and collapsible title sections.
+It now has per-domain search, individual/multi-select deletion with session-only
+undo, retained activity/navigation state, and accurate full-history queries with
+explicit pagination. History's gear controls page batches and optional retention
+caps; existing history remains unlimited unless the user chooses a cap. Profile
+isolation and private-session cleanup remain in place. See [History refinement](history_module.md)
+for behavior, migration details and the device checklist. On 2026-12-04 the user
+validated the History changes on Pixel, including the global-search crash fix;
+Thor validation remains pending.

@@ -1625,7 +1625,7 @@ open class MainActivity : AppCompatActivity() {
             cookieManager.flush()
             
             // Delete Incognito History DB
-            historyManager.close()
+            historyManager.endPrivateSession()
             deleteDatabase("history_incognito.db")
             
             // Wipe WebStorage (Local Storage, Service Workers, IndexedDB)
