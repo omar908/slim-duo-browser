@@ -36,15 +36,15 @@ open class DisplayModeHelper(
         // 1. Listen for physical secondary screen connection/changes (e.g. AYN Thor bottom screen)
         displayListener = object : DisplayManager.DisplayListener {
             override fun onDisplayAdded(displayId: Int) {
-                evaluateAndNotify(onModeChanged)
+                if (displayListener === this) evaluateAndNotify(onModeChanged)
             }
 
             override fun onDisplayRemoved(displayId: Int) {
-                evaluateAndNotify(onModeChanged)
+                if (displayListener === this) evaluateAndNotify(onModeChanged)
             }
 
             override fun onDisplayChanged(displayId: Int) {
-                evaluateAndNotify(onModeChanged)
+                if (displayListener === this) evaluateAndNotify(onModeChanged)
             }
         }
         displayManager.registerDisplayListener(displayListener, null)
@@ -60,8 +60,10 @@ open class DisplayModeHelper(
     }
 
     fun stopListening() {
-        displayListener?.let { displayManager.unregisterDisplayListener(it) }
+        val previousListener = displayListener
+        // Already queued display events must not revive a stopped Activity's host.
         displayListener = null
+        previousListener?.let { displayManager.unregisterDisplayListener(it) }
         job?.cancel()
         job = null
         lastMode = null

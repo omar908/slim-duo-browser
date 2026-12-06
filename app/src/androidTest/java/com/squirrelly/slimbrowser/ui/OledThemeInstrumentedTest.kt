@@ -18,6 +18,8 @@ class OledThemeInstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val activity = rule.activity
         val original = OledTheme.selected(activity)
+        val before = OledTheme.preferences(activity).all.toMap()
+        val target = if (original == OledTheme.Accent.GREEN) OledTheme.Accent.PURPLE else OledTheme.Accent.GREEN
         try {
             instrumentation.runOnMainSync {
                 activity.findViewById<View>(R.id.btnPanelSettings).performClick()
@@ -30,13 +32,14 @@ class OledThemeInstrumentedTest {
                 .perform(androidx.test.espresso.action.ViewActions.scrollTo(), androidx.test.espresso.action.ViewActions.click())
             val automation = instrumentation.uiAutomation
             fun find(node: android.view.accessibility.AccessibilityNodeInfo): android.view.accessibility.AccessibilityNodeInfo? {
-                if (node.isVisibleToUser && node.text?.toString() == "Green") return node
+                if (node.isVisibleToUser && node.text?.toString() == target.label) return node
                 for (index in 0 until node.childCount) node.getChild(index)?.let { find(it)?.let { found -> return found } }
                 return null
             }
             val deadline = android.os.SystemClock.uptimeMillis() + 10_000
             var clicked = false
             while (!clicked && android.os.SystemClock.uptimeMillis() < deadline) {
+                if (!OledTheme.isCustom(activity) && OledTheme.selected(activity) == target) { clicked = true; break }
                 val node = automation.rootInActiveWindow?.let(::find)
                 if (node != null) {
                     // Popup ListView rows don't advertise ACTION_CLICK on this Android image.
@@ -49,7 +52,7 @@ class OledThemeInstrumentedTest {
                         event.recycle()
                     }
                     instrumentation.waitForIdleSync()
-                    clicked = OledTheme.selected(activity) == OledTheme.Accent.GREEN
+                    clicked = !OledTheme.isCustom(activity) && OledTheme.selected(activity) == target
                 }
                 if (!clicked) Thread.sleep(50)
             }
@@ -63,12 +66,16 @@ class OledThemeInstrumentedTest {
                 java.io.File(activity.cacheDir, "oled-picker-failure.txt").writeText(dump.toString())
                 automation.takeScreenshot()?.let { bitmap -> java.io.File(activity.cacheDir, "oled-picker-failure.png").outputStream().use { bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, it) } }
             }
-            assertTrue("Green accent should be selectable", clicked)
+            assertTrue("Accent should be selectable", clicked)
             instrumentation.waitForIdleSync()
-            assertEquals(OledTheme.Accent.GREEN, OledTheme.selected(activity))
+            assertEquals(target, OledTheme.selected(activity))
             assertFalse(activity.isDestroyed)
             assertFalse(activity.isFinishing)
             assertSame(activity, rule.activity)
-        } finally { instrumentation.runOnMainSync { OledTheme.select(activity, original) } }
+        } finally { instrumentation.runOnMainSync {
+            val prefs = OledTheme.preferences(activity)
+            prefs.edit().clear().apply()
+            prefs.edit().apply { before.forEach { (key, value) -> if (value is String) putString(key, value) } }.commit()
+        } }
     }
 }

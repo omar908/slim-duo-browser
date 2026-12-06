@@ -95,9 +95,26 @@ The affected JDK can bind a Unix-domain socket but fails when connecting to it. 
 
 The runner preserves existing `JAVA_TOOL_OPTIONS`, restores them afterward, removes its temporary file, and returns Gradle's exit code. It does not change the app, Gradle wrapper, installed JDK, or global settings. Leave the flag off in environments where Gradle starts normally.
 
+## Complete instrumented suite
+
+Use a dedicated emulator and specify its serial explicitly:
+
+```powershell
+.\scripts\test-instrumented.ps1 -Serial emulator-5554 -Offline -TcpLoopback
+```
+
+This builds and installs the APKs, then runs AndroidJUnitRunner without class filters.
+It checks the JUnit result and accounts for every discovered test, rather than trusting
+ADB's process exit code. Logs are saved under `app/build/reports/instrumented-local/`.
+The two existing-cache stress tests require an explicit prepared dataset and opt-in;
+normal runs report them as skipped. See [full-suite details and repairs](features/instrumented_test_suite.md).
+
+CI currently compiles the instrumented APK but does not execute these runtime tests.
+A targeted class run or successful compile is not a complete instrumented-suite pass.
+
 ## Current regression coverage
 
-The debug JVM suite passes **312 tests across 35 suites, with no failures or skips**.
+The latest full debug JVM run passes **568 tests across 88 suites, with no failures or skips**.
 It includes real Android resource processing and Kotlin compilation,
 superseding the earlier source-only checks. See the current results under
 `app/build/test-results/testDebugUnitTest/`.

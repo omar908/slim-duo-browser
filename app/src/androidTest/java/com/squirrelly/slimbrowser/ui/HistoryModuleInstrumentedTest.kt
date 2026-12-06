@@ -246,13 +246,19 @@ class HistoryModuleInstrumentedTest {
     }
     private fun click(text: String, description: Boolean = false) {
         waitFor { textNode(text, description) != null }
-        var node: AccessibilityNodeInfo? = textNode(text, description)
-        while (node != null && !node.isClickable) node = node.parent
-        assertNotNull("No clickable node for $text", node)
-        assertTrue("Could not click $text", node!!.performAction(AccessibilityNodeInfo.ACTION_CLICK))
+        val node = textNode(text, description)!!
+        val bounds = android.graphics.Rect().also(node::getBoundsInScreen)
+        val downTime = android.os.SystemClock.uptimeMillis()
+        for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+            val event = android.view.MotionEvent.obtain(downTime, android.os.SystemClock.uptimeMillis(), action,
+                bounds.exactCenterX(), bounds.exactCenterY(), 0).apply { source = android.view.InputDevice.SOURCE_TOUCHSCREEN }
+            try { assertTrue("Could not tap $text", instrumentation.uiAutomation.injectInputEvent(event, true)) }
+            finally { event.recycle() }
+        }
         instrumentation.waitForIdleSync()
     }
     private fun textNode(text: String, description: Boolean = false): AccessibilityNodeInfo? {
+        if (android.os.Build.VERSION.SDK_INT >= 33) instrumentation.uiAutomation.clearCache()
         fun search(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
             if ((if (description) node.contentDescription?.toString() else node.text?.toString())?.trim()?.equals(text, ignoreCase = true) == true && node.isVisibleToUser) return node
             for (index in 0 until node.childCount) node.getChild(index)?.let { search(it)?.let { found -> return found } }

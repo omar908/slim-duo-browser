@@ -236,6 +236,7 @@ class BottomScreenModuleHost(
         mount = newOwner
         try {
             val view = module.createView(context, content, newOwner, moduleServices)
+            com.squirrelly.slimbrowser.ui.OledTheme.bind(view)
             content.addView(view, FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         } catch (e: Exception) {
             unmount()
@@ -299,7 +300,7 @@ class BottomScreenModuleHost(
             setTextColor(android.graphics.Color.BLACK)
             setPadding(dp(16), dp(10), dp(16), dp(10))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(com.squirrelly.slimbrowser.ui.OledTheme.selected(context).ink)
+                setColor(com.squirrelly.slimbrowser.ui.OledTheme.palette(context).ink)
                 cornerRadius = dp(12).toFloat()
             }
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

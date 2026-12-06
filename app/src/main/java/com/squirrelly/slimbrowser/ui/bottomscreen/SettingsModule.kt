@@ -81,7 +81,7 @@ class SettingsModule(
         val appearance = com.squirrelly.slimbrowser.ui.OledTheme.preferences(themed)
         fun refreshAppearance() {
             com.squirrelly.slimbrowser.ui.OledTheme.refresh(column)
-            val accent = com.squirrelly.slimbrowser.ui.OledTheme.selected(themed)
+            val accent = com.squirrelly.slimbrowser.ui.OledTheme.palette(themed)
             (notice.background as? android.graphics.drawable.GradientDrawable)?.apply {
                 setColor(accent.container)
                 setStroke(themed.resources.displayMetrics.density.toInt().coerceAtLeast(1), accent.ink)

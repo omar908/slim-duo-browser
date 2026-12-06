@@ -119,6 +119,7 @@ internal fun moduleDialogContext(context: Context): Context =
 internal fun moduleSheetDialog(context: Context) =
     com.google.android.material.bottomsheet.BottomSheetDialog(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert).apply {
         this.context.theme.applyStyle(com.squirrelly.slimbrowser.ui.OledTheme.selected(context).style, true)
+        window?.decorView?.let(com.squirrelly.slimbrowser.ui.OledTheme::bind)
     }
 
 /** Content hosts keep the caller's original bottom-sheet theme; never apply the popup overlay. */
@@ -128,7 +129,11 @@ internal fun moduleContentSheetDialog(context: Context) =
 internal fun moduleAlertBuilder(context: Context): MaterialAlertDialogBuilder {
     val density = context.resources.displayMetrics.density
     val border = density.toInt().coerceAtLeast(1)
-    return MaterialAlertDialogBuilder(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+    return object : MaterialAlertDialogBuilder(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert) {
+        override fun create(): androidx.appcompat.app.AlertDialog = super.create().also {
+            it.window?.decorView?.let(com.squirrelly.slimbrowser.ui.OledTheme::bind)
+        }
+    }
         .also { it.context.theme.applyStyle(com.squirrelly.slimbrowser.ui.OledTheme.selected(context).style, true) }
         .setBackground(GradientDrawable().apply {
             setColor(android.graphics.Color.BLACK)
@@ -164,10 +169,10 @@ internal fun moduleComposeView(
 @Composable
 internal fun ModuleMaterialTheme(content: @Composable () -> Unit) {
     val context = androidx.compose.ui.platform.LocalContext.current
-    var accent by remember { mutableStateOf(com.squirrelly.slimbrowser.ui.OledTheme.selected(context)) }
+    var accent by remember { mutableStateOf(com.squirrelly.slimbrowser.ui.OledTheme.palette(context)) }
     androidx.compose.runtime.DisposableEffect(context) {
         val preferences = com.squirrelly.slimbrowser.ui.OledTheme.preferences(context)
-        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> accent = com.squirrelly.slimbrowser.ui.OledTheme.selected(context) }
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> accent = com.squirrelly.slimbrowser.ui.OledTheme.palette(context) }
         preferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
     }

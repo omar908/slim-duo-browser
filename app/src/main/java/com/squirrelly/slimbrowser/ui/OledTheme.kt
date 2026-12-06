@@ -21,6 +21,42 @@ internal object OledTheme {
         PURPLE("Purple", 0xFFD5BBFF.toInt(), 0xFF503575.toInt(), R.style.OledAccent_Purple),
         AMBER("Amber", 0xFFFFD180.toInt(), 0xFF604414.toInt(), R.style.OledAccent_Amber)
     }
+    data class Palette(val label: String, val ink: Int, val container: Int)
+    fun parseHex(text: String): Int? {
+        val raw = text.trim().removePrefix("#")
+        val expanded = if (raw.length == 3) raw.map { "$it$it" }.joinToString("") else raw
+        return if (expanded.matches(Regex("[0-9a-fA-F]{6}"))) (0xFF000000L or expanded.toLong(16)).toInt() else null
+    }
+    fun hex(color: Int): String = "#%06X".format(java.util.Locale.ROOT, color and 0xFFFFFF)
+    fun readablePalette(color: Int): Palette {
+        val opaque = color or 0xFF000000.toInt()
+        var ink = opaque
+        if (androidx.core.graphics.ColorUtils.calculateContrast(ink, Color.BLACK) < 7.0) {
+            var low = 0f; var high = 1f
+            repeat(24) {
+                val middle = (low + high) / 2
+                val candidate = androidx.core.graphics.ColorUtils.blendARGB(opaque, Color.WHITE, middle)
+                if (androidx.core.graphics.ColorUtils.calculateContrast(candidate, Color.BLACK) >= 7.0) high = middle else low = middle
+            }
+            ink = androidx.core.graphics.ColorUtils.blendARGB(opaque, Color.WHITE, high)
+        }
+        return Palette("Custom", ink, androidx.core.graphics.ColorUtils.blendARGB(Color.BLACK, ink, 0.16f))
+    }
+    fun isCustom(context: Context): Boolean = preferences(context).getString("accent", null) == "CUSTOM" &&
+        parseHex(preferences(context).getString("custom_hex", "").orEmpty()) != null
+    fun customColor(context: Context): Int = parseHex(preferences(context).getString("custom_hex", "").orEmpty()) ?: selected(context).ink
+    fun palette(context: Context): Palette = if (isCustom(context)) readablePalette(customColor(context)) else
+        selected(context).let { Palette(it.label, it.ink, it.container) }
+    fun selectCustom(context: Context, color: Int) {
+        preferences(context).edit().putString("custom_hex", hex(color)).putString("accent", "CUSTOM").apply()
+    }
+    fun bind(view: View) {
+        if (view.isAttachedToWindow) { refresh(view); return }
+        view.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { refresh(v); v.removeOnAttachStateChangeListener(this) }
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
+    }
     fun preferences(context: Context): SharedPreferences = context.applicationContext.getSharedPreferences("oled_appearance", Context.MODE_PRIVATE)
     fun selected(context: Context): Accent = Accent.entries.firstOrNull { it.name == preferences(context).getString("accent", null) } ?: Accent.BLUE
     fun select(context: Context, accent: Accent) { preferences(context).edit().putString("accent", accent.name).apply() }
@@ -41,11 +77,16 @@ internal object OledTheme {
 
     /** Rebind the visible Settings controls without recreating the Activity or its video. */
     fun refresh(view: View) {
-        if (view is android.webkit.WebView) return
-        val accent = selected(view.context)
-        view.context.theme.applyStyle(accent.style, true)
+        if (view is android.webkit.WebView || view.tag == "accent-preview") return
+        val accent = palette(view.context)
+        view.context.theme.applyStyle(selected(view.context).style, true)
         val foreground = ContextCompat.getColor(view.context, R.color.settings_on_surface)
         val disabled = ContextCompat.getColor(view.context, R.color.settings_disabled)
+        if (view is android.widget.TextView && view.currentTextColor == selected(view.context).ink) view.setTextColor(accent.ink)
+        if (view is com.google.android.material.card.MaterialCardView && view.strokeColor != ContextCompat.getColor(view.context, R.color.settings_outline)) view.strokeColor = accent.ink
+        if (view is android.widget.EditText) view.backgroundTintList = ColorStateList.valueOf(accent.ink)
+        if (view is android.widget.ProgressBar) { view.progressTintList = ColorStateList.valueOf(accent.ink) }
+        if (view is android.widget.SeekBar) view.thumbTintList = ColorStateList.valueOf(accent.ink)
         if (view is MaterialButton) {
             val error = ContextCompat.getColor(view.context, R.color.settings_error)
             if (view.textColors.defaultColor != error) view.setTextColor(colors(accent.ink, foreground, disabled))

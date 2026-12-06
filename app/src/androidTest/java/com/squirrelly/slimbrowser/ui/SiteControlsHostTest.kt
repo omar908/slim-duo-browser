@@ -619,14 +619,19 @@ class SiteControlsHostTest {
             instrumentation.waitForIdleSync()
             main {
                 assertFalse(content.view.findViewById<View>(R.id.btnClearBlocklist).isEnabled)
-                content.view.findViewById<View>(R.id.btnChangeDns).performClick()
+                fun details(view: View): View? {
+                    if (view is android.widget.TextView && view.text.toString() == "Provider details") return view
+                    if (view is android.view.ViewGroup) for (index in 0 until view.childCount) details(view.getChildAt(index))?.let { return it }
+                    return null
+                }
+                details(content.view)!!.performClick()
                 val dialogsField = SettingsContent::class.java.getDeclaredField("dialogs").apply { isAccessible = true }
                 @Suppress("UNCHECKED_CAST")
                 val dialogs = dialogsField.get(content) as Set<android.app.Dialog>
                 val dns = dialogs.last()
                 assertTrue(dns.isShowing)
                 assertEquals(content.view.windowToken, dns.window!!.attributes.token)
-                assertNotNull(dns.findViewById<View>(R.id.rvDnsProviders))
+                assertTrue(dns.findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString().contains("Endpoint:"))
                 dns.dismiss()
                 content.view.findViewById<View>(R.id.btnCurrentSitePolicy).performClick()
                 currentSiteDialog = dialogs.last()

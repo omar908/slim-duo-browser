@@ -4,6 +4,12 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.net.Uri
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import android.webkit.WebResourceRequest
+import android.webkit.WebResourceResponse
+import androidx.core.content.ContextCompat
 import androidx.test.ext.junit.rules.ActivityScenarioRule
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -13,148 +19,84 @@ import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.ByteArrayInputStream
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
-/**
- * Instrumented integration tests for the Broadcast Contract in [MainActivity].
- *
- * Requires a connected device or emulator.
- * Run with: ./gradlew connectedDebugAndroidTest
- *
- * Each test registers a [BroadcastReceiver] before triggering a page load,
- * then asserts the correct broadcast is received with the expected extras
- * within a 10-second timeout.
- */
+/** Exercise real WebView callbacks without depending on public sites or Internet latency. */
 @RunWith(AndroidJUnit4::class)
 class BroadcastContractTest {
-
-    @get:Rule
-    val activityRule = ActivityScenarioRule(MainActivity::class.java)
-
-    private val context: Context
-        get() = InstrumentationRegistry.getInstrumentation().targetContext
-
+    private val context: Context get() = InstrumentationRegistry.getInstrumentation().targetContext
+    @get:Rule val activityRule = ActivityScenarioRule<MainActivity>(
+        Intent(context, MainActivity::class.java).setAction(Intent.ACTION_VIEW).setData(Uri.parse("about:blank")))
     private var receiver: BroadcastReceiver? = null
+    private val fixture = "https://broadcast.example.test/page"
 
-    @Before
-    fun setUp() {
-        // Nothing special needed before each test
-    }
-
-    @After
-    fun tearDown() {
-        receiver?.let {
-            try { context.unregisterReceiver(it) } catch (_: Exception) {}
+    @Before fun initialNavigationSettles() {
+        val deadline = android.os.SystemClock.uptimeMillis() + 15_000
+        while (android.os.SystemClock.uptimeMillis() < deadline) {
+            var ready = false
+            activityRule.scenario.onActivity { activity ->
+                val web = activity.findViewById<WebView>(com.squirrelly.slimbrowser.R.id.webView)
+                ready = web.url == "about:blank" && web.progress == 100
+            }
+            if (ready) return
+            Thread.sleep(50)
         }
-        receiver = null
+        fail("Initial blank navigation did not settle")
     }
+    @After fun tearDown() { receiver?.let(context::unregisterReceiver); receiver = null }
 
-    // -------------------------------------------------------------------------
-    // PAGE_LOADING broadcast
-    // -------------------------------------------------------------------------
-
-    @Test
-    fun page_loading_broadcast_is_received_with_url_extra() {
+    private fun listen(action: String, url: String, received: (Intent) -> Unit): CountDownLatch {
         val latch = CountDownLatch(1)
-        var receivedUrl: String? = null
-
         receiver = object : BroadcastReceiver() {
             override fun onReceive(ctx: Context, intent: Intent) {
-                receivedUrl = intent.getStringExtra(MainActivity.EXTRA_URL)
-                latch.countDown()
+                if (intent.getStringExtra(MainActivity.EXTRA_URL) == url) { received(intent); latch.countDown() }
             }
         }
-        context.registerReceiver(
-            receiver,
-            IntentFilter(MainActivity.ACTION_PAGE_LOADING)
-        )
-
-        // Trigger a navigation inside the activity
-        activityRule.scenario.onActivity { activity ->
-            activity.runOnUiThread {
-                // Load a local/reachable URL so we get a real page start
-                activity.findViewById<android.webkit.WebView>(com.squirrelly.slimbrowser.R.id.webView)
-                    .loadUrl("https://example.com")
-            }
-        }
-
-        val received = latch.await(10, TimeUnit.SECONDS)
-        assertTrue("PAGE_LOADING broadcast should be received within 10s", received)
-        assertNotNull("url extra should not be null", receivedUrl)
-        assertTrue("url extra should contain 'example.com'", receivedUrl!!.contains("example.com"))
+        // Preserve the public broadcast-contract listener behavior from the legacy test.
+        ContextCompat.registerReceiver(context, receiver, IntentFilter(action), ContextCompat.RECEIVER_EXPORTED)
+        return latch
     }
-
-    // -------------------------------------------------------------------------
-    // PAGE_FINISHED broadcast
-    // -------------------------------------------------------------------------
-
-    @Test
-    fun page_finished_broadcast_carries_url_title_and_timestamp() {
-        val latch = CountDownLatch(1)
-        var receivedUrl: String? = null
-        var receivedTitle: String? = null
-        var receivedTimestamp = 0L
-
-        receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                receivedUrl = intent.getStringExtra(MainActivity.EXTRA_URL)
-                receivedTitle = intent.getStringExtra(MainActivity.EXTRA_TITLE)
-                receivedTimestamp = intent.getLongExtra(MainActivity.EXTRA_TIMESTAMP, -1L)
-                latch.countDown()
+    private fun loadFixture() = activityRule.scenario.onActivity { activity ->
+        val web = activity.findViewById<WebView>(com.squirrelly.slimbrowser.R.id.webView)
+        val delegate = web.webViewClient
+        web.webViewClient = object : WebViewClient() {
+            override fun shouldInterceptRequest(view: WebView?, request: WebResourceRequest?): WebResourceResponse =
+                WebResourceResponse("text/html", "UTF-8", ByteArrayInputStream("<html><head><title>Broadcast fixture</title></head><body>Ready</body></html>".toByteArray()))
+            override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                delegate.onPageStarted(view, url, favicon)
             }
-        }
-        context.registerReceiver(
-            receiver,
-            IntentFilter(MainActivity.ACTION_PAGE_FINISHED)
-        )
-
-        activityRule.scenario.onActivity { activity ->
-            activity.runOnUiThread {
-                activity.findViewById<android.webkit.WebView>(com.squirrelly.slimbrowser.R.id.webView)
-                    .loadUrl("https://example.com")
+            override fun onPageFinished(view: WebView?, url: String?) {
+                delegate.onPageFinished(view, url)
             }
+            override fun onPageCommitVisible(view: WebView?, url: String?) = delegate.onPageCommitVisible(view, url)
         }
-
-        val received = latch.await(15, TimeUnit.SECONDS)
-        assertTrue("PAGE_FINISHED broadcast should be received within 15s", received)
-        assertNotNull("url extra should not be null", receivedUrl)
-        assertTrue("url should be non-empty", receivedUrl!!.isNotEmpty())
-        // Title may be empty for some pages but the extra should exist
-        assertNotNull("title extra should not be null", receivedTitle)
-        assertTrue("timestamp should be a positive epoch ms value", receivedTimestamp > 0)
+        web.loadUrl(fixture)
     }
-
-    // -------------------------------------------------------------------------
-    // PAGE_FAILED broadcast (network error)
-    // -------------------------------------------------------------------------
-
-    @Test
-    fun page_failed_broadcast_is_received_for_unreachable_url() {
-        val latch = CountDownLatch(1)
-        var receivedUrl: String? = null
-
-        receiver = object : BroadcastReceiver() {
-            override fun onReceive(ctx: Context, intent: Intent) {
-                receivedUrl = intent.getStringExtra(MainActivity.EXTRA_URL)
-                latch.countDown()
-            }
-        }
-        context.registerReceiver(
-            receiver,
-            IntentFilter(MainActivity.ACTION_PAGE_FAILED)
-        )
-
-        activityRule.scenario.onActivity { activity ->
-            activity.runOnUiThread {
-                // This IP is non-routable, guaranteed to fail
-                activity.findViewById<android.webkit.WebView>(com.squirrelly.slimbrowser.R.id.webView)
-                    .loadUrl("https://192.0.2.1/unreachable-test-url")
-            }
-        }
-
-        val received = latch.await(15, TimeUnit.SECONDS)
-        assertTrue("PAGE_FAILED broadcast should be received within 15s", received)
-        assertNotNull("url extra should not be null on failure", receivedUrl)
+    @Test fun page_loading_broadcast_is_received_with_url_extra() {
+        var received: Intent? = null
+        val latch = listen(MainActivity.ACTION_PAGE_LOADING, fixture) { received = it }
+        loadFixture()
+        assertTrue("PAGE_LOADING for the fixture", latch.await(10, TimeUnit.SECONDS))
+        assertEquals(fixture, received!!.getStringExtra(MainActivity.EXTRA_URL))
+    }
+    @Test fun page_finished_broadcast_carries_url_title_and_timestamp() {
+        var received: Intent? = null
+        val latch = listen(MainActivity.ACTION_PAGE_FINISHED, fixture) { received = it }
+        loadFixture()
+        assertTrue("PAGE_FINISHED for the fixture", latch.await(10, TimeUnit.SECONDS))
+        assertEquals(fixture, received!!.getStringExtra(MainActivity.EXTRA_URL))
+        assertNotNull(received!!.getStringExtra(MainActivity.EXTRA_TITLE))
+        assertTrue(received!!.getLongExtra(MainActivity.EXTRA_TIMESTAMP, -1) > 0)
+    }
+    @Test fun page_failed_broadcast_is_received_for_unreachable_url() {
+        // A closed loopback port fails immediately; no external host or long TCP timeout.
+        val url = "http://127.0.0.1:1/broadcast-failure"
+        var received: Intent? = null
+        val latch = listen(MainActivity.ACTION_PAGE_FAILED, url) { received = it }
+        activityRule.scenario.onActivity { it.findViewById<WebView>(com.squirrelly.slimbrowser.R.id.webView).loadUrl(url) }
+        assertTrue("PAGE_FAILED for the refused local connection", latch.await(10, TimeUnit.SECONDS))
+        assertEquals(url, received!!.getStringExtra(MainActivity.EXTRA_URL))
     }
 }

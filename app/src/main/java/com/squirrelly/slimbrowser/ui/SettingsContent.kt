@@ -68,6 +68,7 @@ class SettingsContent(
         btnUpdate = findViewById(R.id.btnUpdateBlocklist)
         btnChangeDns = findViewById(R.id.btnChangeDns)
         btnTestDns = findViewById(R.id.btnTestDns)
+        btnTestDns.text = "Test current connection"
 
         findViewById<View>(R.id.btnCloseSettings).setOnClickListener {
             onClose()
@@ -187,15 +188,22 @@ class SettingsContent(
         }
 
         findViewById<Button>(R.id.btnTheme).apply {
-            fun updateLabel() { text = "Accent color · "+OledTheme.selected(this@SettingsContent).label+" ▾" }
+            fun updateLabel() { text = "Accent color · "+OledTheme.palette(this@SettingsContent).label+" ▾" }
             updateLabel()
             setOnClickListener { anchor ->
                 androidx.appcompat.widget.PopupMenu(this@SettingsContent, anchor).apply {
                     OledTheme.Accent.entries.forEachIndexed { index, accent ->
-                        menu.add(0, index, index, accent.label).apply { isCheckable = true; isChecked = accent == OledTheme.selected(this@SettingsContent) }
+                        menu.add(0, index, index, accent.label).apply { isCheckable = true; isChecked = !OledTheme.isCustom(this@SettingsContent) && accent == OledTheme.selected(this@SettingsContent) }
+                    }
+                    menu.add(0, OledTheme.Accent.entries.size, OledTheme.Accent.entries.size, "Custom color…").apply {
+                        isCheckable = true; isChecked = OledTheme.isCustom(this@SettingsContent)
                     }
                     menu.setGroupCheckable(0, true, true)
                     setOnMenuItemClickListener { item ->
+                        if (item.itemId == OledTheme.Accent.entries.size) {
+                            showCustomAccent { updateLabel() }
+                            return@setOnMenuItemClickListener true
+                        }
                         OledTheme.select(this@SettingsContent, OledTheme.Accent.entries[item.itemId])
                         updateLabel()
                         OledTheme.refresh(view)
@@ -207,6 +215,10 @@ class SettingsContent(
         }
 
         OledTheme.refresh(view)
+
+        findViewById<View>(R.id.btnChangeDns).visibility = View.GONE
+        (findViewById<View>(R.id.btnChangeDns).parent as? View)?.visibility = View.GONE
+        renderDnsChoices()
 
         // Privacy Controls
         findViewById<Button>(R.id.btnClearCache).setOnClickListener {
@@ -422,57 +434,40 @@ class SettingsContent(
         tvProgress.text = "Starting download..."
         filterUpdater.update()
     }
+    private var dnsChoices: android.widget.LinearLayout? = null
     private fun showDnsSelectionDialog() {
-        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleSheetDialog(this)
-        val view = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.dialog_dns_selection, null)
-        dialog.setContentView(view)
-
-        val rv = view.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.rvDnsProviders)
-        val providers = NetworkManager.DNS_PROVIDERS
+        // This is now an in-page chooser; retained entry point for existing bindings.
+        renderDnsChoices()
+    }
+    private fun renderDnsChoices() {
+        val body = findViewById<android.widget.LinearLayout>(R.id.settings_dns_body)
+        val list = dnsChoices ?: android.widget.LinearLayout(this).apply {
+            orientation = android.widget.LinearLayout.VERTICAL
+            dnsChoices = this; body.addView(this, 1)
+        }
+        list.removeAllViews()
         val current = NetworkManager.getSelectedDns(this)
-
-        rv.layoutManager = androidx.recyclerview.widget.LinearLayoutManager(this)
-        rv.adapter = object : androidx.recyclerview.widget.RecyclerView.Adapter<DnsViewHolder>() {
-            override fun onCreateViewHolder(parent: android.view.ViewGroup, viewType: Int): DnsViewHolder {
-                val itemView = android.view.LayoutInflater.from(dialog.context).inflate(R.layout.item_dns_provider, parent, false)
-                return DnsViewHolder(itemView)
-            }
-
-            override fun onBindViewHolder(holder: DnsViewHolder, position: Int) {
-                val p = providers[position]
-                holder.tvName.text = p.name
-                holder.tvDescription.text = p.description
-                holder.tvIps.text = "IPs: ${p.hosts.joinToString(", ")}"
-                holder.rbSelected.isChecked = (p.name == current.name)
-
-                holder.itemView.setOnClickListener {
-                    NetworkManager.setSelectedDns(this@SettingsContent, p.name)
-                    dialog.dismiss()
+        val providers = NetworkManager.DNS_PROVIDERS + listOfNotNull(NetworkManager.getSavedCustomDns(this))
+        providers.forEach { provider ->
+            list.addView(SettingsChoiceRow(this, provider.name, provider.description, provider.name == current.name) {
+                if (NetworkManager.getSelectedDns(this).name != provider.name) {
+                    NetworkManager.setSelectedDns(this, provider.name)
                     showRestartNotice()
                 }
-            }
-
-            override fun getItemCount() = providers.size
+            }, android.widget.LinearLayout.LayoutParams(android.view.ViewGroup.LayoutParams.MATCH_PARENT,
+                android.view.ViewGroup.LayoutParams.WRAP_CONTENT).apply { bottomMargin = (8 * resources.displayMetrics.density).toInt() })
         }
-
-        view.findViewById<Button>(R.id.btnCustomDns).visibility = View.GONE
-        view.findViewById<Button>(R.id.btnCustomDns).setOnClickListener {
-            dialog.dismiss()
-            showCustomDnsDialog()
-        }
-
-        dialog.showOwned()
     }
 
-    private class DnsViewHolder(view: View) : androidx.recyclerview.widget.RecyclerView.ViewHolder(view) {
-        val tvName: TextView = view.findViewById(R.id.tvName)
-        val tvDescription: TextView = view.findViewById(R.id.tvDescription)
-        val tvIps: TextView = view.findViewById(R.id.tvIps)
-        val rbSelected: android.widget.RadioButton = view.findViewById(R.id.rbSelected)
+    private fun showDnsDetails() {
+        val provider = NetworkManager.getSelectedDns(this)
+        com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this).setTitle(provider.name)
+            .setMessage("Endpoint: "+provider.url.ifBlank { "System resolver" }+"\nBootstrap IPs: "+provider.hosts.joinToString().ifBlank { "System lookup" })
+            .setPositiveButton(android.R.string.ok, null).showOwned()
     }
 
     private fun testDnsConnection() {
-        android.widget.Toast.makeText(this, "Testing connection with active DNS...", android.widget.Toast.LENGTH_SHORT).show()
+        android.widget.Toast.makeText(this, "Testing the current connection. Restart first to test a newly saved DNS provider.", android.widget.Toast.LENGTH_SHORT).show()
 
         // Use NetworkManager's current builder (un-cached for test)
         // We use a separate scope to avoid blocking UI
@@ -486,8 +481,8 @@ class SettingsContent(
                 client.newCall(request).execute().use { response ->
                     val success = response.isSuccessful
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        val msg = if (success) "DNS Connection Verified! (Google Ping Successful)"
-                                else "DNS Connected, but site unreachable (${response.code})"
+                        val msg = if (success) "Current connection verified"
+                                else "Connection test returned (${response.code})"
                         android.widget.Toast.makeText(this@SettingsContent, msg, android.widget.Toast.LENGTH_LONG).show()
                     }
                 }
@@ -505,10 +500,7 @@ class SettingsContent(
         input.hint = "https://example.com/dns-query"
         input.inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
 
-        val current = NetworkManager.getSelectedDns(this)
-        if (current.name == "Custom") {
-            input.setText(current.url)
-        }
+        NetworkManager.getSavedCustomDns(this)?.let { input.setText(it.url) }
 
         com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
             .setTitle("Custom DoH URL")
@@ -528,9 +520,10 @@ class SettingsContent(
 
     private fun showRestartNotice() {
         refreshUI()
+        renderDnsChoices()
         com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
-            .setTitle("Apply Changes?")
-            .setMessage("DNS changes require a restart to ensure all network traffic is routed correctly. Restart now?")
+            .setTitle("DNS settings saved")
+            .setMessage("Your DNS selection is saved. Restart the browser to use this selection consistently for all network traffic.")
             .setPositiveButton("Restart Now") { _, _ ->
                 restartBrowser()
             }
@@ -569,7 +562,7 @@ class SettingsContent(
             "\nSite exceptions: ${decisions.getValue(AdBlockRequestReason.SITE_EXCEPTION)}" +
             "\nFirst-party bypass: ${decisions.getValue(AdBlockRequestReason.FIRST_PARTY)}" +
             "\nUnsupported URLs: ${decisions.getValue(AdBlockRequestReason.UNSUPPORTED_URL)}")
-        tvCurrentDns.text = "Current DNS: ${selectedDns.name}\n${selectedDns.url}"
+        tvCurrentDns.text = "Saved provider: ${selectedDns.name}"
 
         val visibility = View.VISIBLE
         findViewById<View>(R.id.btnManageSources).visibility = visibility
@@ -819,6 +812,22 @@ class SettingsContent(
             .showOwned()
     }
 
+    private fun showCustomAccent(saved: () -> Unit) {
+        val editor = CustomAccentEditor(popupContext, OledTheme.customColor(this))
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
+            .setTitle("Custom accent color")
+            .setView(androidx.core.widget.NestedScrollView(popupContext).apply { addView(editor) })
+            .setPositiveButton("Apply", null).setNegativeButton(android.R.string.cancel, null).showOwned()
+        dialog.getButton(android.content.DialogInterface.BUTTON_POSITIVE).setOnClickListener {
+            val color = editor.value()
+            if (color == null) editor.hex.error = "Use #RRGGBB (or #RGB)"
+            else {
+                OledTheme.selectCustom(this, color)
+                saved(); OledTheme.refresh(view); dialog.dismiss()
+            }
+        }
+    }
+
     internal fun navigateBack(): Boolean = navigation.back()
 
     private fun configureSections() {
@@ -826,6 +835,7 @@ class SettingsContent(
         navigation = SettingsNavigation(view)
         findViewById<Button>(R.id.btnManageSources).text = "Filter lists"
         navigation.addAdvanced("ads", "Filter list details & custom sources") { showManageSourcesDialog(advanced = true) }
+        navigation.addAdvanced("dns", "Provider details") { showDnsDetails() }
         navigation.addAdvanced("dns", "Custom DoH URL") { showCustomDnsDialog() }
         navigation.add("screens", "Idle") { showModuleDisplaySettings("idle") }
         findViewById<View>(R.id.btnModuleDisplay).visibility = View.GONE
