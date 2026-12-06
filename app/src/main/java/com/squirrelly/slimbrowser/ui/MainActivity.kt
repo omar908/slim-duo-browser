@@ -97,6 +97,7 @@ open class MainActivity : AppCompatActivity() {
     private var mainCspHistoryUsed = false
     private var mainCspHistoryReload = false
     @Volatile private var requestPage = BrowserPageContext(null, null)
+    private var pendingNavigationUrl: String? = null
     private var navigationSequence = 0L
     private val privacyPage = MutableLiveData(requestPage)
     private var appliedPrivacyRevision = 0L
@@ -688,6 +689,7 @@ open class MainActivity : AppCompatActivity() {
                 browserPlayback.clearFrameTarget()
                 view?.let { browserPlayback.resumeRecovery.onPageStarted(it, url) }
                 url?.let {
+                    pendingNavigationUrl = null
                     preparePageContext(it)
                     applyDocumentPolicies()
                 }
@@ -1407,6 +1409,13 @@ open class MainActivity : AppCompatActivity() {
         if (view == null || view !== webView) return
         val visibleUrl = view.url ?: return
         val visibleSite = SiteKey.fromUrl(visibleUrl) ?: return
+        // During Back/Forward or an app-initiated load, the old document may finish
+        // before WebView switches its visible URL. Do not replace the preflight
+        // destination policy with that old document's policy.
+        pendingNavigationUrl?.let { destination ->
+            if (visibleUrl != destination) return
+            pendingNavigationUrl = null
+        }
         // Ignore an old page's late completion after navigation to another origin.
         if (callbackUrl?.let { SiteKey.fromUrl(it) } != visibleSite) return
         if (requestPage.url != visibleUrl || requestPage.tabId != TabManager.getCurrentTab()?.id)
@@ -1414,6 +1423,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     private fun preparePageContext(url: String, newNavigation: Boolean = false) {
+        if (newNavigation) pendingNavigationUrl = url
         if (newNavigation || requestPage.url != url) elementInspector?.close()
         val tab = TabManager.getCurrentTab()?.id
         if (newNavigation || requestPage.url != url || requestPage.tabId != tab) navigationSequence = nextNavigationId.incrementAndGet()
@@ -1650,6 +1660,7 @@ open class MainActivity : AppCompatActivity() {
         if (::displayModeHelper.isInitialized) {
             val panel = findViewById<View>(R.id.linkNavigatorPanel)
             displayModeHelper.startListening { mode ->
+                if (tearingDown || isDestroyed || isFinishing) return@startListening
                 currentDisplayMode = mode
                 setupNavigatorForMode(mode, panel)
             }
@@ -2192,6 +2203,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         tearingDown = true
+        if (::displayModeHelper.isInitialized) displayModeHelper.stopListening()
         browserPlayback.resumeRecovery.cancel()
         elementInspector?.close()
         mainBrowserCsp?.close()

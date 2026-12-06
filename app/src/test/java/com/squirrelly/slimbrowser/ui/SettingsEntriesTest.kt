@@ -47,7 +47,8 @@ class SettingsEntriesTest {
             assertEquals(activity.getString(R.string.privacy_navigation_help), (entry.getChildAt(1) as TextView).text.toString())
             assertNotSame(entry, images.parent)
             val list = entry.parent as LinearLayout
-            assertEquals(LinearLayout.SHOW_DIVIDER_MIDDLE, list.showDividers)
+            assertEquals(LinearLayout.SHOW_DIVIDER_NONE, list.showDividers)
+            assertTrue(SettingsEntries.hasSeparator(images.parent as View))
             assertTrue(list.indexOfChild(entry) < list.indexOfChild(images.parent as View))
             activity.findViewById<View>(R.id.settings_category_back).performClick()
             activity.findViewById<View>(R.id.settings_group_screens).performClick()
@@ -69,5 +70,24 @@ class SettingsEntriesTest {
         assertEquals(View.GONE, collapsed.visibility)
         collapsed.visibility = View.VISIBLE
         assertEquals(View.VISIBLE, collapsed.visibility)
+    }
+
+    @Test fun linesSeparatePreferencesButNotOutlinedActionsOrHeadings() {
+        val context = SettingsUi.context(ApplicationProvider.getApplicationContext<Context>())
+        val list = LinearLayout(context)
+        val first = com.google.android.material.switchmaterial.SwitchMaterial(context)
+        val help = TextView(context).apply { text = "Help" }
+        val second = com.google.android.material.switchmaterial.SwitchMaterial(context)
+        val action = com.google.android.material.button.MaterialButton(context)
+        val heading = TextView(context).apply { androidx.core.view.ViewCompat.setAccessibilityHeading(this, true) }
+        val third = com.google.android.material.switchmaterial.SwitchMaterial(context)
+        listOf(first, help, second, action, heading, third).forEach(list::addView)
+        SettingsEntries.organize(list)
+        assertSame(first.parent, help.parent)
+        assertFalse(SettingsEntries.hasSeparator(first.parent as View))
+        assertTrue(SettingsEntries.hasSeparator(second.parent as View))
+        assertFalse(SettingsEntries.hasSeparator(action.parent as View))
+        assertFalse(SettingsEntries.hasSeparator(heading.parent as View))
+        assertFalse(SettingsEntries.hasSeparator(third.parent as View))
     }
 }

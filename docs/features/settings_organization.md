@@ -110,3 +110,10 @@ instrumentation and release builds pass. The updated emulator navigation/native
 Back/clock-shortcut check passes with Clock entered from Modules. The new placement
 and separators still await physical Thor/Pixel validation. Accent customization is
 only a proposal; this work does not change theme modes, accent colors or backgrounds.
+
+## OLED visual follow-up
+
+The next branch adds shared OLED accent presets and selective preference separators,
+replacing the overly broad divider policy while retaining the five-group structure
+and shared entry points. See [OLED refinements](oled_theme_refinements.md) for scope,
+manual validation and the DNS chooser proposal. Device validation remains pending.

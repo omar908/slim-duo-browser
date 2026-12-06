@@ -183,7 +183,9 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         if (listening) return
         listening = true
         preferences.battery.registerOnSharedPreferenceChangeListener(preferenceListener)
-        batteryReading = ContextCompat.registerReceiver(context, batteryReceiver,
+        // A Presentation can outlive its Activity's receiver cleanup during display removal.
+        // Keep registration and explicit host teardown on the same application owner.
+        batteryReading = ContextCompat.registerReceiver(context.applicationContext, batteryReceiver,
             IntentFilter(Intent.ACTION_BATTERY_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED)
         refreshStatus()
     }
@@ -194,7 +196,7 @@ internal class ModuleBatteryStatus(context: Context) : AppCompatTextView(context
         if (listening) {
             listening = false
             preferences.battery.unregisterOnSharedPreferenceChangeListener(preferenceListener)
-            context.unregisterReceiver(batteryReceiver)
+            context.applicationContext.unregisterReceiver(batteryReceiver)
         }
         batteryReading = null
         refreshMenu?.dismiss()

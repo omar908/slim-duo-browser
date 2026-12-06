@@ -139,6 +139,30 @@ class DisplayModeHelperTest {
     }
 
     @Test
+    fun queuedDisplayEventsCannotReviveStoppedOrReplacedListener() {
+        var oldCalls = 0
+        helper.startListening { oldCalls++ }
+        val field = DisplayModeHelper::class.java.getDeclaredField("displayListener").apply { isAccessible = true }
+        val oldListener = field.get(helper) as DisplayManager.DisplayListener
+        helper.stopListening()
+        oldListener.onDisplayRemoved(1)
+        assertEquals(1, oldCalls)
+
+        var newCalls = 0
+        helper.startListening { newCalls++ }
+        val secondary = mock(Display::class.java)
+        `when`(secondary.displayId).thenReturn(1)
+        `when`(displayManager.displays).thenReturn(arrayOf(secondary))
+        oldListener.onDisplayAdded(1)
+        oldListener.onDisplayChanged(1)
+        assertEquals(1, oldCalls)
+        assertEquals(1, newCalls)
+        (field.get(helper) as DisplayManager.DisplayListener).onDisplayAdded(1)
+        assertEquals(2, newCalls)
+        helper.stopListening()
+    }
+
+    @Test
     fun stopListening_cancelsJobAndUnregistersListener() {
         var callCount = 0
         helper.startListening {

@@ -85,6 +85,12 @@ object NetworkManager {
         editor.apply()
     }
 
+    fun getSavedCustomDns(context: android.content.Context): DnsInfo? {
+        val url = context.getSharedPreferences(PREFS_NAME, android.content.Context.MODE_PRIVATE)
+            .getString(KEY_CUSTOM_DNS_URL, "").orEmpty()
+        return url.takeIf { it.isNotBlank() }?.let { DnsInfo("Custom", it, emptyList(), "Saved custom DoH provider") }
+    }
+
     private const val CACHE_SIZE = 50L * 1024 * 1024 // 50MB Cache
     
     // Dynamic DNS over HTTPS

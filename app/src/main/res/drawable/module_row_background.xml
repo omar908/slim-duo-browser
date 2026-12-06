@@ -2,7 +2,7 @@
     <item>
         <selector>
             <item android:state_activated="true">
-                <shape><solid android:color="@color/module_primary_container"/><corners android:radius="16dp"/></shape>
+                <shape><solid android:color="?attr/colorPrimaryContainer"/><corners android:radius="16dp"/></shape>
             </item>
             <item>
                 <shape><solid android:color="@color/module_container"/><corners android:radius="16dp"/></shape>

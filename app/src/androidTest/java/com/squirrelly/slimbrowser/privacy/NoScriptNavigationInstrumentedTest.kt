@@ -54,6 +54,7 @@ class NoScriptNavigationInstrumentedTest {
         var original: ContentPolicySnapshot? = null
         var queue = true
         val dns = NetworkManager.getSelectedDns(context)
+        val fixtureToken = java.util.UUID.randomUUID().toString()
         val activity = rule.launchActivity(Intent(context, MainActivity::class.java).setData(Uri.parse("about:blank")))
         val web = activity.findViewById<WebView>(R.id.webView)
         try {
@@ -82,15 +83,18 @@ class NoScriptNavigationInstrumentedTest {
                         val uri = request.url
                         android.util.Log.i("NoScriptFixture", "request=${uri.host}${uri.path}")
                         assertTrue("Fixture must never contact real hosts", uri.host!!.endsWith(".example.test"))
-                        delegate.shouldInterceptRequest(view, request)?.let { return it }
+                        delegate.shouldInterceptRequest(view, request)?.let {
+                            android.util.Log.i("NoScriptFixture", "intercept=${uri.host}${uri.path} status=${it.statusCode} reason=${it.reasonPhrase}")
+                            return it
+                        }
                         val body = when {
                             uri.path == "/external.js" -> "document.title += '-external';"
                             uri.path == "/child" -> "<script>parent.document.title += '-frame';</script>"
                             uri.path == "/redirect" -> "<html><head><title>redirect-not-run</title></head><body><script>document.title='redirect-script-ran'; setTimeout(function(){location.replace('$blocked');}, 100);</script></body></html>"
-                            else -> """<html><head><title>not-run</title><script>document.title='inline';</script><script src='/external.js'></script></head><body onload="document.title += '-event'"><iframe src='/child'></iframe><a href='$allowed'>Allow page</a></body></html>"""
+                            else -> """<html><head><title>not-run</title><script>document.title='inline';</script><script src='/external.js?fixture=$fixtureToken'></script></head><body onload="document.title += '-event'"><iframe src='/child?fixture=$fixtureToken'></iframe><a href='$allowed'>Allow page</a></body></html>"""
                         }
                         return WebResourceResponse(if (uri.path == "/external.js") "application/javascript" else "text/html",
-                            "UTF-8", ByteArrayInputStream(body.toByteArray()))
+                            "UTF-8", 200, "OK", mapOf("Cache-Control" to "no-store"), ByteArrayInputStream(body.toByteArray()))
                     }
                     override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
                         val result = delegate.shouldOverrideUrlLoading(view, request)

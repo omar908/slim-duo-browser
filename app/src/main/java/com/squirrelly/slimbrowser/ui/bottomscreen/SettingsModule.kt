@@ -78,6 +78,17 @@ class SettingsModule(
         })
         reloadNeeded.observe(lifecycleOwner) { notice.visibility = if (it) View.VISIBLE else View.GONE }
         column.addView(body, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))
+        val appearance = com.squirrelly.slimbrowser.ui.OledTheme.preferences(themed)
+        fun refreshAppearance() {
+            com.squirrelly.slimbrowser.ui.OledTheme.refresh(column)
+            val accent = com.squirrelly.slimbrowser.ui.OledTheme.palette(themed)
+            (notice.background as? android.graphics.drawable.GradientDrawable)?.apply {
+                setColor(accent.container)
+                setStroke(themed.resources.displayMetrics.density.toInt().coerceAtLeast(1), accent.ink)
+            }
+        }
+        val appearanceListener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> refreshAppearance() }
+        appearance.registerOnSharedPreferenceChangeListener(appearanceListener)
         val siteControls = SiteControlsView(themed, lifecycleOwner, profile) {
             reloadPage()
         }.apply { id = R.id.settings_site_content; setInspectorAction(this@SettingsModule.inspectPage)
@@ -88,6 +99,7 @@ class SettingsModule(
         settings.view.findViewById<View>(R.id.btnCloseSettings).visibility = View.GONE
         body.addView(settings.view)
         body.addView(siteControls)
+        refreshAppearance()
         fun selectSite(selected: Boolean) {
             settings.view.visibility = if (selected) View.GONE else View.VISIBLE
             siteControls.visibility = if (selected) View.VISIBLE else View.GONE
@@ -103,6 +115,7 @@ class SettingsModule(
         page.observe(lifecycleOwner) { siteControls.bind(it) }
         lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {
             override fun onDestroy(owner: LifecycleOwner) {
+                appearance.unregisterOnSharedPreferenceChangeListener(appearanceListener)
                 if (backAction === back) backAction = null
                 settings.close()
                 siteControls.close()
