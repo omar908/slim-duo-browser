@@ -2,6 +2,45 @@
 
 An on-demand research tool for investigating Reddit's app prompt and other page overlays. This is separate from [CSP script permissions](main_browser_csp_prototype.md). Element hiding and unlocking page interaction are separate actions, each saved only by explicit confirmation. No built-in Reddit selectors or downloaded scriptlets are added. Selection and editing stay in the main browser; saved actions also apply in Browse as described below.
 
+## Refresh teardown regression — December 6, 2026
+
+A real pull-to-refresh after Hide/Unlock previews and **Test page** reproduced an
+Android `ViewGroup.dispatchDraw` null-child crash on the emulator. The initial
+direct `WebView.reload()` test did not reproduce it. Navigation/refresh could close
+the inspector during drawing, immediately removing children from the container
+whose draw iteration was still in progress.
+
+Close now invalidates the inspector session and hides its controls immediately,
+then posts overlay/toolbar removal to the next UI-loop turn. Cleanup captures only
+the old views and does not reset a replacement inspector's toolbar inset. Existing
+session guards continue to reject late script results; saved actions are unchanged.
+
+`ElementInspectorRefreshTest` covers Details-open reload plus a real injected
+pull-to-refresh after both preview actions and Test page, asserting cleanup and
+successful reopening. `ElementInspectorLifecycleTest` covers immediate session
+invalidation, deferred removal, repeated close, and replacement-session isolation.
+Host tests explicitly launch `about:blank` and wait for that navigation to finish:
+otherwise asynchronous startup navigation can replace a fixture with a URL saved
+by another test (or with the initial blank page), invalidating its selection.
+
+Local verification: 11 focused instrumented tests passed with no skips or failures,
+including refresh, engine behavior, parent/child selection, saved-hide confirmation,
+and script-host controls. The full JVM suite passed 569 tests; release assembly and
+vital lint passed. An earlier broad device run was interrupted after stalling in
+script-host controls; the fresh focused run above includes that case and passes.
+These are focused device results, not a claim of a full instrumented-suite run.
+
+Physical-device validation confirmed on December 6, 2026: **Test page** refresh no
+longer crashes, and inspection reopens correctly. The device model was not specified.
+
+Repeatable manual regression checks:
+
+1. Preview a hide and optionally Unlock scrolling, then choose **Test page**.
+2. Pull down to refresh. Confirm no crash, inspector controls disappear, and the
+   refreshed page is usable. Reopen inspection and select another element.
+3. Refresh with Details open where possible, then repeat Close/reopen. Verify
+   normal browser spacing and existing saved hides/repairs remain intact.
+
 ## Use
 
 Open the normal Settings module → Current site / Site controls → **Inspect an element on the top page**. It is available in release builds. On Pixel the sheet closes to expose the main page; on Thor the picker operates on the top page. Exit video fullscreen first. An HTTP(S) page and the existing WebView JavaScript permission are required; the tool never enables JavaScript or changes NoScript settings on its own. It can operate under restrictive CSP because the app runs its fixed inspector code through native WebView evaluation.

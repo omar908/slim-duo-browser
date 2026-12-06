@@ -24,9 +24,24 @@ import org.junit.runner.RunWith
 /** Actual WindowManager coverage: an Activity-only test misses Presentation token failures. */
 @RunWith(AndroidJUnit4::class)
 class SiteControlsHostTest {
-    @get:Rule val rule = ActivityTestRule(MainActivity::class.java)
+    @get:Rule val rule = object : ActivityTestRule<MainActivity>(MainActivity::class.java) {
+        override fun getActivityIntent() = android.content.Intent(android.content.Intent.ACTION_VIEW,
+            android.net.Uri.parse("about:blank"))
+    }
     private val instrumentation get() = InstrumentationRegistry.getInstrumentation()
     private fun main(action: () -> Unit) = instrumentation.runOnMainSync(action)
+    @org.junit.Before fun initialNavigationSettles() {
+        repeat(300) {
+            var ready = false
+            main {
+                val web = rule.activity.findViewById<android.webkit.WebView>(R.id.webView)
+                ready = web.url == "about:blank" && web.progress == 100
+            }
+            if (ready) return
+            Thread.sleep(50)
+        }
+        fail("Initial blank navigation did not settle")
+    }
     @Test fun inlineScriptControlsRespondAtVisibleCentersAfterScrolling() {
         var supported = false; main { supported = DocumentStartCsp.available() }; org.junit.Assume.assumeTrue(supported)
         lateinit var controls: SiteControlsView
