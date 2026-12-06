@@ -132,7 +132,7 @@ Robolectric coverage does not replace hardware checks. On the Thor, retain check
 
 ## GitHub Actions pipeline
 
-[`.github/workflows/tests.yml`](../.github/workflows/tests.yml) defines the **Android tests** workflow. Every branch push and pull request runs the **JVM regression tests** job on Ubuntu 24.04 with Temurin JDK 17, Android platform 34, and build tools 34.0.0. Manual dispatch is also available once the workflow is on the repository's default branch.
+[`.github/workflows/tests.yml`](../.github/workflows/tests.yml) defines the **Android tests** workflow. Only pushes to `main` run the **JVM regression tests** job on Ubuntu 24.04 with Temurin JDK 17, Android platform 34, and build tools 34.0.0. Manual dispatch is also available once the workflow is on the repository's default branch.
 
 The job runs `bash ./gradlew --no-daemon --stacktrace :app:testDebugUnitTest` using the checked-in Gradle wrapper. Bash handles the wrapper's non-executable file mode. The Android SDK comes from the runner setup, so CI does not require a checked-in `local.properties`, emulator, signing keys, or the local Windows workaround.
 
@@ -150,7 +150,20 @@ The [Gradle setup action](https://github.com/gradle/actions/blob/main/docs/setup
 
 HTML reports and JUnit XML results are uploaded as **jvm-test-reports**, including on test failures, and retained for 14 days. Find them under the workflow run's **Artifacts** section. If setup fails before reports exist, the upload step warns rather than obscuring the original failure.
 
-The workflow will start running after it is pushed. Making **JVM regression tests** a required merge check is a separate repository ruleset/branch-protection setting; this file does not change those settings. Device instrumentation and Thor hardware checks remain separate from this JVM pipeline.
+The workflow runs after merging/pushing to `main`, or by manual dispatch. Feature
+branch pushes and PR updates do not start it. Local checks provide pre-merge
+validation; do not require this post-merge job as a PR merge check. Repository
+rulesets are separate and are not changed by this workflow. Device instrumentation
+and Thor hardware checks remain separate from this JVM pipeline.
+
+Gradle's basic cache retains `~/.gradle/caches` and wrapper distributions. A separate
+cache now retains `~/.m2/repository/org/robolectric`, where Robolectric downloads its
+Android runtime jars. Its key tracks test/build changes, with an OS-scoped fallback
+so existing runtimes survive source changes and newly needed versions can be saved.
+Main/manual runs can write caches. Robolectric explicitly uses
+`https://repo.maven.apache.org/maven2` rather than its default `repo1.maven.org`.
+This addresses the observed HTTP 429 setup failures without retrying or masking
+failed test assertions. Cold caches still require Maven availability.
 
 ## Privacy policy and enforcement prototype
 

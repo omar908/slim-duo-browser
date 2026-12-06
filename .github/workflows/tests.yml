@@ -2,7 +2,7 @@ name: Android tests
 
 on:
   push:
-  pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -47,7 +47,16 @@ jobs:
         uses: gradle/actions/setup-gradle@v6
         with:
           cache-provider: basic
-          cache-read-only: ${{ github.event_name == 'pull_request' }}
+          cache-read-only: false
+
+      # Robolectric downloads Android runtimes outside Gradle's dependency cache.
+      - name: Cache Robolectric Android runtimes
+        uses: actions/cache@v5
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-v1-${{ hashFiles('app/build.gradle.kts', 'app/src/test/**') }}
+          restore-keys: |
+            ${{ runner.os }}-robolectric-v1-
 
       - name: Run JVM regression tests
         # The wrapper is tracked without an executable bit; invoke it through Bash.
