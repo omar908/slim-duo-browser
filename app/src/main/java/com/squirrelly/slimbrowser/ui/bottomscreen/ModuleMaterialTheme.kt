@@ -109,15 +109,17 @@ internal fun ModuleButton(
 }
 
 internal fun moduleThemeContext(context: Context): Context =
-    ContextThemeWrapper(context, R.style.Theme_SlimBrowser_Module)
+    com.squirrelly.slimbrowser.ui.OledTheme.context(context, R.style.Theme_SlimBrowser_Module)
 
 /** The same fixed OLED palette for native dialog chrome and custom content in day/night modes. */
 internal fun moduleDialogContext(context: Context): Context =
-    ContextThemeWrapper(moduleThemeContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+    com.squirrelly.slimbrowser.ui.OledTheme.context(context, R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
 
 /** Dialog sheets share the alert palette; callers inflate content with this dialog's context. */
 internal fun moduleSheetDialog(context: Context) =
-    com.google.android.material.bottomsheet.BottomSheetDialog(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+    com.google.android.material.bottomsheet.BottomSheetDialog(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert).apply {
+        this.context.theme.applyStyle(com.squirrelly.slimbrowser.ui.OledTheme.selected(context).style, true)
+    }
 
 /** Content hosts keep the caller's original bottom-sheet theme; never apply the popup overlay. */
 internal fun moduleContentSheetDialog(context: Context) =
@@ -127,6 +129,7 @@ internal fun moduleAlertBuilder(context: Context): MaterialAlertDialogBuilder {
     val density = context.resources.displayMetrics.density
     val border = density.toInt().coerceAtLeast(1)
     return MaterialAlertDialogBuilder(moduleDialogContext(context), R.style.ThemeOverlay_SlimBrowser_ModuleAlert)
+        .also { it.context.theme.applyStyle(com.squirrelly.slimbrowser.ui.OledTheme.selected(context).style, true) }
         .setBackground(GradientDrawable().apply {
             setColor(android.graphics.Color.BLACK)
             cornerRadius = 20 * density
@@ -150,7 +153,7 @@ internal fun moduleComposeView(
     owner: LifecycleOwner,
     savedStateOwner: SavedStateRegistryOwner,
     content: @Composable () -> Unit
-) = ComposeView(context).apply {
+) = ComposeView(moduleThemeContext(context)).apply {
     tag = id
     setViewTreeLifecycleOwner(owner)
     setViewTreeSavedStateRegistryOwner(savedStateOwner)
@@ -160,23 +163,31 @@ internal fun moduleComposeView(
 
 @Composable
 internal fun ModuleMaterialTheme(content: @Composable () -> Unit) {
-    val dark = isSystemInDarkTheme()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var accent by remember { mutableStateOf(com.squirrelly.slimbrowser.ui.OledTheme.selected(context)) }
+    androidx.compose.runtime.DisposableEffect(context) {
+        val preferences = com.squirrelly.slimbrowser.ui.OledTheme.preferences(context)
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> accent = com.squirrelly.slimbrowser.ui.OledTheme.selected(context) }
+        preferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { preferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val dark = true
     val defaults = if (dark) darkColorScheme() else lightColorScheme()
-    val surface = colorResource(R.color.module_surface)
+    val surface = Color.Black
     MaterialTheme(
         colorScheme = defaults.copy(
-            primary = colorResource(R.color.module_primary),
-            onPrimary = colorResource(R.color.module_on_primary),
-            primaryContainer = colorResource(R.color.module_primary_container),
-            onPrimaryContainer = colorResource(R.color.module_on_primary_container),
+            primary = Color(accent.ink),
+            onPrimary = Color.Black,
+            primaryContainer = Color(accent.container),
+            onPrimaryContainer = Color.White,
             surface = surface,
             surfaceTint = if (dark) surface else defaults.surfaceTint,
-            onSurface = colorResource(R.color.module_on_surface),
+            onSurface = Color(0xFFE2E6EF),
             background = surface,
-            onBackground = colorResource(R.color.module_on_surface),
-            surfaceVariant = colorResource(R.color.module_container),
-            onSurfaceVariant = colorResource(R.color.module_on_variant),
-            outline = colorResource(R.color.module_outline)
+            onBackground = Color(0xFFE2E6EF),
+            surfaceVariant = Color(0xFF202631),
+            onSurfaceVariant = Color(0xFFC1C7D4),
+            outline = Color(0xFF9099A9)
         ),
         content = content
     )

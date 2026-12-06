@@ -108,7 +108,7 @@ class BottomScreenModuleHost(
         require(modules.map { it.id }.distinct().size == modules.size) { "Module IDs must be unique" }
         require(modules.none { it.id.isBlank() }) { "Module IDs must not be blank" }
         orientation = VERTICAL
-        setBackgroundColor(androidx.core.content.ContextCompat.getColor(context, com.squirrelly.slimbrowser.R.color.module_surface))
+        setBackgroundColor(android.graphics.Color.BLACK)
         if (oledChrome) toolbar.setBackgroundColor(android.graphics.Color.BLACK)
         val initial = modules.indexOfFirst { it.id == selectedId }.takeIf { it >= 0 } ?: 0
         selector.apply {
@@ -296,10 +296,10 @@ class BottomScreenModuleHost(
         clearFeedback.run()
         val banner = android.widget.TextView(context).apply {
             setText(message)
-            setTextColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_on_accent))
+            setTextColor(android.graphics.Color.BLACK)
             setPadding(dp(16), dp(10), dp(16), dp(10))
             background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(androidx.core.content.ContextCompat.getColor(context, R.color.settings_accent))
+                setColor(com.squirrelly.slimbrowser.ui.OledTheme.selected(context).ink)
                 cornerRadius = dp(12).toFloat()
             }
             accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE

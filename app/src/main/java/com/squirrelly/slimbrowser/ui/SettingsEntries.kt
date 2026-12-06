@@ -1,7 +1,5 @@
 package com.squirrelly.slimbrowser.ui
 
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.InsetDrawable
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -14,14 +12,27 @@ import com.squirrelly.slimbrowser.R
 
 /** Shared Settings entry layout: help stays with its control, separators sit between entries. */
 internal object SettingsEntries {
-    fun dividers(parent: LinearLayout) {
-        val density = parent.resources.displayMetrics.density
-        val line = GradientDrawable().apply {
-            setColor(ContextCompat.getColor(parent.context, R.color.settings_outline))
-            setSize(1, density.toInt().coerceAtLeast(1))
+    private class Entry(context: android.content.Context, val preference: Boolean) : LinearLayout(context) {
+        private val paint = android.graphics.Paint().apply { color = ContextCompat.getColor(context, R.color.settings_outline) }
+        init { setWillNotDraw(false) }
+        override fun onDraw(canvas: android.graphics.Canvas) {
+            super.onDraw(canvas)
+            if (hasSeparator(this)) {
+                val inset = 8 * resources.displayMetrics.density
+                canvas.drawRect(inset, 0f, width - inset, resources.displayMetrics.density, paint)
+            }
         }
-        parent.dividerDrawable = InsetDrawable(line, (8 * density).toInt(), 0, (8 * density).toInt(), 0)
-        parent.showDividers = LinearLayout.SHOW_DIVIDER_MIDDLE
+    }
+
+    internal fun hasSeparator(view: View): Boolean {
+        if (view !is Entry || !view.preference) return false
+        val parent = view.parent as? LinearLayout ?: return false
+        val previous = (0 until parent.indexOfChild(view)).map(parent::getChildAt).lastOrNull { it.visibility != View.GONE }
+        return previous is Entry && previous.preference
+    }
+    fun dividers(parent: LinearLayout) {
+        parent.dividerDrawable = null
+        parent.showDividers = LinearLayout.SHOW_DIVIDER_NONE
     }
 
     fun add(parent: LinearLayout, control: View) {
@@ -29,9 +40,9 @@ internal object SettingsEntries {
         parent.addView(entry(parent).apply { addView(control) })
     }
 
-    private fun entry(parent: LinearLayout) = LinearLayout(parent.context).apply {
+    private fun entry(parent: LinearLayout, preference: Boolean = false) = Entry(parent.context, preference).apply {
         orientation = LinearLayout.VERTICAL
-        val gap = (8 * resources.displayMetrics.density).toInt()
+        val gap = ((if (preference) 8 else 4) * resources.displayMetrics.density).toInt()
         setPadding(0, gap, 0, gap)
     }
 
@@ -48,7 +59,7 @@ internal object SettingsEntries {
                     parent.addView(child); row = null
                 }
                 child is Button || labelForSpinner || ViewCompat.isAccessibilityHeading(child) || row == null || child is Spinner && !spinnerAfterLabel -> {
-                    row = entry(parent).also(parent::addView)
+                    row = entry(parent, child is android.widget.CompoundButton || child is Spinner || labelForSpinner).also(parent::addView)
                     row!!.addView(child)
                 }
                 else -> row!!.addView(child)

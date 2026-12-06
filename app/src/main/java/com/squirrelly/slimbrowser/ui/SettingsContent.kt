@@ -186,41 +186,27 @@ class SettingsContent(
             }
         }
 
-        val themeChoices = linkedMapOf(
-            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM to R.string.settings_theme_system,
-            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_NO to R.string.settings_theme_light,
-            androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_YES to R.string.settings_theme_dark
-        )
-        val systemTheme = androidx.appcompat.app.AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
-        var themeMode = prefs.getInt("theme_mode", systemTheme).takeIf { it in themeChoices } ?: systemTheme
         findViewById<Button>(R.id.btnTheme).apply {
-            fun updateLabel() {
-                text = getString(R.string.settings_theme_selected, getString(themeChoices.getValue(themeMode)))
-            }
+            fun updateLabel() { text = "Accent color · "+OledTheme.selected(this@SettingsContent).label+" ▾" }
             updateLabel()
             setOnClickListener { anchor ->
                 androidx.appcompat.widget.PopupMenu(this@SettingsContent, anchor).apply {
-                    themeChoices.entries.forEachIndexed { index, (mode, label) ->
-                        menu.add(0, index, index, label).apply {
-                            isCheckable = true
-                            isChecked = mode == themeMode
-                        }
+                    OledTheme.Accent.entries.forEachIndexed { index, accent ->
+                        menu.add(0, index, index, accent.label).apply { isCheckable = true; isChecked = accent == OledTheme.selected(this@SettingsContent) }
                     }
                     menu.setGroupCheckable(0, true, true)
                     setOnMenuItemClickListener { item ->
-                        val mode = themeChoices.keys.elementAt(item.itemId)
-                        if (mode != themeMode) {
-                            themeMode = mode
-                            prefs.edit().putInt("theme_mode", mode).apply()
-                            updateLabel()
-                            androidx.appcompat.app.AppCompatDelegate.setDefaultNightMode(mode)
-                        }
+                        OledTheme.select(this@SettingsContent, OledTheme.Accent.entries[item.itemId])
+                        updateLabel()
+                        OledTheme.refresh(view)
                         true
                     }
                     show()
                 }
             }
         }
+
+        OledTheme.refresh(view)
 
         // Privacy Controls
         findViewById<Button>(R.id.btnClearCache).setOnClickListener {

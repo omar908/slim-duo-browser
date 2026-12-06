@@ -1,0 +1,46 @@
+<resources>
+    <style name="OledAccent.Blue" parent="">
+        <item name="colorPrimary">#ACC7FF</item>
+        <item name="colorSecondary">#ACC7FF</item>
+        <item name="colorAccent">#ACC7FF</item>
+        <item name="colorControlActivated">#ACC7FF</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorOnSecondary">#000000</item>
+        <item name="colorPrimaryContainer">#234578</item>
+        <item name="colorOnPrimaryContainer">#FFFFFF</item>
+        <item name="colorControlHighlight">#33ACC7FF</item>
+    </style>
+    <style name="OledAccent.Green" parent="">
+        <item name="colorPrimary">#78DBAD</item>
+        <item name="colorSecondary">#78DBAD</item>
+        <item name="colorAccent">#78DBAD</item>
+        <item name="colorControlActivated">#78DBAD</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorOnSecondary">#000000</item>
+        <item name="colorPrimaryContainer">#164F39</item>
+        <item name="colorOnPrimaryContainer">#FFFFFF</item>
+        <item name="colorControlHighlight">#3378DBAD</item>
+    </style>
+    <style name="OledAccent.Purple" parent="">
+        <item name="colorPrimary">#D5BBFF</item>
+        <item name="colorSecondary">#D5BBFF</item>
+        <item name="colorAccent">#D5BBFF</item>
+        <item name="colorControlActivated">#D5BBFF</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorOnSecondary">#000000</item>
+        <item name="colorPrimaryContainer">#503575</item>
+        <item name="colorOnPrimaryContainer">#FFFFFF</item>
+        <item name="colorControlHighlight">#33D5BBFF</item>
+    </style>
+    <style name="OledAccent.Amber" parent="">
+        <item name="colorPrimary">#FFD180</item>
+        <item name="colorSecondary">#FFD180</item>
+        <item name="colorAccent">#FFD180</item>
+        <item name="colorControlActivated">#FFD180</item>
+        <item name="colorOnPrimary">#000000</item>
+        <item name="colorOnSecondary">#000000</item>
+        <item name="colorPrimaryContainer">#604414</item>
+        <item name="colorOnPrimaryContainer">#FFFFFF</item>
+        <item name="colorControlHighlight">#33FFD180</item>
+    </style>
+</resources>
