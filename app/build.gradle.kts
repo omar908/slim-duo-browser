@@ -148,6 +148,9 @@ val hostBuild = tasks.register<Exec>("buildFilteringHost") {
 tasks.withType<Test>().configureEach {
     dependsOn(hostBuild)
     systemProperty("vbrowser.filtering.library", hostLibrary.absolutePath)
+    // Robolectric resolves Android runtimes itself, outside Gradle repositories.
+    // Use Maven Central's canonical host instead of the rate-limited repo1 alias.
+    systemProperty("robolectric.dependency.repo.url", "https://repo.maven.apache.org/maven2")
 }
 tasks.register<JavaExec>("auditFilteringSource") {
     dependsOn(hostBuild, "compileDebugUnitTestKotlin")
