@@ -274,10 +274,20 @@ class ElementInspectorController(private val activity: Activity, private val vie
         engine = null; busy = false
         dismissDialog()
         view.removeOnLayoutChangeListener(layoutListener)
-        overlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
-        toolbar?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        val oldOverlay = overlay
+        val oldToolbar = toolbar
         overlay = null; toolbar = null; toolbarHeight = 0; revealButton = null; picker = null; status = null; report = null
-        reserveToolbar(0)
+        // WebView may deliver navigation from inside a draw traversal (notably
+        // pull-to-refresh). Mutating the parent's children there corrupts its
+        // current dispatchDraw iteration. Cancel callbacks now, detach next turn.
+        oldOverlay?.visibility = View.GONE
+        oldToolbar?.visibility = View.GONE
+        parent.post {
+            oldOverlay?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            oldToolbar?.let { (it.parent as? ViewGroup)?.removeView(it) }
+            // A replacement inspection may already own a new toolbar/inset.
+            if (!active) reserveToolbar(0)
+        }
         session?.close()
     }
 

@@ -28,6 +28,7 @@ class ElementInspectorLifecycleTest {
                 val controller = inspector.get(activity) as ElementInspectorController
                 assertTrue(controller.active); assertEquals(before + 2, root.childCount)
                 activity.onBackPressedDispatcher.onBackPressed()
+                shadowOf(Looper.getMainLooper()).idle()
                 assertFalse(controller.active); assertEquals(before, root.childCount)
                 assertEquals("https://example.test/page", web.url)
             }
@@ -43,6 +44,36 @@ class ElementInspectorLifecycleTest {
                 open.invoke(activity); shadowOf(Looper.getMainLooper()).idle()
                 assertFalse((inspector.get(activity) as ElementInspectorController).active)
                 assertFalse(web.settings.javaScriptEnabled); assertEquals(before, root.childCount)
+            }
+        }
+    }
+
+    @Test fun deferredCloseCannotRemoveReplacementInspectionOrClearItsInset() {
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            scenario.onActivity { activity ->
+                val web = activity.findViewById<WebView>(R.id.webView)
+                web.settings.javaScriptEnabled = true
+                web.loadUrl("https://example.test/page")
+                val root = activity.findViewById<android.widget.FrameLayout>(R.id.container)
+                val before = root.childCount
+                var resets = 0
+                val controller = ElementInspectorController(activity, web, root, reserveToolbar = { if (it == 0) resets++ })
+                controller.start()
+                shadowOf(Looper.getMainLooper()).idle()
+                resets = 0
+                controller.close()
+                assertFalse(controller.active)
+                // Session invalidation is immediate, child mutation is deferred.
+                assertEquals(before + 2, root.childCount)
+                controller.start()
+                shadowOf(Looper.getMainLooper()).idle()
+                assertTrue(controller.active)
+                assertEquals(before + 2, root.childCount)
+                assertEquals("Old teardown must not reset replacement toolbar", 0, resets)
+                controller.close(); controller.close()
+                shadowOf(Looper.getMainLooper()).idle()
+                assertFalse(controller.active)
+                assertEquals(before, root.childCount)
             }
         }
     }
