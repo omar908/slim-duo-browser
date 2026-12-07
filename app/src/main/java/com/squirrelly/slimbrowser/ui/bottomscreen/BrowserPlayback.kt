@@ -150,7 +150,7 @@ internal class BrowserPlayback(
             candidate = null
         }
         val broadcast = if (token == null) "" else """
-            for (let i = 0; i < frames.length; i++) frames[i].postMessage('slim-playback:$token', '*');
+            for (const child of ($frameTargetsFunction)()) child.postMessage('slim-playback:$token', '*');
         """
         view.evaluateJavascript(script(action, value, broadcast)) { response ->
             if (currentView() !== view || view.url != url || !view.settings.javaScriptEnabled) {
@@ -187,6 +187,24 @@ internal class BrowserPlayback(
     companion object {
         val speeds = listOf(1.0, 1.5, 2.0, 3.0, 4.0)
 
+        // Shadow-tree iframes are not exposed by window.frames on WebView.
+        // Use the same discovery for the top-level probe and each nested relay.
+        private val frameTargetsFunction = """
+            () => {
+                const targets = new Set();
+                for (let i = 0; i < frames.length; i++) targets.add(frames[i]);
+                function collect(root) {
+                    for (const element of root.querySelectorAll('*')) {
+                        if ((element.localName === 'iframe' || element.localName === 'frame') && element.contentWindow)
+                            targets.add(element.contentWindow);
+                        if (element.shadowRoot) collect(element.shadowRoot);
+                    }
+                }
+                collect(document);
+                return targets;
+            }
+        """.trimIndent()
+
         private val frameScript: String
             get() = """
             (() => {
@@ -196,7 +214,7 @@ internal class BrowserPlayback(
                 window.addEventListener('message', event => {
                     if (event.source !== window.parent || typeof event.data !== 'string' ||
                         !/^slim-playback:[0-9a-f-]{36}$/.test(event.data)) return;
-                    for (let i = 0; i < frames.length; i++) frames[i].postMessage(event.data, '*');
+                    for (const child of ($frameTargetsFunction)()) child.postMessage(event.data, '*');
                     const state = media('STATUS', false);
                     if (state.paused !== null) {
                         bridge.postMessage(event.data.slice(14) + ':' + JSON.stringify(state));

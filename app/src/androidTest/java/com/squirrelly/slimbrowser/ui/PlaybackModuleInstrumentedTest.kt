@@ -104,6 +104,14 @@ class PlaybackModuleInstrumentedTest {
     }
 
     @Test fun crossOriginVideoAcceptsPlaybackCommands() {
+        crossOriginVideoAcceptsPlaybackCommands(shadowFrames = false)
+    }
+
+    @Test fun nestedCrossOriginShadowFramesAcceptCommandsAndRecoverAfterPlayerReplacement() {
+        crossOriginVideoAcceptsPlaybackCommands(shadowFrames = true)
+    }
+
+    private fun crossOriginVideoAcceptsPlaybackCommands(shadowFrames: Boolean) {
         lateinit var view: WebView
         lateinit var playback: BrowserPlayback
         val loaded = CountDownLatch(1)
@@ -158,10 +166,24 @@ class PlaybackModuleInstrumentedTest {
                             value: {length: 2, start: i => [0, 40][i], end: i => [30, 60][i]}
                         });
                         </script>
+                    """.trimIndent() else if (request.url.host == "relay.example.test") """
+                        <div id="relay"></div><script>
+                        const root=document.getElementById('relay').attachShadow({mode:'open'});
+                        root.innerHTML='<iframe src="https://frame.example.test/player"></iframe>';
+                        addEventListener('message',event=>{
+                            if(typeof event.data==='number'||event.data==='fullscreen requested')parent.postMessage(event.data,'*');
+                        });
+                        </script>
                     """.trimIndent() else """
                         <script>addEventListener('message', e => { if (typeof e.data === 'number' || e.data === 'fullscreen requested') document.title = e.data; });</script>
                         <button onclick="document.title = 'host skip clicked'">Skip Outro</button>
-                        <iframe src="https://frame.example.test/player"></iframe>
+                        ${if (shadowFrames) """
+                            <div id="embed"></div><script>
+                            const root=document.getElementById('embed').attachShadow({mode:'open'});
+                            window.mountPlayer=()=>{root.innerHTML='<iframe src="https://relay.example.test/player"></iframe>'};
+                            mountPlayer();
+                            </script>
+                        """ else """<iframe src="https://frame.example.test/player"></iframe>"""}
                     """.trimIndent()
                     return android.webkit.WebResourceResponse("text/html", "UTF-8", html.byteInputStream())
                 }
@@ -172,7 +194,10 @@ class PlaybackModuleInstrumentedTest {
         }
         try {
             assertTrue(loaded.await(15, TimeUnit.SECONDS))
-            assertEquals("true", eval(view, "document.querySelector('iframe').contentDocument === null"))
+            if (shadowFrames) {
+                assertEquals("0", eval(view, "window.frames.length"))
+                assertEquals("true", eval(view, "document.querySelector('#embed').shadowRoot.querySelector('iframe').contentDocument===null"))
+            } else assertEquals("true", eval(view, "document.querySelector('iframe').contentDocument === null"))
             assertEquals(false, runAction(playback, Action.STATUS)?.paused)
             runAction(playback, Action.TOGGLE)
             assertEquals(true, runAction(playback, Action.STATUS)?.paused)
@@ -226,6 +251,18 @@ class PlaybackModuleInstrumentedTest {
             runAction(playback, Action.SKIP_SCENE)
             assertEquals(55.0, runAction(playback, Action.STATUS)?.position)
             assertEquals("\"55\"", eval(view, "document.title"))
+            if (shadowFrames) {
+                eval(view, "mountPlayer()")
+                var replacement: BrowserPlayback.State? = null
+                for (attempt in 0 until 30) {
+                    replacement = runAction(playback, Action.STATUS)
+                    if (replacement?.position == 25.0) break
+                    Thread.sleep(50)
+                }
+                assertEquals("Replacement shadow-frame player must be detected without reloading", 25.0, replacement?.position)
+                runAction(playback, Action.TOGGLE)
+                assertEquals(true, runAction(playback, Action.STATUS)?.paused)
+            }
         } finally {
             instrumentation.runOnMainSync { view.destroy() }
         }
