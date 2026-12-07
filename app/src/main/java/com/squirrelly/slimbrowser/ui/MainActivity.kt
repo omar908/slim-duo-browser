@@ -86,6 +86,7 @@ open class MainActivity : AppCompatActivity() {
     private lateinit var privacyProfile: PrivacyProfile
     private var mainBrowserCsp: MainBrowserCsp? = null
     private var elementInspector: ElementInspectorController? = null
+    private var fullscreenVideoInput: FullscreenVideoInputRepair? = null
     private var inspectorToolbarInset = 0
     private var savedElementHider: SavedElementHider? = null
     private var appliedSavedHides = emptyMap<SiteKey, SavedHideSite>()
@@ -675,6 +676,7 @@ open class MainActivity : AppCompatActivity() {
 
 
         mainBrowserCsp = MainBrowserCsp(webView)
+        fullscreenVideoInput = FullscreenVideoInputRepair(webView)
         synchronizeMainCsp()
         savedElementHider = SavedElementHider(webView)
         synchronizeSavedHides()
@@ -746,6 +748,7 @@ open class MainActivity : AppCompatActivity() {
             }
 
             override fun onPageFinished(view: WebView?, url: String?) {
+                fullscreenVideoInput?.synchronize()
                 super.onPageFinished(view, url)
                 if (mainCspHistoryReload && view === webView && url == webView.url) {
                     mainCspHistoryReload = false
@@ -857,6 +860,7 @@ open class MainActivity : AppCompatActivity() {
                 }
 
                 customView = view
+                fullscreenVideoInput?.synchronize()
                 customViewCallback = callback
                 
                 val customViewContainer = findViewById<android.widget.FrameLayout>(R.id.customViewContainer)
@@ -2207,6 +2211,7 @@ open class MainActivity : AppCompatActivity() {
         browserPlayback.resumeRecovery.cancel()
         elementInspector?.close()
         mainBrowserCsp?.close()
+        fullscreenVideoInput?.close()
         savedElementHider?.close()
         dismissBottomScreen()
         getSharedPreferences("app_prefs", MODE_PRIVATE).unregisterOnSharedPreferenceChangeListener(settingsPreferenceListener)
