@@ -766,7 +766,7 @@ internal fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, dra
     val body: @Composable () -> Unit = {
         Column(Modifier.fillMaxWidth().padding(horizontal = if (full) 10.dp else 0.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)) {
-            Column(Modifier.clickable { showTrackerTitles(anchor, anime) }
+            Column(Modifier.clickable { showTrackerTitles(anchor, anime, openMal) }
                 .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(anime.title,

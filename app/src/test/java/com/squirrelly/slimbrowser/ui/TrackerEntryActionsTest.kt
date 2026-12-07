@@ -73,6 +73,18 @@ class TrackerEntryActionsTest {
             dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
             assertEquals("Example episode $episode discussion", opened!!.toHttpUrl().queryParameter("q"))
             assertFalse(detailsOpened)
+            opened = null
+            val title = nodes.single { node ->
+                node.config.getOrNull(SemanticsProperties.Text)?.any { it.text == show.title } == true &&
+                    node.config.getOrNull(SemanticsActions.OnClick) != null
+            }
+            assertTrue(title.config[SemanticsActions.OnClick].action!!.invoke())
+            val names = ShadowDialog.getLatestDialog() as AlertDialog
+            assertEquals(activity.getString(R.string.tracker_search_using), names.getButton(AlertDialog.BUTTON_NEUTRAL).text)
+            names.getButton(AlertDialog.BUTTON_NEUTRAL).performClick()
+            shadowOf(Looper.getMainLooper()).idle()
+            assertNull(opened)
+            assertFalse(detailsOpened)
         } finally { controller.pause().stop().destroy() }
     }
 
