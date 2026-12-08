@@ -160,6 +160,11 @@ open class MainActivity : AppCompatActivity() {
     private val bottomScreenServices: BottomScreenServices by lazy {
         object : BottomScreenServices {
             override val page = bottomScreenViewModel.page
+            override fun createSearchShortcut() {
+                if (isIncognito) return
+                bottomScreenModules.filterIsInstance<ShortcutsModule>().firstOrNull()?.requestCreateSearch()
+                openToolsModule(ShortcutsModule.ID)
+            }
             override fun inspectNowPlaying(result: (com.squirrelly.slimbrowser.ui.bottomscreen.NowPlayingPage?) -> Unit) {
                 val view = webView
                 val url = view.url ?: return result(null)
@@ -2077,6 +2082,7 @@ open class MainActivity : AppCompatActivity() {
         val host = com.squirrelly.slimbrowser.ui.bottomscreen.BottomScreenModuleHost(
             toolsContext, this, bottomScreenModules + SingleDisplayBrowseModule, object : BottomScreenServices {
                 override val page = bottomScreenServices.page
+                override fun createSearchShortcut() = bottomScreenServices.createSearchShortcut()
                 override fun inspectNowPlaying(result: (com.squirrelly.slimbrowser.ui.bottomscreen.NowPlayingPage?) -> Unit) =
                     bottomScreenServices.inspectNowPlaying(result)
                 override fun openUrl(url: String) {

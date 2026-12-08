@@ -42,19 +42,20 @@ class TrackerSearchShortcutsTest {
         assertTrue(store.save(null, "Search", "https://example.test/?q={query}", ShortcutKind.SEARCH))
         val anime = TrackedAnime(42, "Primary", 12, 3, "watching", 2026, alternatives = listOf("Alternative & sequel"))
         var opened: String? = null
-        showTrackerSearchShortcuts(anchor, anime) { opened = it }
+        showTrackerSearchShortcuts(anchor, anime, open = { opened = it })
         var dialog = latest()
         dialog.getButton(AlertDialog.BUTTON_NEGATIVE).performClick()
         shadowOf(Looper.getMainLooper()).idle()
         assertNull(opened)
-        showTrackerSearchShortcuts(anchor, anime) { opened = it }
+        showTrackerSearchShortcuts(anchor, anime, open = { opened = it })
         dialog = latest()
-        dialog.listView.performItemClick(dialog.listView.getChildAt(1), 1, 1)
-        dialog.getButton(AlertDialog.BUTTON_POSITIVE).performClick()
-        shadowOf(Looper.getMainLooper()).idle()
-        dialog = latest()
+        val title = dialog.findViewById<android.widget.Spinner>(R.id.tracker_search_title_selector)!!
+        assertEquals("Primary", title.selectedItem.toString())
+        title.setSelection(1)
+        assertSame(dialog,latest())
         assertNull(opened)
-        dialog.listView.performItemClick(dialog.listView.getChildAt(0), 0, 0)
+        val list=dialog.findViewById<android.widget.ListView>(R.id.tracker_search_shortcuts)!!
+        list.performItemClick(list.getChildAt(0), 0, 0)
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals("Alternative & sequel", opened!!.toHttpUrl().queryParameter("q"))
         assertEquals(3, anime.watched)
@@ -63,20 +64,24 @@ class TrackerSearchShortcutsTest {
     @Test fun missingDeletedAndDetachedShortcutsNeverNavigate() = withHost { anchor ->
         val anime = TrackedAnime(42, "Primary", 12, 3, "watching", 2026)
         var calls = 0
-        showTrackerSearchShortcuts(anchor, anime) { calls++ }
-        assertEquals(anchor.context.getString(R.string.tracker_search_shortcuts_empty),
-            latest().findViewById<android.widget.TextView>(android.R.id.message)!!.text.toString())
+        var creates=0
+        showTrackerSearchShortcuts(anchor, anime, open = { calls++ }, createShortcut={ creates++ })
+        assertEquals(anchor.context.getString(R.string.tracker_search_create_shortcut),latest().getButton(AlertDialog.BUTTON_POSITIVE).text)
+        latest().getButton(AlertDialog.BUTTON_POSITIVE).performClick()
+        shadowOf(Looper.getMainLooper()).idle()
+        assertEquals(1,creates)
         latest().dismiss()
         val store = ShortcutStore(anchor.context)
         store.save(null, "Search", "https://example.test/?q={query}", ShortcutKind.SEARCH)
-        showTrackerSearchShortcuts(anchor, anime) { calls++ }
+        showTrackerSearchShortcuts(anchor, anime, open = { calls++ })
         val chooser = latest()
         store.delete(store.shortcuts.value.single().id)
-        chooser.listView.performItemClick(chooser.listView.getChildAt(0), 0, 0)
+        val list=chooser.findViewById<android.widget.ListView>(R.id.tracker_search_shortcuts)!!
+        list.performItemClick(list.getChildAt(0), 0, 0)
         shadowOf(Looper.getMainLooper()).idle()
         assertEquals(0, calls)
         store.save(null, "Search", "https://example.test/?q={query}", ShortcutKind.SEARCH)
-        showTrackerSearchShortcuts(anchor, anime) { calls++ }
+        showTrackerSearchShortcuts(anchor, anime, open = { calls++ })
         val detached = latest()
         (anchor.parent as android.view.ViewGroup).removeView(anchor)
         assertFalse(detached.isShowing)

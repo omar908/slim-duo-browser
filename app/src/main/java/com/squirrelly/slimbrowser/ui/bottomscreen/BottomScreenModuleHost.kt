@@ -58,6 +58,9 @@ class BottomScreenModuleHost(
         feedbackView = null
     }
     private val moduleServices = object : BottomScreenServices by services {
+        override fun createSearchShortcut() {
+            if (!closed) services.createSearchShortcut()
+        }
         override fun showModuleSettings(id: String, anchor: View) {
             if (closed) return
             when (id) {

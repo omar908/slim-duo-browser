@@ -42,15 +42,24 @@ internal class ShortcutsModule(
     override val id = ID
     override val titleRes = R.string.shortcut_title
     override val iconRes = R.drawable.ic_module_shortcuts
+    private val navigation = ShortcutNavigationState()
+    internal fun requestCreateSearch() { if (!incognito) navigation.createSearchRequested = true }
 
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
-                            services: BottomScreenServices): View =
-        moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
+                            services: BottomScreenServices): View {
+        val createSearch = navigation.createSearchRequested
+        navigation.createSearchRequested = false
+        return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
             if (incognito) Text(stringResource(R.string.shortcut_incognito), Modifier.padding(16.dp))
-            else ShortcutGrid(store(), currentPage, lowerPage, services)
+            else ShortcutGrid(store(), currentPage, lowerPage, services, navigation, createSearch)
         }
+    }
 
     companion object { const val ID = "shortcuts" }
+}
+
+internal class ShortcutNavigationState {
+    var createSearchRequested by mutableStateOf(false)
 }
 
 private data class ShortcutDraft(val id: String?, val title: TextFieldValue, val url: TextFieldValue, val kind: ShortcutKind) {
@@ -68,18 +77,27 @@ private data class ShortcutSearch(
 @OptIn(ExperimentalFoundationApi::class, ExperimentalLayoutApi::class)
 @Composable
 private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, String>,
-                         lowerPage: () -> Pair<String, String>?, services: BottomScreenServices) {
+                         lowerPage: () -> Pair<String, String>?, services: BottomScreenServices,
+                         navigation: ShortcutNavigationState, initialCreateSearch: Boolean) {
     val shortcuts by store.shortcuts.collectAsState()
     val context = LocalContext.current
     val anchor = LocalView.current
     val icons by store.iconRevision.collectAsState()
-    var draft by remember { mutableStateOf<ShortcutDraft?>(null) }
-    var kind by remember { mutableStateOf(ShortcutKind.PAGE) }
+    var draft by remember { mutableStateOf<ShortcutDraft?>(if (initialCreateSearch) ShortcutDraft(null,"","",ShortcutKind.SEARCH) else null) }
+    var kind by remember { mutableStateOf(if (initialCreateSearch) ShortcutKind.SEARCH else ShortcutKind.PAGE) }
     val reorder = remember(kind) { TileReorderState() }
     var search by remember { mutableStateOf<ShortcutSearch?>(null) }
     var delete by remember { mutableStateOf<SavedShortcut?>(null) }
     var invalidUrl by remember { mutableStateOf(false) }
     var menuId by remember { mutableStateOf<String?>(null) }
+    LaunchedEffect(navigation.createSearchRequested) {
+        if (navigation.createSearchRequested) {
+            kind = ShortcutKind.SEARCH
+            search = null; delete = null; menuId = null; invalidUrl = false
+            draft = ShortcutDraft(null, "", "", ShortcutKind.SEARCH)
+            navigation.createSearchRequested = false
+        }
+    }
 
     fun open(url: String, above: Boolean) {
         if (!above && services.supportsBottomBrowsing) services.openOnBottom(url) else services.openUrl(url)

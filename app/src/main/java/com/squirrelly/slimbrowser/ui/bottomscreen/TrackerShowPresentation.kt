@@ -39,14 +39,15 @@ internal fun copyTrackerTitle(context: Context, value: String) {
     }
 }
 
-internal fun showTrackerTitles(anchor: View, anime: TrackedAnime, open: ((String) -> Unit)? = null) {
+internal fun showTrackerTitles(anchor: View, anime: TrackedAnime, open: ((String) -> Unit)? = null,
+                               createShortcut: () -> Unit = {}) {
     val names = anime.titles
     showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
         .setTitle(R.string.tracker_show_titles)
         .setItems(names.toTypedArray()) { _, index -> copyTrackerTitle(anchor.context, names[index]) }
         .apply {
             if (open != null) setNeutralButton(R.string.tracker_search_using) { _, _ ->
-                showTrackerSearchShortcuts(anchor, anime, open)
+                showTrackerSearchShortcuts(anchor, anime, open, createShortcut)
             }
         }
         .setNegativeButton(android.R.string.cancel, null))?.listView?.apply {

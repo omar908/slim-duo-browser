@@ -6,6 +6,9 @@ import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
 import androidx.appcompat.app.AlertDialog
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.width
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.semantics.*
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.core.view.descendants
@@ -40,7 +43,7 @@ class TrackerEntryActionsTest {
             var opened: String? = null
             var detailsOpened = false
             val view = moduleComposeView(activity, "entry-actions-test", activity, activity) {
-                Column {
+                Column(Modifier.width(340.dp)) {
                     TrackerEntry(if (catalog) show.copy(watched = 0, status = null) else show,
                         full, false, EpisodeDraft(3, TextFieldValue("9")), { fail("Reddit must not edit progress") },
                         openMal = { opened = it }, viewPoster = {}, catalogOnly = catalog,
@@ -54,11 +57,36 @@ class TrackerEntryActionsTest {
             val semantics = owner.javaClass.methods.first { it.name.startsWith("getSemanticsOwner") }
                 .invoke(owner) as SemanticsOwner
             val nodes = nodes(semantics.rootSemanticsNode)
+            if (!catalog && !details) {
+                assertFalse(nodes.any { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(R.string.tracker_count)) == true })
+                assertTrue("Update missing: " + nodes.map { it.config.toString() }, nodes.any { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(R.string.tracker_update_episode_description)) == true })
+                val update = nodes.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(R.string.tracker_update_episode_description)) == true }
+                assertTrue(update.config[SemanticsProperties.Text].any { it.text.contains("9, +6") })
+            }
             val reddit = nodes.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Reddit discussion") == true }
+            val search = nodes.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains("Search using…") == true }
+            val mal = nodes.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(R.string.tracker_open_mal)) == true }
+            if(!catalog && details){
+
+                val editor = nodes.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(R.string.tracker_count)) == true }
+                assertTrue("Narrow entries must leave room for the episode value",editor.boundsInRoot.width>=48*activity.resources.displayMetrics.density)
+            }
+            if(!details){
+                val info = nodes.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(R.string.tracker_open_details)) == true }
+                assertEquals(mal.boundsInRoot.top,info.boundsInRoot.top)
+                assertEquals(reddit.boundsInRoot.top,search.boundsInRoot.top)
+                assertTrue(mal.boundsInRoot.left<info.boundsInRoot.left)
+                assertTrue(reddit.boundsInRoot.left<search.boundsInRoot.left)
+                assertTrue(info.boundsInRoot.bottom<=search.boundsInRoot.top)
+            }else{
+                assertTrue(mal.boundsInRoot.bottom<=search.boundsInRoot.top)
+                assertTrue(search.boundsInRoot.bottom<=reddit.boundsInRoot.top)
+            }
             val longPress = reddit.config.getOrNull(SemanticsActions.OnLongClick)?.action
             assertNotNull("Reddit must expose a long-press tooltip action", longPress)
             assertTrue(longPress!!.invoke())
-            shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+            androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
             assertNull("Long press must not open the episode confirmation", ShadowDialog.getLatestDialog())
             assertNull(opened)
             assertFalse(detailsOpened)
@@ -85,6 +113,10 @@ class TrackerEntryActionsTest {
             shadowOf(Looper.getMainLooper()).idle()
             assertNull(opened)
             assertFalse(detailsOpened)
+            (ShadowDialog.getLatestDialog() as AlertDialog).dismiss()
+            assertTrue(search.config[SemanticsActions.OnClick].action!!.invoke())
+            assertEquals(activity.getString(R.string.tracker_search_create_shortcut),
+                (ShadowDialog.getLatestDialog() as AlertDialog).getButton(AlertDialog.BUTTON_POSITIVE).text)
         } finally { controller.pause().stop().destroy() }
     }
 
@@ -139,6 +171,7 @@ class TrackerEntryActionsTest {
         view.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
             View.MeasureSpec.makeMeasureSpec(600, View.MeasureSpec.EXACTLY))
         view.layout(0, 0, 360, 600)
-        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
+        androidx.compose.runtime.snapshots.Snapshot.sendApplyNotifications()
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(100))
     }
 }

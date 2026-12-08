@@ -1,5 +1,9 @@
 # Tracker: Search using saved Search shortcuts
 
+The following describes the initially device-validated flow. The current
+[compact actions and unified picker](tracker_compact_search.md) supersede the
+separate title-selection step and add direct Search access and shortcut creation.
+
 Tap an anime title in Tracker, then **Search using…** in the existing names popup.
 Copying a name by tapping its row is unchanged. This shared popup is used in Full
 and Minimal mode, list entries and details; no extra permanent action rail or row

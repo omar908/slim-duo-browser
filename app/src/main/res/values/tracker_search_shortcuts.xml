@@ -1,8 +1,9 @@
 <resources>
     <string name="tracker_search_using">Search using…</string>
-    <string name="tracker_search_title">Choose search title</string>
-    <string name="tracker_search_using_title">Search using…\n%1$s</string>
-    <string name="tracker_search_choose_shortcut">Choose shortcut</string>
+    <string name="tracker_search_title">Search title</string>
+    <string name="tracker_search_create_shortcut">Create Search shortcut</string>
     <string name="tracker_search_shortcuts_empty">Add a Search shortcut in Shortcuts → Search first. Its URL template must contain {query}.</string>
     <string name="tracker_search_shortcut_unavailable">This Search shortcut changed or was removed. Open Search using… again.</string>
+    <string name="tracker_update_episodes">Update</string>
+    <string name="tracker_update_episode_description">Update episode progress</string>
 </resources>

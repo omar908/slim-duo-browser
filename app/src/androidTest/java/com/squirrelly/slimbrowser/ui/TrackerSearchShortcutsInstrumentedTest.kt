@@ -55,7 +55,7 @@ class TrackerSearchShortcutsInstrumentedTest {
                     }
                 }
                 instrument.waitForIdleSync()
-                main { showTrackerTitles(anchor,TrackedAnime(42,"Primary",12,3,"watching",2026,alternatives=listOf("Alternative & 日本語"))){opened=it} }
+                main { showTrackerTitles(anchor,TrackedAnime(42,"Primary",12,3,"watching",2026,alternatives=listOf("Alternative & 日本語")),open={opened=it}) }
                 try {
                     fun clickText(text: String) {
                         instrument.waitForIdleSync()
@@ -70,18 +70,20 @@ class TrackerSearchShortcutsInstrumentedTest {
                             }) { "Missing dialog '$text' (secondary=$secondary, attached=${anchor.isAttachedToWindow}); windows="+
                                 roots.map{r->"display=${r.display?.displayId}:"+descendants(r).filterIsInstance<android.widget.TextView>().map{it.text.toString()}.take(12)} }
                             val params=root.layoutParams as android.view.WindowManager.LayoutParams
-                            assertEquals(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG,params.type)
-                            assertEquals(anchor.applicationWindowToken,params.token)
+                            if(params.type==android.view.WindowManager.LayoutParams.TYPE_APPLICATION_ATTACHED_DIALOG)
+                                assertEquals(anchor.applicationWindowToken,params.token)
+                            else assertEquals(android.view.WindowManager.LayoutParams.TYPE_APPLICATION_SUB_PANEL,params.type)
+                            assertNotNull(params.token)
                             target=descendants(root).filterIsInstance<android.widget.TextView>().first{it.text.toString()==text}
                             assertTrue(target.isShown)
                             assertTrue(target.width>0 && target.height>0)
                             if(secondary){
                                 var parent=target.parent
-                                while(parent is android.view.View && parent !is android.widget.ListView)parent=(parent as android.view.View).parent
+                                while(parent is android.view.View && parent !is android.widget.ListView && parent !is android.widget.Spinner)parent=(parent as android.view.View).parent
                                 if(parent is android.widget.ListView){
                                     val position=parent.getPositionForView(target)
                                     parent.performItemClick(parent.getChildAt(position-parent.firstVisiblePosition),position,parent.adapter.getItemId(position))
-                                }else target.performClick()
+                                }else if(parent is android.widget.Spinner)parent.performClick() else target.performClick()
                             }
                         }
                         if(!secondary){
@@ -94,7 +96,7 @@ class TrackerSearchShortcutsInstrumentedTest {
                             }
                         }
                     }
-                    fun assertSelectedTitle(expected: String) {
+                    fun assertSelectedDropdownTitle(expected: String) {
                         instrument.waitForIdleSync()
                         instrument.uiAutomation.waitForIdle(200,3_000)
                         main {
@@ -113,10 +115,20 @@ class TrackerSearchShortcutsInstrumentedTest {
                         }
                     }
                     clickText(rule.activity.getString(R.string.tracker_search_using))
-                    assertSelectedTitle("Primary")
+                    fun assertInlineTitle(expected:String){
+                        instrument.waitForIdleSync()
+                        main {
+                            val selector=android.view.inspector.WindowInspector.getGlobalWindowViews()
+                                .filter{it.display?.displayId==anchor.display.displayId}
+                                .mapNotNull{it.findViewById<android.widget.Spinner>(R.id.tracker_search_title_selector)}.single()
+                            assertEquals(expected,selector.selectedItem.toString())
+                        }
+                    }
+                    assertInlineTitle("Primary")
+                    clickText("Primary")
+                    assertSelectedDropdownTitle("Primary")
                     clickText("Alternative & 日本語")
-                    assertSelectedTitle("Alternative & 日本語")
-                    clickText(rule.activity.getString(R.string.tracker_search_choose_shortcut))
+                    assertInlineTitle("Alternative & 日本語")
                     clickText("Fixture Search")
                     for(attempt in 0 until 60){
                         var done=false;main{done=opened!=null};if(done)break;Thread.sleep(50)
