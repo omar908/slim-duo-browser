@@ -1,0 +1,4 @@
+<resources>
+    <item name="tracker_search_title_selector" type="id" />
+    <item name="tracker_search_shortcuts" type="id" />
+</resources>

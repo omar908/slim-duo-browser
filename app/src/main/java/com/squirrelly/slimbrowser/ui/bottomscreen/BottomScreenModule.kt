@@ -26,6 +26,8 @@ interface BottomScreenServices {
     val page: LiveData<BrowserPageState>
     fun inspectNowPlaying(result: (NowPlayingPage?) -> Unit) { result(null) }
     fun showModuleSettings(id: String, anchor: View) = Unit
+    /** Open the normal Shortcuts module directly in its Search template editor. */
+    fun createSearchShortcut() = Unit
     fun openUrl(url: String)
     val supportsBottomBrowsing: Boolean get() = false
     fun openOnBottom(url: String) = Unit

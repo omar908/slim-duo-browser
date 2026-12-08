@@ -29,11 +29,13 @@ internal class MyAnimeListTrackerModule(
     override fun createView(context: Context, parent: ViewGroup, lifecycleOwner: LifecycleOwner,
                             services: BottomScreenServices): View =
         moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
+            androidx.compose.runtime.CompositionLocalProvider(LocalTrackerCreateSearchShortcut provides services::createSearchShortcut) {
             Column(Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (incognito) Text(stringResource(R.string.tracker_module_incognito))
                 else MyAnimeListTrackerPanel(navigation, inspectNowPlaying = services::inspectNowPlaying) { url ->
                     if (services.supportsBottomBrowsing) services.openOnBottom(url) else services.openUrl(url)
                 }
+            }
             }
         }
 

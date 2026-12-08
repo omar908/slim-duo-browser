@@ -23,6 +23,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
 import com.squirrelly.slimbrowser.R
 import okhttp3.HttpUrl.Companion.toHttpUrl
 import kotlinx.coroutines.launch
@@ -49,21 +51,30 @@ internal fun trackerRedditUrl(anime: TrackedAnime, episode: Int): String {
 internal fun TrackerRedditButton(anime: TrackedAnime, detected: Int? = null,
                                  open: (String) -> Unit) {
     val anchor = LocalView.current
+    TrackerActionButton(stringResource(R.string.tracker_reddit), onClick = {
+        showTrackerReddit(anchor, anime, detected, open)
+    }) { Icon(painterResource(R.drawable.ic_reddit), null, Modifier.size(28.dp)) }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun TrackerActionButton(label: String, enabled: Boolean = true, onClick: () -> Unit,
+                                 content: @Composable () -> Unit) {
     val tooltip = remember { PlainTooltipState() }
     val scope = rememberCoroutineScope()
     val action = {
         scope.launch { tooltip.dismiss() }
-        showTrackerReddit(anchor, anime, detected, open)
+        onClick()
     }
-    val label = stringResource(R.string.tracker_reddit)
     val (interaction, pressed) = rememberModuleButtonFeedback()
     PlainTooltipBox(tooltip = { Text(label) }, tooltipState = tooltip, containerColor = MaterialTheme.colorScheme.surfaceVariant,
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
-        IconButton(onClick = action, interactionSource = interaction,
-            modifier = Modifier.tooltipAnchor().size(56.dp, 48.dp).moduleImmediateFeedback(interaction),
+        IconButton(onClick = action, enabled = enabled, interactionSource = interaction,
+            modifier = Modifier.tooltipAnchor().size(48.dp).moduleImmediateFeedback(interaction)
+                .then(Modifier.semantics { contentDescription = label }),
             colors = IconButtonDefaults.iconButtonColors(
                 containerColor = if (pressed) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)) {
-            Icon(painterResource(R.drawable.ic_reddit), label, Modifier.size(28.dp))
+            content()
         }
     }
 }
