@@ -4,8 +4,8 @@ Tracker list entries (Home, Search, Discover and Now Playing, Full and Minimal)
 use two action rows: **MAL | Info**, then **Reddit | Search**. Each action has a
 48 dp target, shared immediate feedback and a long-press tooltip. The group is
 96 dp tall; entries still grow for long titles and episode controls. Empty entry
-space continues to open details. Details retain their vertical layout, with Search
-between MAL and Reddit.
+space continues to open details. Details now reuse the same paired layout, with Info disabled because the show is
+already open.
 
 The icon and names popup open the same picker. It displays the primary title by
 default, with an alternate-title dropdown above the Search shortcut list. The
@@ -32,7 +32,7 @@ navigation and episode drafts are retained. Return via the module launcher.
 ## Regression and device gate
 
 Validated on Thor and Pixel: paired icons, the shared search picker, compact entries
-and the Update flow work and feel good. Coverage includes paired-list versus vertical-details geometry, shared
+and the Update flow work and feel good. Coverage includes paired-list and paired-details geometry, shared
 icon/popup access, title dropdown changes, ordering/encoding, Cancel, deletion and
 detach safety, editor routing, one-shot requests, and retained Tracker details and
 drafts. Instrumented checks use real Activity taps plus Presentation dialog actions
@@ -71,3 +71,25 @@ sequence passed its focused emulator instrumented test. Compact entry density an
 
 Final local check after compacting entries: 573 JVM tests passed and the release
 APK assembled successfully.
+
+## Consistent titles and detail actions
+
+On `codex/tracker-entry-consistency`, list titles reserve two lines and truncate
+with an ellipsis. The name popup still offers the full title and alternative names;
+show details keep the full title visible. Text continues to respect font scaling.
+This stabilizes title height; metadata, narrow widths, accessibility text sizes,
+and expanded episode editors can still increase the overall entry height.
+
+Details use the same MAL/Info and Reddit/Search rows as lists. Info is visibly
+dimmed and disabled in details. The same shared action buttons and layout serve
+both locations. Narrow Full-mode entries use the smaller poster width so the
+paired actions leave enough room for episode editing.
+
+Validated on Thor and Pixel: the two-line list titles and paired icons in details
+look good. The title/detail follow-up is device-validated.
+
+Local verification for the title/detail follow-up: 574 JVM tests passed and the
+release APK assembled successfully. Native Android text-rendering coverage checks
+two-line wrapping/ellipsis, reserved title height, full names in the popup, and
+uncapped details. Shared action tests verify paired geometry, disabled Info in
+details, and narrow episode editor space in Full and Minimal mode.

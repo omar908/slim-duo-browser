@@ -765,14 +765,17 @@ internal fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, dra
     val createSearchShortcut = LocalTrackerCreateSearchShortcut.current
     val episodeExpanded = remember(anime.id, anime.watched) { mutableStateOf(false) }
     val body: @Composable () -> Unit = {
-        Column(Modifier.fillMaxWidth().padding(horizontal = if (full && openDetails == null) 10.dp else 0.dp,
-            vertical = if (openDetails != null) 0.dp else 8.dp),
+        Column(Modifier.fillMaxWidth().padding(vertical = if (openDetails != null) 0.dp else 8.dp),
             verticalArrangement = Arrangement.spacedBy(if (openDetails != null) 0.dp else 6.dp)) {
             Column(Modifier.clickable { showTrackerTitles(anchor, anime, openMal, createSearchShortcut) }
                 .padding(horizontal = 8.dp, vertical = if (openDetails != null) 4.dp else 10.dp),
                 verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(anime.title,
-                    style = if (full) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall)
+                    style = if (full) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleSmall,
+                    minLines = if (openDetails != null) 2 else 1,
+                    maxLines = if (openDetails != null) 2 else Int.MAX_VALUE,
+                    overflow = if (openDetails != null) androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                        else androidx.compose.ui.text.style.TextOverflow.Clip)
                 val metadata = listOfNotNull(anime.year.takeIf { it > 0 }?.toString(),
                     anime.total.takeIf { it > 0 && (openDetails == null || catalogOnly || anime.status == null) }?.let { stringResource(R.string.tracker_episode_total, it) },
                     anime.status?.let { animeStatusLabel(it) })
@@ -793,14 +796,12 @@ internal fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, dra
         }
     }
     val content: @Composable () -> Unit = {
-        val paired = openDetails != null
-        val railWidth = if (paired) 96.dp else 48.dp
         val detailsClick = if (openDetails == null) Modifier else Modifier.clickable(enabled = !busy, onClick = openDetails)
-        Row(Modifier.fillMaxWidth().heightIn(min = if (paired) 96.dp else 144.dp).then(detailsClick),
+        Row(Modifier.fillMaxWidth().heightIn(min = 96.dp).then(detailsClick),
             verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.weight(1f)) { body() }
             Spacer(Modifier.width(8.dp))
-                Column(Modifier.width(railWidth),
+                Column(Modifier.width(96.dp),
                     horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 val mal: @Composable () -> Unit = {
                     TrackerActionButton(stringResource(R.string.tracker_open_mal), onClick = { openMal("https://myanimelist.net/anime/${anime.id}") }) {
@@ -816,18 +817,18 @@ internal fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, dra
                         showTrackerSearchShortcuts(anchor, anime, openMal, createSearchShortcut)
                     }) { Icon(painterResource(R.drawable.ic_search), null, Modifier.size(28.dp)) }
                 }
-                if (paired) {
-                    Row { mal(); TrackerActionButton(stringResource(R.string.tracker_open_details), !busy, openDetails!!) {
-                        Icon(painterResource(R.drawable.ic_tracker_info), null, Modifier.size(32.dp), tint = MaterialTheme.colorScheme.primary)
+                    Row { mal(); TrackerActionButton(stringResource(R.string.tracker_open_details), !busy && openDetails != null, { openDetails?.invoke() }) {
+                        Icon(painterResource(R.drawable.ic_tracker_info), null, Modifier.size(32.dp),
+                            tint = if (!busy && openDetails != null) MaterialTheme.colorScheme.primary
+                                else MaterialTheme.colorScheme.onSurface.copy(alpha = 0.38f))
                     } }
                     Row { reddit(); search() }
-                } else { mal(); search(); reddit() }
             }
         }
     }
     if (full) Card(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
         BoxWithConstraints(Modifier.fillMaxWidth()) {
-            val posterWidth = if (maxWidth < 350.dp) 64.dp else 86.dp
+            val posterWidth = if (maxWidth < 400.dp) 64.dp else 86.dp
             Box(Modifier.fillMaxWidth().padding(start = posterWidth)) { content() }
             Box(Modifier.matchParentSize()) {
                 val posterClick = if (anime.poster != null || anime.largePoster != null) Modifier.clickable(onClick = viewPoster)

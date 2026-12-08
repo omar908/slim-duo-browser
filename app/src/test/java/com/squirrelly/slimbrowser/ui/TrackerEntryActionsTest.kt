@@ -30,6 +30,48 @@ import java.time.Duration
 class TrackerEntryActionsTest {
     private val show = TrackedAnime(42, "Example", 12, 3, "watching", 2026)
 
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun listTitlesReserveTwoLinesAndEllipsizeWhileDetailsKeepTheFullTitle() {
+        val longTitle = "A very long anime title with many words ".repeat(3)
+        for (full in listOf(false, true)) {
+            fun render(title: String, details: Boolean): androidx.compose.ui.text.TextLayoutResult {
+                val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
+                try {
+                    val activity = controller.get()
+                    val view = moduleComposeView(activity, "title-cap", activity, activity) {
+                        Column(Modifier.width(340.dp)) {
+                            TrackerEntry(show.copy(title = title), full, false, null, {}, {}, {},
+                                openDetails = if (details) null else ({}))
+                        }
+                    }
+                    activity.setContentView(view)
+                    layout(view)
+                    val owner = view.getChildAt(0)
+                    val semantics = owner.javaClass.methods.first { it.name.startsWith("getSemanticsOwner") }.invoke(owner) as SemanticsOwner
+                    val titleNode = nodes(semantics.rootSemanticsNode).single {
+                        it.config.getOrNull(SemanticsProperties.Text)?.any { t -> t.text == title } == true
+                    }
+                    val results = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+                    titleNode.config[SemanticsActions.GetTextLayoutResult].action!!.invoke(results)
+                    val result = results.single { it.layoutInput.text.text == title }
+                    titleNode.config[SemanticsActions.OnClick].action!!.invoke()
+                    val dialog = ShadowDialog.getLatestDialog() as AlertDialog
+                    assertEquals(title.trim(), dialog.listView.adapter.getItem(0).toString())
+                    dialog.dismiss()
+                    return result
+                } finally { controller.pause().stop().destroy() }
+            }
+            val short = render("Short title", false)
+            val long = render(longTitle, false)
+            assertEquals("full=$full size=${long.size} constraints=${long.layoutInput.constraints} maxLines=${long.layoutInput.maxLines}", 2, long.lineCount)
+            assertTrue(long.isLineEllipsized(1))
+            assertTrue("Two-line height should match within native font rounding", kotlin.math.abs(short.size.height - long.size.height) <= 1)
+            val detail = render(longTitle, true)
+            assertTrue(detail.lineCount > 2)
+            assertFalse(detail.isLineEllipsized(detail.lineCount - 1))
+        }
+    }
+
     @Test fun fullListRedditUsesSavedProgressWithoutSavingTheEpisodeDraft() = checkEntry(full = true)
     @Test fun minimalCatalogRedditUsesCachedProgress() = checkEntry(full = false, catalog = true)
     @Test fun nowPlayingListRedditUsesTheDetectedEpisode() = checkEntry(full = false, detected = 6)
@@ -71,16 +113,14 @@ class TrackerEntryActionsTest {
                 val editor = nodes.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(R.string.tracker_count)) == true }
                 assertTrue("Narrow entries must leave room for the episode value",editor.boundsInRoot.width>=48*activity.resources.displayMetrics.density)
             }
-            if(!details){
+            run {
                 val info = nodes.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(R.string.tracker_open_details)) == true }
                 assertEquals(mal.boundsInRoot.top,info.boundsInRoot.top)
                 assertEquals(reddit.boundsInRoot.top,search.boundsInRoot.top)
                 assertTrue(mal.boundsInRoot.left<info.boundsInRoot.left)
                 assertTrue(reddit.boundsInRoot.left<search.boundsInRoot.left)
                 assertTrue(info.boundsInRoot.bottom<=search.boundsInRoot.top)
-            }else{
-                assertTrue(mal.boundsInRoot.bottom<=search.boundsInRoot.top)
-                assertTrue(search.boundsInRoot.bottom<=reddit.boundsInRoot.top)
+                assertEquals(details, info.config.contains(SemanticsProperties.Disabled))
             }
             val longPress = reddit.config.getOrNull(SemanticsActions.OnLongClick)?.action
             assertNotNull("Reddit must expose a long-press tooltip action", longPress)
