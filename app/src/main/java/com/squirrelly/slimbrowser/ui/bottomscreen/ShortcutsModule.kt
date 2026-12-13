@@ -37,7 +37,8 @@ internal class ShortcutsModule(
     private val currentPage: () -> Pair<String, String>,
     private val lowerPage: () -> Pair<String, String>?,
     private val savedStateOwner: SavedStateRegistryOwner,
-    private val documents: ShortcutDocuments? = null
+    private val documents: ShortcutDocuments? = null,
+    private val remote: (() -> RemoteShortcutCollections)? = null
 ) : BottomScreenModule {
     override val id = ID
     override val titleRes = R.string.shortcut_title
@@ -52,7 +53,7 @@ internal class ShortcutsModule(
         if (createSearch) navigation.openSearchEditor()
         return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
             if (incognito) Text(stringResource(R.string.shortcut_incognito), Modifier.padding(16.dp))
-            else ShortcutGrid(store(), currentPage, lowerPage, services, navigation, documents)
+            else ShortcutGrid(store(), currentPage, lowerPage, services, navigation, documents, remote?.invoke())
         }
     }
 
@@ -98,12 +99,14 @@ internal class ShortcutScreenState(initialDraft: ShortcutDraft? = null) {
 @Composable
 private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, String>,
                          lowerPage: () -> Pair<String, String>?, services: BottomScreenServices,
-                         navigation: ShortcutNavigationState, documents: ShortcutDocuments?) {
+                         navigation: ShortcutNavigationState, documents: ShortcutDocuments?, remote: RemoteShortcutCollections?) {
     val shortcuts by store.shortcuts.collectAsState()
     val context = LocalContext.current
     val anchor = LocalView.current
     val icons by store.iconRevision.collectAsState()
     val transfer = documents?.transfer?.ui?.collectAsState()?.value ?: ShortcutTransferUi()
+    val remoteUi = remote?.state?.collectAsState()?.value ?: RemoteCollectionUi()
+    val sources by store.remoteSources.collectAsState()
     var templateEditor by remember { mutableStateOf<ModuleInlineEditText?>(null) }
     val screens = navigation.screens
     var kind by navigation.kind
@@ -133,13 +136,14 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
         if (services.supportsBottomBrowsing) add(ModuleLinkAction(R.string.shortcut_open_above) {
             activate(shortcut, above = true)
         })
-        add(ModuleLinkAction(R.string.shortcut_edit) {
-            draft = ShortcutDraft(shortcut.id, shortcut.title, shortcut.url, shortcut.kind)
+        add(ModuleLinkAction(if (shortcut.remoteSubscriptionId == null) R.string.shortcut_edit else R.string.remote_collection_copy) {
+            draft = if (shortcut.remoteSubscriptionId == null) ShortcutDraft(shortcut.id, shortcut.title, shortcut.url, shortcut.kind)
+                else ShortcutDraft(null, context.getString(R.string.remote_collection_copy_title, shortcut.title), shortcut.url, shortcut.kind)
         })
         add(ModuleLinkAction(if (shortcut.pinned) R.string.shortcut_unpin else R.string.shortcut_pin) {
             store.togglePinned(shortcut.id)
         })
-        add(ModuleLinkAction(R.string.shortcut_delete) { delete = shortcut })
+        if (shortcut.remoteSubscriptionId == null) add(ModuleLinkAction(R.string.shortcut_delete) { delete = shortcut })
     }
     fun selectSection(choice: ShortcutKind?, settings: Boolean) {
         anchor.findFocus()?.clearFocus()
@@ -151,7 +155,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
     }
 
     Row(Modifier.fillMaxSize().padding(6.dp)) {
-        val fileFlow = transfer.busy || transfer.preview != null
+        val fileFlow = transfer.busy || transfer.preview != null || remoteUi.busy || remoteUi.preview != null
         val canNavigate = !fileFlow
         ModuleSidebar(160.dp) {
             ModuleRailAction(stringResource(R.string.shortcut_pages_tab), R.drawable.ic_module_shortcuts,
@@ -173,8 +177,30 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
         val removing = delete
         transfer.notice?.let { Text(stringResource(it)) }
         transfer.imported?.let { Text(stringResource(R.string.shortcut_file_imported, it)) }
+        if (settingsOpen) {
+            remoteUi.error?.let { Text(it,color=MaterialTheme.colorScheme.error) }
+            remoteUi.notice?.let { Text(stringResource(it)) }
+        }
         val preview = transfer.preview
-        if (transfer.busy) {
+        val remotePreview = remoteUi.preview
+        if (remoteUi.busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(stringResource(R.string.remote_collection_busy))
+        } else if (remotePreview != null) {
+            Text(stringResource(R.string.remote_collection_preview),style=MaterialTheme.typography.titleMedium)
+            Text(remotePreview.collection.name,maxLines=2,overflow=TextOverflow.Ellipsis)
+            Text(stringResource(R.string.remote_collection_changes,remotePreview.added,remotePreview.changed,remotePreview.removed))
+            Text(stringResource(R.string.remote_collection_preview_help),style=MaterialTheme.typography.bodySmall)
+            ModuleScrollableList(Modifier.weight(1f)) {
+                items(remotePreview.addedEntries,key={"add:${it.id}"}) { Text("+ ${it.title}\n${it.url}",Modifier.padding(vertical=4.dp),maxLines=3,overflow=TextOverflow.Ellipsis) }
+                items(remotePreview.changedEntries,key={"change:${it.id}"}) { Text("↻ ${it.title}\n${it.url}",Modifier.padding(vertical=4.dp),maxLines=3,overflow=TextOverflow.Ellipsis) }
+                items(remotePreview.removedEntries,key={"remove:${it.id}"}) { Text("− ${it.title}\n${it.url}",Modifier.padding(vertical=4.dp),maxLines=3,overflow=TextOverflow.Ellipsis) }
+            }
+            Row(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                ModuleButton(onClick={remote?.cancelPreview()}){Text(stringResource(android.R.string.cancel))}
+                ModuleButton(onClick={remote?.applyPreview()}){Text(stringResource(R.string.remote_collection_apply))}
+            }
+        } else if (transfer.busy) {
             LinearProgressIndicator(Modifier.fillMaxWidth())
             Text(stringResource(R.string.shortcut_file_busy))
         } else if (preview != null) {
@@ -205,6 +231,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 ModuleButton(onClick = documents::importFile) { Text(stringResource(R.string.shortcut_import_json)) }
                 ModuleButton(onClick = documents::exportFile) { Text(stringResource(R.string.shortcut_export_json)) }
             }
+            if (remote != null) RemoteCollectionsSettings(store,remote,anchor)
             } } }
         } else if (removing != null) {
             val title = if (removing.pinned) R.string.shortcut_delete_pinned_confirm else R.string.shortcut_delete_confirm
@@ -353,6 +380,12 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                                     overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
                             }
                             if (shortcut.pinned) PinnedTileBadge(Modifier.align(Alignment.TopEnd))
+                            shortcut.remoteSubscriptionId?.let { sourceId ->
+                                val sourceName=sources.firstOrNull{it.id==sourceId}?.name.orEmpty()
+                                Text("↻",Modifier.align(Alignment.TopStart).padding(4.dp)
+                                    .semantics{contentDescription=context.getString(R.string.remote_collection_managed,sourceName)},
+                                    color=MaterialTheme.colorScheme.primary)
+                            }
                         }
                     }
                     DropdownMenu(expanded = menuId == shortcut.id, onDismissRequest = { menuId = null }) {

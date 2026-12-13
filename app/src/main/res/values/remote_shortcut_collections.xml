@@ -1,0 +1,24 @@
+<resources>
+    <string name="remote_collections">Collections</string>
+    <string name="remote_collection_url">HTTPS collection JSON URL</string>
+    <string name="remote_collection_add">Add collection</string>
+    <string name="remote_collection_help">Subscribe to public HTTPS JSON collections. Refresh manually, review changes, then apply. Pins and order stay local.</string>
+    <string name="remote_collection_refresh">Refresh</string>
+    <string name="remote_collection_current">Collection is up to date.</string>
+    <string name="remote_collection_remove">Remove subscription</string>
+    <string name="remote_collection_keep">Keep personal copies</string>
+    <string name="remote_collection_delete">Remove collection shortcuts</string>
+    <string name="remote_collection_remove_help">Remove this subscription? Keep its cached shortcuts as editable personal copies, or remove its managed shortcuts. Existing personal shortcuts are unaffected.</string>
+    <string name="remote_collection_enabled">Enabled</string>
+    <string name="remote_collection_disabled">Disabled — cached shortcuts are hidden</string>
+    <string name="remote_collection_last_success">Last successful sync: %1$s</string>
+    <string name="remote_collection_never">Not synced yet</string>
+    <string name="remote_collection_preview">Collection update</string>
+    <string name="remote_collection_changes">%1$d added · %2$d updated · %3$d removed</string>
+    <string name="remote_collection_preview_help">Apply this complete snapshot? Removed entries disappear only from this collection. Existing pins and positions are preserved for retained entries; publisher pin/order preferences are ignored.</string>
+    <string name="remote_collection_apply">Apply update</string>
+    <string name="remote_collection_busy">Working with collections…</string>
+    <string name="remote_collection_copy">Make a personal copy</string>
+    <string name="remote_collection_copy_title">Copy of %1$s</string>
+    <string name="remote_collection_managed">Managed by %1$s</string>
+</resources>

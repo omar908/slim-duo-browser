@@ -40,7 +40,7 @@ internal object ShortcutJson {
         require(result.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Shortcut file exceeds 2 MB." }
         return result
     }
-    fun decode(text: String): ShortcutCollection {
+    fun decode(text: String, applyPreferences: Boolean = true): ShortcutCollection {
         require(text.toByteArray(Charsets.UTF_8).size <= MAX_BYTES) { "Shortcut file exceeds 2 MB." }
         // Reject excessive nesting before JSONObject's recursive parser is entered.
         val clean = text.removePrefix("\uFEFF")
@@ -59,7 +59,7 @@ internal object ShortcutJson {
         val name = source.optString("name", "Imported shortcuts").take(512)
         val array = source.getJSONArray("entries")
         require(array.length() <= MAX_ENTRIES) { "Too many shortcuts in this file." }
-        val prefs = root.optJSONArray("preferences") ?: JSONArray()
+        val prefs = if (applyPreferences) root.optJSONArray("preferences") ?: JSONArray() else JSONArray()
         require(prefs.length() <= MAX_ENTRIES) { "Too many shortcut preferences." }
         val preferences = (0 until prefs.length()).mapNotNull { prefs.optJSONObject(it) }.associateBy { it.optString("entryId") }
         val seen = mutableSetOf<String>()

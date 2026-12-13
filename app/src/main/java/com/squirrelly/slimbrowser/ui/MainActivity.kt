@@ -123,6 +123,7 @@ open class MainActivity : AppCompatActivity() {
     private val idlePreferences by lazy { ModuleDisplayPreferences(this) }
     private var browseModule: BrowseModule? = null
     private val shortcutStore by lazy { ShortcutStore(applicationContext, activityScope) }
+    private val remoteShortcutCollections by lazy { com.squirrelly.slimbrowser.ui.bottomscreen.RemoteShortcutCollections(shortcutStore, activityScope) }
     private val shortcutTransferState: com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutTransferState by viewModels()
     private val shortcutDocuments = com.squirrelly.slimbrowser.ui.bottomscreen.ShortcutDocuments(
         this, { shortcutTransferState }, { shortcutStore }, { isIncognito })
@@ -157,7 +158,7 @@ open class MainActivity : AppCompatActivity() {
             HistoryModule({ historyManager }, this),
             ShortcutsModule({ shortcutStore }, isIncognito, {
                 webView.title.orEmpty() to webView.url.orEmpty()
-            }, { browseModule?.currentPage() }, this, shortcutDocuments),
+            }, { browseModule?.currentPage() }, this, shortcutDocuments, { remoteShortcutCollections }),
             MyAnimeListTrackerModule(isIncognito, this))
     }
     private val bottomScreenServices: BottomScreenServices by lazy {
