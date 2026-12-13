@@ -76,6 +76,24 @@ class TrackerCompactEpisodesInstrumentedTest {
         tapProgressRow(update, false)
         click(rule.activity.getString(R.string.tracker_increase_episode))
         main { assertEquals("4",draft.value!!.input.text) }
+        main {
+            fun descendants(v: android.view.View): List<android.view.View> = listOf(v) +
+                if (v is android.view.ViewGroup) (0 until v.childCount).flatMap { descendants(v.getChildAt(it)) } else emptyList()
+            val editor = descendants(view).filterIsInstance<ModuleInlineEditText>().single {
+                it.contentDescription == count
+            }
+            val info = android.view.inputmethod.EditorInfo()
+            val input = editor.onCreateInputConnection(info)!!
+            assertEquals(android.text.InputType.TYPE_CLASS_NUMBER, info.inputType and android.text.InputType.TYPE_MASK_CLASS)
+            assertEquals(android.view.inputmethod.EditorInfo.IME_ACTION_DONE, info.imeOptions and android.view.inputmethod.EditorInfo.IME_MASK_ACTION)
+            editor.setSelection(0, editor.length()); input.commitText("abc", 1)
+            assertEquals("", editor.text.toString())
+            assertEquals("", draft.value!!.input.text)
+            input.commitText("123456789012", 1)
+            assertEquals("1234567890", editor.text.toString())
+            editor.setSelection(0, editor.length()); input.commitText("4", 1)
+            assertEquals("4", draft.value!!.input.text)
+        }
         val cancel=rule.activity.getString(android.R.string.cancel)
         assertEquals(1, snapshot().count { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == cancel } == true })
         tapProgressRow(cancel, true)

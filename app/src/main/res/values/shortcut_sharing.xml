@@ -1,0 +1,18 @@
+<resources>
+    <string name="shortcut_insert_query">Insert {query}</string>
+    <string name="shortcut_expand_template">Expand template editor</string>
+    <string name="shortcut_apply_template">Apply</string>
+    <string name="shortcut_import_json">Import JSON</string>
+    <string name="shortcut_export_json">Export JSON</string>
+    <string name="shortcut_import_preview">Import preview</string>
+    <string name="shortcut_import_counts">%1$d new · %2$d duplicates · %3$d conflicts · %4$d invalid</string>
+    <string name="shortcut_import_explanation">Only new shortcuts will be added. Existing shortcuts, pins, and order stay unchanged. Conflicts and invalid entries are skipped.</string>
+    <string name="shortcut_import_confirm">Import new shortcuts</string>
+    <string name="shortcut_file_busy">Working with shortcut file…</string>
+    <string name="shortcut_file_exported">Shortcuts exported.</string>
+    <string name="shortcut_file_imported">Imported %1$d shortcuts.</string>
+    <string name="shortcut_file_export_failed">Could not export shortcuts. Choose a writable file and try again.</string>
+    <string name="shortcut_file_import_failed">Could not read this shortcut file. Use a supported JSON file under 2 MB.</string>
+    <string name="shortcut_file_save_failed">Could not save imported shortcuts.</string>
+    <string name="shortcut_file_picker_failed">Could not open the file picker.</string>
+</resources>
