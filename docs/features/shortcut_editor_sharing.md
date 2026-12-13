@@ -25,7 +25,7 @@ remain outside the scrolling content, helping keep the form usable with a keyboa
 
 ## Import/export
 
-Shortcuts offers **Import JSON** and **Export JSON** outside reorder mode. Export
+Shortcuts offers **Import JSON** and **Export JSON** under its sidebar Settings entry. Export
 contains all Pages and Search shortcuts, with their order and pins; it excludes
 icons, browser history, accounts, tokens, and other app settings. The file naturally
 contains the URLs/templates the user saved, including any query parameters.
@@ -115,3 +115,6 @@ Manual regression checklist:
 Local verification: all 594 JVM tests passed and the release APK assembled
 successfully. The focused emulator editor test passed. User validation also confirmed the
 native editor and import/export behavior.
+
+The subsequent sidebar and remaining module input migration are described in
+[shortcut_sidebar_shared_inputs.md](shortcut_sidebar_shared_inputs.md).

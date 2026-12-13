@@ -71,6 +71,9 @@ internal fun ModuleTextField(
     showHint: Boolean = true,
     inputType: Int = InputType.TYPE_CLASS_TEXT,
     imeAction: Int = EditorInfo.IME_ACTION_DONE,
+    gravity: Int = Gravity.CENTER_VERTICAL or Gravity.START,
+    maxLength: Int? = null,
+    isError: Boolean = false,
     factory: (Context) -> ModuleInlineEditText = ::ModuleInlineEditText,
     editorReady: (ModuleInlineEditText) -> Unit = {},
     onSubmit: (String) -> Unit = {}
@@ -78,6 +81,7 @@ internal fun ModuleTextField(
     val change = rememberUpdatedState(onValueChange)
     val submit = rememberUpdatedState(onSubmit)
     val ready = rememberUpdatedState(editorReady)
+    val requestedAction = rememberUpdatedState(imeAction)
     val colors = MaterialTheme.colorScheme
     AndroidView(modifier = modifier.height(56.dp), factory = { context ->
         factory(context).apply {
@@ -86,7 +90,7 @@ internal fun ModuleTextField(
                     TextRange(selectionStart.coerceAtLeast(0), selectionEnd.coerceAtLeast(0))))
             }
             setOnEditorActionListener { _, action, _ ->
-                if (action != imeAction) false else {
+                if (action != requestedAction.value) false else {
                     context.getSystemService(InputMethodManager::class.java)?.hideSoftInputFromWindow(windowToken, 0)
                     clearFocus()
                     submit.value(text.toString())
@@ -100,9 +104,13 @@ internal fun ModuleTextField(
         input.setHintTextColor(colors.onSurfaceVariant.toArgb())
         input.isEnabled = enabled
         if (input.inputType != inputType) input.inputType = inputType
+        if (input.gravity != gravity) input.gravity = gravity
+        val lengthFilter = input.filters.singleOrNull() as? android.text.InputFilter.LengthFilter
+        if (maxLength != null && lengthFilter?.max != maxLength) input.filters = arrayOf(android.text.InputFilter.LengthFilter(maxLength))
+        else if (maxLength == null && input.filters.isNotEmpty()) input.filters = emptyArray()
         input.imeOptions = imeAction or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         input.setTextColor((if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)).toArgb())
-        input.setOutline(colors.outline.toArgb())
+        input.setOutline((if (isError) colors.error else colors.outline).toArgb())
         input.applyValue(value)
         ready.value(input)
     })

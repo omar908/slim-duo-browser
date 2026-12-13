@@ -8,8 +8,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.text.KeyboardActions
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -22,10 +20,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.TextRange
-import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
-import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
@@ -893,13 +888,13 @@ private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDr
                 enabled = !busy && count != null && count > 0, onClick = { count?.let { stageCount(it - 1) } }) {
                 Text("−")
             }
-            OutlinedTextField(input, idleAwareTextChange { value -> if (value.text.length <= 10 && value.text.all(Char::isDigit)) stage(value) },
+            ModuleTextField(input, idleAwareTextChange { value -> if (value.text.length <= 10 && value.text.all(Char::isDigit)) stage(value) },
                 modifier = Modifier.weight(1f, fill = false).width(72.dp).height(56.dp)
-                    .semantics { contentDescription = countLabel }, enabled = !busy, singleLine = true,
-                textStyle = MaterialTheme.typography.bodyLarge.copy(textAlign = TextAlign.Center),
+                    .semantics { contentDescription = countLabel }, enabled = !busy, label = countLabel, showHint = false,
+                gravity = android.view.Gravity.CENTER, maxLength = 10,
                 isError = count != null && count > max,
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
-                keyboardActions = KeyboardActions(onDone = { focus.clearFocus() }))
+                inputType = android.text.InputType.TYPE_CLASS_NUMBER,
+                imeAction = android.view.inputmethod.EditorInfo.IME_ACTION_DONE)
             ModuleButton(modifier = Modifier.size(44.dp, 56.dp).semantics { contentDescription = increase },
                 enabled = !busy && count != null && count < max, onClick = { count?.let { stageCount(it + 1) } }) {
                 Text("+")

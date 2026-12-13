@@ -9,7 +9,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -44,16 +43,17 @@ class LinkNavigatorModule(
             viewModel.loadLinks(page.links)
         }
         return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
-            var query by remember { mutableStateOf(viewModel.query) }
+            var query by remember { mutableStateOf(androidx.compose.ui.text.input.TextFieldValue(viewModel.query)) }
             Column(Modifier.padding(12.dp)) {
-                OutlinedTextField(
+                ModuleTextField(
                     value = query,
                     onValueChange = idleAwareTextChange {
                         query = it
-                        viewModel.setQuery(it)
+                        viewModel.setQuery(it.text)
                     },
-                    label = { Text("Search links") },
-                    singleLine = true,
+                    label = context.getString(R.string.module_search_links),
+                    imeAction = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH,
+                    onSubmit = viewModel::setQuery,
                     modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp)
                 )
                 when (status) {

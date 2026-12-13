@@ -14,6 +14,34 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class ModuleTextFieldTest {
+    @Test fun numericConfigurationFiltersInputAndPreservesTheLimitAndAlignment() {
+        val controller=org.robolectric.Robolectric.buildActivity(androidx.activity.ComponentActivity::class.java).setup().visible()
+        try {
+            val activity=controller.get()
+            val value=androidx.compose.runtime.mutableStateOf(TextFieldValue("3",TextRange(1)))
+            lateinit var editor:ModuleInlineEditText
+            val view=moduleComposeView(activity,"numeric-shared-editor",activity,activity) {
+                ModuleTextField(value.value,{value.value=it},"Episode count",inputType=android.text.InputType.TYPE_CLASS_NUMBER,
+                    maxLength=10,gravity=android.view.Gravity.CENTER,editorReady={editor=it})
+            }
+            activity.setContentView(view)
+            view.measure(android.view.View.MeasureSpec.makeMeasureSpec(360,android.view.View.MeasureSpec.EXACTLY),
+                android.view.View.MeasureSpec.makeMeasureSpec(100,android.view.View.MeasureSpec.EXACTLY))
+            view.layout(0,0,360,100)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(100))
+            assertEquals(android.text.InputType.TYPE_CLASS_NUMBER,editor.inputType and android.text.InputType.TYPE_MASK_CLASS)
+            assertEquals(android.view.Gravity.CENTER,editor.gravity)
+            val info=EditorInfo();val input=editor.onCreateInputConnection(info)!!
+            assertEquals(EditorInfo.IME_ACTION_DONE,info.imeOptions and EditorInfo.IME_MASK_ACTION)
+            editor.setSelection(0,editor.length());input.commitText("abc",1)
+            assertEquals("",editor.text.toString())
+            input.commitText("123456789012",1)
+            assertEquals("1234567890",editor.text.toString())
+            assertEquals(editor.text.toString(),value.value.text)
+            editor.text!!.clear()
+            assertEquals("",value.value.text)
+        } finally {controller.pause().stop().destroy()}
+    }
     @Test fun sharedNativeEditorAppliesClearsAndDoesNotResetLiveSelectionOnRebind() {
         val editor=ModuleInlineEditText(moduleThemeContext(RuntimeEnvironment.getApplication()))
         editor.applyValue(TextFieldValue("Existing text",TextRange(13)))
