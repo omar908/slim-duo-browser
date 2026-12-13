@@ -110,6 +110,18 @@ class ShortcutCompactActionsInstrumentedTest {
         val f=Fixture()
         try {
             f.click(R.string.shortcut_search_tab,Role.Tab);f.openSearch()
+            val paste=f.action(R.string.shortcut_paste,Role.Button)
+            assertNotNull(paste.config.getOrNull(SemanticsActions.OnLongClick))
+            val input=f.field(R.string.shortcut_query)
+            main {
+                val fieldPosition=IntArray(2);input.getLocationOnScreen(fieldPosition)
+                val rootPosition=IntArray(2);f.host.getChildAt(0).getLocationOnScreen(rootPosition)
+                val bounds=paste.boundsInRoot
+                assertTrue(bounds.left+rootPosition[0]>=fieldPosition[0]+input.width)
+                assertTrue(bounds.center.y+rootPosition[1]>=fieldPosition[1])
+                assertTrue(bounds.center.y+rootPosition[1]<=fieldPosition[1]+input.height)
+            }
+            assertTrue(f.action(android.R.string.cancel,Role.Button).config[SemanticsProperties.Text].any{it.text==f.activity.getString(android.R.string.cancel)})
             f.clipboard("");f.click(R.string.shortcut_paste,Role.Button)
             assertTrue(f.contains(R.string.shortcut_clipboard_empty))
             assertTrue(f.action(R.string.shortcut_search_tab,Role.Button).config.contains(SemanticsProperties.Disabled))

@@ -32,7 +32,7 @@ class ShortcutSearchActionsTest {
                 val called=mutableListOf<String>()
                 val view=moduleComposeView(activity,"search-action-test",activity,activity) {
                     Box { Box(Modifier.width(width.dp)) {
-                        ShortcutSearchActions(true,false,{called.add("cancel")},{called.add("paste")},{called.add("pasteSearch")},{called.add("search")})
+                        ShortcutSearchActions(true,false,{called.add("cancel")},{called.add("pasteSearch")},{called.add("search")})
                     } }
                 }
                 activity.setContentView(view)
@@ -43,7 +43,7 @@ class ShortcutSearchActionsTest {
                 val owner=view.getChildAt(0)
                 val semantics=owner.javaClass.methods.first{it.name.startsWith("getSemanticsOwner")}.invoke(owner) as SemanticsOwner
                 val actions=nodes(semantics.rootSemanticsNode).filter{it.config.getOrNull(SemanticsActions.OnClick)!=null}
-                assertEquals(4,actions.size)
+                assertEquals(3,actions.size)
                 val tops=actions.map{it.boundsInRoot.top}.distinct()
                 if(width==700)assertEquals(1,tops.size) else assertTrue(tops.size>1)
                 actions.forEach { action ->
@@ -52,9 +52,8 @@ class ShortcutSearchActionsTest {
                     assertTrue(action.boundsInRoot.right<=width*density+1)
                     action.config[SemanticsActions.OnClick].action!!.invoke()
                 }
-                assertEquals(listOf("cancel","paste","pasteSearch","search"),called)
-                val paste=actions.single{it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(R.string.shortcut_paste))==true}
-                assertNotNull(paste.config.getOrNull(SemanticsActions.OnLongClick))
+                assertEquals(listOf("cancel","pasteSearch","search"),called)
+                assertTrue(actions.any { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == activity.getString(android.R.string.cancel) } == true })
             } finally {controller.pause().stop().destroy()}
         }
     }
@@ -63,7 +62,7 @@ class ShortcutSearchActionsTest {
         try {
             val activity=controller.get()
             val view=moduleComposeView(activity,"link-action-test",activity,activity) {
-                ShortcutSearchActions(false,true,{},{},{fail("Link mode must not expose Paste & Search")},{fail("Empty submission must stay disabled")})
+                ShortcutSearchActions(false,true,{},{fail("Link mode must not expose Paste & Search")},{fail("Empty submission must stay disabled")})
             }
             activity.setContentView(view)
             view.measure(View.MeasureSpec.makeMeasureSpec(600,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(300,View.MeasureSpec.EXACTLY));view.layout(0,0,600,300)

@@ -12,10 +12,10 @@ Each choice opens the existing editor; saving remains explicit. Search keeps its
 direct Add shortcut action for creating a search template. Pinning, reordering,
 remote collections, and Settings import/export are unchanged.
 
-The search query uses one adaptive action row: Cancel and Paste icons, followed
-by labeled Paste & Search and Search buttons. It wraps on narrow hosts rather
-than shrinking touch targets. Icons retain 48 dp targets, accessibility labels,
-long-press tooltips, and immediate press feedback through the shared
+The search query has a Paste icon directly beside the field. Below it, one
+adaptive row contains labeled Cancel, Paste & Search, and Search buttons. The
+row wraps on narrow hosts rather than shrinking touch targets. Paste retains a
+48 dp target, accessibility label, long-press tooltip, and immediate press feedback through the shared
 `ModuleIconButton`, also used by Tracker actions.
 
 Paste fills the query without navigating. Paste & Search submits the clipboard
@@ -26,16 +26,17 @@ Paste & Search. Cancel and submission dismiss the query keyboard.
 ## Regression coverage and validation
 
 `ShortcutSearchActionsTest` checks wide/narrow layout, touch targets, callback
-routing, tooltips, and disabled/Link actions states.
+routing, the visible Cancel label, and disabled/Link actions states.
 `ShortcutCompactActionsInstrumentedTest` checks source-prefilled and blank page
 creation, unavailable sources, Paste, Paste & Search, keyboard submission,
-Cancel, and Link actions on the emulator.
+Cancel, and Link actions on the emulator, including Paste placement beside the
+native query field and its tooltip.
 
 Local checks: all 608 JVM tests and both focused emulator tests passed. The
 release APK assembled successfully.
 
-Validated on Thor and Pixel: the Pages Add dropdown and compact search actions
-work as expected.
+Validated on Thor and Pixel: the Pages Add dropdown, labeled Cancel button,
+field-side Paste icon, and compact search actions work as expected.
 
 Manual regression checklist:
 

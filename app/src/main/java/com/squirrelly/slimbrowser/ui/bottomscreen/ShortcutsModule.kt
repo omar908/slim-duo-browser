@@ -269,12 +269,17 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 if (pastedTarget != null) submit(pastedTarget)
                 else search = query.copy(query = TextFieldValue(text, TextRange(text.length)), clipboardEmpty = false)
             }
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             ModuleTextField(query.query, idleAwareTextChange { search = query.copy(query = it, clipboardEmpty = false) },
                 label = stringResource(R.string.shortcut_query), imeAction = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH,
-                onSubmit = { typed -> shortcutSearchUrl(query.shortcut.url, typed)?.let(::submit) }, modifier = Modifier.fillMaxWidth())
+                onSubmit = { typed -> shortcutSearchUrl(query.shortcut.url, typed)?.let(::submit) }, modifier = Modifier.weight(1f))
+                ModuleIconButton(stringResource(R.string.shortcut_paste), onClick = { paste(false) }) {
+                    Icon(painterResource(R.drawable.ic_paste), null, Modifier.size(24.dp))
+                }
+            }
             if (query.clipboardEmpty) Text(stringResource(R.string.shortcut_clipboard_empty))
             ShortcutSearchActions(target != null, query.linkActions,
-                cancel = { dismissKeyboard(); search = null }, paste = { paste(false) },
+                cancel = { dismissKeyboard(); search = null },
                 pasteAndSearch = { paste(true) }, submit = { target?.let(::submit) })
         } else if (edit != null) {
             val isSearch = edit.kind == ShortcutKind.SEARCH
