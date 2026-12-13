@@ -474,6 +474,13 @@ open class MainActivity : AppCompatActivity() {
         }
         
         // Clear Button
+        findViewById<View>(R.id.btnCopyUrl).setOnClickListener {
+            webView.url?.takeIf { it.isNotBlank() && it != "about:blank" }?.let { url ->
+                copyBrowserText(this, getString(R.string.link_clipboard_label), url, isIncognito)
+                if (android.os.Build.VERSION.SDK_INT < 33) android.widget.Toast.makeText(this,
+                    R.string.link_copied, android.widget.Toast.LENGTH_SHORT).show()
+            }
+        }
         clearBtn.setOnClickListener {
             urlInput.setText("")
         }
@@ -1116,13 +1123,7 @@ open class MainActivity : AppCompatActivity() {
                     R.string.link_copy, R.string.link_copy_text -> {
                         val copyText = labels[choice] == R.string.link_copy_text
                         val label = if (copyText) R.string.link_copy_text else R.string.link_clipboard_label
-                        val clip = android.content.ClipData.newPlainText(getString(label), if (copyText) labelText else url)
-                        if (isIncognito && android.os.Build.VERSION.SDK_INT >= 33) {
-                            clip.description.extras = android.os.PersistableBundle().apply {
-                                putBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, true)
-                            }
-                        }
-                        getSystemService(android.content.ClipboardManager::class.java)?.setPrimaryClip(clip)
+                        copyBrowserText(this, getString(label), if (copyText) labelText.orEmpty() else url, isIncognito)
                         val notice = if (copyText) R.string.link_text_copied else R.string.link_copied
                         if (feedback != null) feedback(notice)
                         else if (android.os.Build.VERSION.SDK_INT < 33) {

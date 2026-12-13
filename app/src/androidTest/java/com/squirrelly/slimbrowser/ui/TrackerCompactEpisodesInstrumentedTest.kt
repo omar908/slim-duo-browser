@@ -57,12 +57,28 @@ class TrackerCompactEpisodesInstrumentedTest {
             val node = all.single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(description)==true }
             main { assertTrue(node.config[SemanticsActions.OnClick].action!!.invoke()) }
         }
+        fun tapProgressRow(description: String, rightSide: Boolean) {
+            val node = snapshot().single { it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(description) == true }
+            val origin = IntArray(2)
+            main { view.getLocationOnScreen(origin) }
+            val bounds = node.boundsInRoot
+            val x = origin[0] + if (rightSide) bounds.right - 8 else bounds.left + 8
+            val y = origin[1] + bounds.center.y
+            val down = android.os.SystemClock.uptimeMillis()
+            for (action in listOf(android.view.MotionEvent.ACTION_DOWN, android.view.MotionEvent.ACTION_UP)) {
+                val event = android.view.MotionEvent.obtain(down, android.os.SystemClock.uptimeMillis(), action, x, y, 0)
+                event.source = android.view.InputDevice.SOURCE_TOUCHSCREEN
+                instrument.uiAutomation.injectInputEvent(event, true)
+                event.recycle()
+            }
+        }
         assertFalse(snapshot().any{it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(count)==true})
-        click(update)
+        tapProgressRow(update, false)
         click(rule.activity.getString(R.string.tracker_increase_episode))
         main { assertEquals("4",draft.value!!.input.text) }
-        val cancel=snapshot().single{it.config.getOrNull(SemanticsProperties.Text)?.any{t->t.text==rule.activity.getString(android.R.string.cancel)}==true}
-        main { cancel.config[SemanticsActions.OnClick].action!!.invoke() }
+        val cancel=rule.activity.getString(android.R.string.cancel)
+        assertEquals(1, snapshot().count { it.config.getOrNull(SemanticsProperties.Text)?.any { text -> text.text == cancel } == true })
+        tapProgressRow(cancel, true)
         assertTrue(snapshot().any{it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(update)==true})
         main { assertEquals("3",draft.value!!.input.text) }
         click(update)

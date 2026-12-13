@@ -388,6 +388,7 @@ internal data class AnimeSeason(val year: Int, val season: Season) {
 }
 
 internal class MyAnimeListApi(private val http: OkHttpClient) {
+    private val transport = TrackerApiTransport(http)
     class Failure(message: String, val httpCode: Int? = null) : Exception(message)
     data class Page(val entries: List<TrackedAnime>, val nextOffset: Int?)
 
@@ -526,7 +527,7 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
         }.build()
         val request = listStatusRequest(token, anime.id)
             .patch(body).build()
-        val data = request("Save progress", request)
+        val data = request("Save progress", request, replaySafe = true)
         val saved = data.optInt("num_episodes_watched", -1)
         val savedStatus = field(data, "status", "Save progress")
         if (saved < 0) throw Failure("MyAnimeList did not return an episode count. Refresh before retrying.")
@@ -545,15 +546,15 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
     private fun field(data: JSONObject, key: String, step: String): String =
         data.optString(key).takeIf { it.isNotBlank() } ?: throw Failure("$step returned an incomplete response.")
 
-    private fun request(step: String, request: Request): JSONObject = execute(step, request) {
+    private fun request(step: String, request: Request, replaySafe: Boolean = request.method == "GET"): JSONObject = execute(step, request, replaySafe) {
         JSONObject(it.body?.string().orEmpty())
     }
 
-    private fun <T> execute(step: String, request: Request, read: (okhttp3.Response) -> T): T {
+    private fun <T> execute(step: String, request: Request, replaySafe: Boolean = request.method in listOf("GET", "DELETE"), read: (okhttp3.Response) -> T): T {
         try {
-            http.newCall(request).execute().use { response ->
+            return transport.execute(request, replaySafe) { response ->
                 if (!response.isSuccessful) throw Failure("$step failed (HTTP ${response.code}).", response.code)
-                return read(response)
+                read(response)
             }
         } catch (_: java.io.IOException) {
             throw Failure("$step could not reach MyAnimeList.")

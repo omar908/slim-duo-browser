@@ -10,6 +10,7 @@ import java.io.IOException
 
 /** Tenrai's public catalog uses MyAnimeList identifiers. */
 internal class TenraiTrackerCatalog(private val http: OkHttpClient) : TrackerCatalog {
+    private val transport = TrackerApiTransport(http)
     override fun search(query: CatalogQuery, page: Int): TrackerCatalog.Page {
         val url = "$BASE_URL/anime".toHttpUrl().newBuilder()
             .addQueryParameter("page", page.toString())
@@ -98,11 +99,11 @@ internal class TenraiTrackerCatalog(private val http: OkHttpClient) : TrackerCat
 
     private fun read(url: okhttp3.HttpUrl): JSONObject {
         try {
-            http.newCall(Request.Builder().url(url).get().build()).execute().use { response ->
+            return transport.execute(Request.Builder().url(url).get().build()) { response ->
                 if (!response.isSuccessful) throw TrackerCatalog.Failure("Catalog unavailable (HTTP ${response.code}).")
                 val source = response.body?.source() ?: throw TrackerCatalog.Failure("Catalog returned an empty response.")
                 if (source.request(2 * 1024 * 1024L + 1)) throw TrackerCatalog.Failure("Catalog response is too large.")
-                return JSONObject(source.readUtf8())
+                JSONObject(source.readUtf8())
             }
         } catch (_: IOException) {
             throw TrackerCatalog.Failure("Could not reach the catalog.")
