@@ -37,7 +37,13 @@ internal object MyAnimeListTracker {
         val listEntries: List<TrackedAnime> = emptyList(),
         val loadedList: Boolean = false,
         val nextOffset: Int? = null,
+        val listRevision: Int = 0,
+        val listPageIds: List<Int> = emptyList(),
         val searchResults: List<TrackedAnime>? = null,
+        val searchQuery: String? = null,
+        val searchNextOffset: Int? = null,
+        val searchRevision: Int = 0,
+        val searchPageIds: List<Int> = emptyList(),
         val season: AnimeSeason? = null,
         val seasonal: List<TrackedAnime> = emptyList(),
         val details: TrackedAnime? = null,
@@ -160,9 +166,23 @@ internal object MyAnimeListTracker {
         val text = query.trim().take(64)
         if (text.isEmpty()) return
         runRequest { state ->
-            val entries = authenticated { token -> api.search(token, text).entries }
-            state.withCachedListStatuses(entries).copy(searchResults = entries)
+            readSearch(state, text, 0)
         }
+    }
+
+    fun loadMoreSearch() {
+        val state = updates.value
+        val query = state.searchQuery ?: return
+        val offset = state.searchNextOffset ?: return
+        runRequest { readSearch(it, query, offset) }
+    }
+
+    private fun readSearch(state: State, query: String, offset: Int): State {
+        val page = authenticated { token -> api.search(token, query, offset) }
+        val entries = if (offset == 0) page.entries else (state.searchResults.orEmpty() + page.entries).distinctBy { it.id }
+        return state.withCachedListStatuses(page.entries).copy(searchResults = entries,
+            searchQuery = query, searchNextOffset = page.nextOffset, searchPageIds = page.entries.map { it.id },
+            searchRevision = state.searchRevision + if (offset == 0) 1 else 0)
     }
 
     fun discover(season: AnimeSeason) = runRequest { state ->
@@ -174,14 +194,14 @@ internal object MyAnimeListTracker {
         val state = updates.value
         if (state.busy) return
         val previous = state.catalog(scope, query.kind)
-        val pending = if (page == 1) CatalogState(query = query) else previous.copy(failure = null)
+        val pending = if (page == 1) CatalogState(query = query, revision = previous.revision + 1) else previous.copy(failure = null)
         updates.value = state.withCatalog(scope, query.kind, pending)
         runRequest {
             try {
                 val result = catalog.search(query, page)
                 val entries = if (page == 1) result.entries else
                     (previous.entries.orEmpty() + result.entries).distinctBy { anime -> anime.id }
-                it.withCatalog(scope, query.kind, pending.copy(entries = entries, nextPage = result.next))
+                it.withCatalog(scope, query.kind, pending.copy(entries = entries, nextPage = result.next, pageIds = result.entries.map { anime -> anime.id }))
             } catch (failure: TrackerCatalog.Failure) {
                 it.withCatalog(scope, query.kind, pending.copy(failure = failure.message))
             }
@@ -280,7 +300,8 @@ internal object MyAnimeListTracker {
         val page = authenticated { token -> api.listEntries(token, state.listStatus, offset) }
         val entries = if (offset == 0) page.entries else (state.listEntries + page.entries).distinctBy { it.id }
         return state.withCachedListStatuses(page.entries)
-            .copy(listEntries = entries, nextOffset = page.nextOffset, loadedList = true)
+            .copy(listEntries = entries, nextOffset = page.nextOffset, loadedList = true, listPageIds = page.entries.map { it.id },
+                listRevision = state.listRevision + if (offset == 0) 1 else 0)
     }
 
     private fun State.withCachedListStatuses(entries: List<TrackedAnime>): State =
@@ -421,8 +442,8 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
             addQueryParameter("sort", "list_updated_at")
         }
 
-    fun search(token: String, query: String): Page =
-        list(token, "Search", "anime", 0, "my_list_status,$TITLE_FIELDS") {
+    fun search(token: String, query: String, offset: Int = 0): Page =
+        list(token, "Search", "anime", offset, "my_list_status,$TITLE_FIELDS") {
             addQueryParameter("q", query)
         }
 

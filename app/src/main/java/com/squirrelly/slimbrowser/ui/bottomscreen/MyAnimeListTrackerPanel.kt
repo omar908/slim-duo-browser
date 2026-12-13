@@ -386,6 +386,34 @@ private fun TrackerBody(
             else state.seasonal.filter { genre == null || genre in it.genres }
     }
 
+    val nextCursor = when {
+        publicResults -> source.nextPage?.toString()
+        tab == TrackerTab.WATCHING -> state.nextOffset?.toString()
+        tab == TrackerTab.SEARCH -> state.searchNextOffset?.toString()
+        else -> null
+    }
+    val pageSource = "${state.account}:" + when {
+        publicResults -> "$scope:${source.query}:${source.revision}"
+        tab == TrackerTab.WATCHING -> "list:${state.listStatus}:${state.listRevision}"
+        else -> "search:${state.searchQuery}:${state.searchRevision}"
+    }
+    val pageFailure = state.error != null || publicResults && source.failure != null
+    fun loadNextPage() {
+        when {
+            publicResults -> MyAnimeListTracker.loadMoreCatalog(scope, navigation.searchKind)
+            tab == TrackerTab.WATCHING -> MyAnimeListTracker.loadMore()
+            tab == TrackerTab.SEARCH -> MyAnimeListTracker.loadMoreSearch()
+            else -> Unit
+        }
+    }
+    val latestPageIds = when {
+        publicResults -> source.pageIds
+        tab == TrackerTab.WATCHING -> state.listPageIds
+        else -> state.searchPageIds
+    }
+    TrackerAutoPagination(scroll, nextCursor?.let { TrackerPageRequest(pageSource, it, trackerPrefetchIds(latestPageIds)) },
+        state.busy, pageFailure, ::loadNextPage)
+
     fun reloadBrowse() {
         uiScope.launch { scroll.scrollToItem(0) }
         MyAnimeListTracker.searchCatalog(navigation.browseQuery(), scope = CatalogScope.BROWSE)
@@ -594,15 +622,10 @@ private fun TrackerBody(
                 MyAnimeListTracker.details(anime.id)
             }
         }
-        if (tab == TrackerTab.WATCHING && state.nextOffset != null) item(key = "more") {
-            ModuleButton(enabled = !state.busy, onClick = MyAnimeListTracker::loadMore) {
-                Text(stringResource(R.string.shortcut_tracker_more))
+        if (nextCursor != null && pageFailure && !(publicResults && source.failure != null)) item(key = "page_retry") {
+            ModuleButton(enabled = !state.busy, onClick = ::loadNextPage) {
+                Text(stringResource(R.string.tracker_catalog_retry))
             }
-        }
-        if (publicResults && source.nextPage != null && source.failure == null) item(key = "catalog_more") {
-            ModuleButton(enabled = !state.busy, onClick = {
-                MyAnimeListTracker.loadMoreCatalog(scope, navigation.searchKind)
-            }) { Text(stringResource(R.string.shortcut_tracker_more)) }
         }
     }
 }

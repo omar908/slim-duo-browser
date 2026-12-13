@@ -21,6 +21,23 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [33])
 class MyAnimeListProbeTest {
+    @Test fun titleSearchHonorsNextOffsetAndKeepsMembershipOnEachPage() {
+        val requests=mutableListOf<Request>()
+        val api=MyAnimeListApi(OkHttpClient.Builder().addInterceptor { chain ->
+            requests.add(chain.request())
+            val next=if(requests.size==1) "\"paging\":{\"next\":\"https://api.myanimelist.net/v2/anime?offset=25\"}," else ""
+            val body="""{$next"data":[{"node":{"id":${requests.size},"title":"Show","my_list_status":{"status":"watching","num_episodes_watched":3}}}]}"""
+            Response.Builder().request(chain.request()).protocol(Protocol.HTTP_1_1).code(200).message("OK").body(body.toResponseBody()).build()
+        }.build())
+        val first=api.search("token","Title")
+        val second=api.search("token","Title",first.nextOffset!!)
+        assertEquals(listOf("0","25"),requests.map{it.url.queryParameter("offset")})
+        assertTrue(requests.all{it.url.queryParameter("q")=="Title"})
+        assertEquals(25,first.nextOffset);assertEquals(null,second.nextOffset)
+        assertEquals("watching",second.entries.single().status)
+        assertEquals(3,second.entries.single().watched)
+    }
+
     @Test fun openingARelationshipLoadsItsOwnMembershipAndOnlyExplicitAddWrites() {
         val requests = mutableListOf<Request>()
         val responses = listOf(

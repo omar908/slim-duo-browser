@@ -54,8 +54,8 @@ Pixel: the normal Browse module remains second-display-only. Verify its existing
 availability notice and unchanged main-browser navigation; the emulator fixture
 exercises the lower navigation at narrow widths independently of that restriction.
 
-Automatic Tracker pagination, list caching, and declarative module packages are
-separate future work and are unchanged here.
+Automatic Tracker pagination is documented in [Tracker automatic pagination](tracker_auto_pagination.md).
+Persistent list caching and declarative module packages remain separate work.
 
 ## Shared address editor
 
