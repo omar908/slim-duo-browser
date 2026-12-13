@@ -93,3 +93,7 @@ release APK assembled successfully. Native Android text-rendering coverage check
 two-line wrapping/ellipsis, reserved title height, full names in the popup, and
 uncapped details. Shared action tests verify paired geometry, disabled Info in
 details, and narrow episode editor space in Full and Minimal mode.
+
+The later compact outlined Update/Cancel affordance is described in
+[browser_quick_actions_tracker_retries.md](browser_quick_actions_tracker_retries.md).
+It reuses the full progress row as the single expand/cancel target.

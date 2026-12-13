@@ -191,6 +191,17 @@
                         android:selectAllOnFocus="true" />
 
                     <ImageButton
+                        android:id="@+id/btnCopyUrl"
+                        android:layout_width="32dp"
+                        android:layout_height="40dp"
+                        android:src="@drawable/ic_copy"
+                        android:padding="8dp"
+                        android:scaleType="fitCenter"
+                        android:background="?attr/selectableItemBackgroundBorderless"
+                        app:tint="#A0FFFFFF"
+                        android:contentDescription="@string/copy_current_url" />
+
+                    <ImageButton
                         android:id="@+id/btnClear"
                         android:layout_width="32dp"
                         android:layout_height="32dp"

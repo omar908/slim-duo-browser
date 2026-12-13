@@ -179,6 +179,15 @@ internal class BrowseModule(
         val close = button(R.string.bottom_screen_browse_close_icon) { closePage() }.apply {
             contentDescription = context.getString(R.string.bottom_screen_browse_close)
         }
+        val pageActions = button(R.string.browse_page_actions_icon) {
+            val captured = page
+            val current = currentPage()
+            val isCurrent = { browser === view && view.isAttachedToWindow && view.isShown && page == captured }
+            if (current != null && isCurrent()) linkActions(current.second, null, view, isCurrent)
+        }.apply {
+            id = R.id.browsePageActions
+            contentDescription = context.getString(R.string.browse_page_actions)
+        }
         var queuedUrl: String? = null
         val queued = button(R.string.bottom_screen_browse_queued) { queuedUrl?.let(::open) }.apply {
             visibility = View.GONE
@@ -203,6 +212,7 @@ internal class BrowseModule(
             forward.isEnabled = view.canGoForward()
             val hasPage = url?.toHttpUrlOrNull() != null
             close.isEnabled = hasPage
+            pageActions.isEnabled = hasPage
             view.visibility = if (hasPage) View.VISIBLE else View.GONE
             landing.visibility = if (hasPage) View.GONE else View.VISIBLE
         }
@@ -279,6 +289,7 @@ internal class BrowseModule(
                 addView(forward)
                 addView(address, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
                 addView(go)
+                addView(pageActions)
                 addView(close)
             })
             addView(LinearLayout(themed).apply {

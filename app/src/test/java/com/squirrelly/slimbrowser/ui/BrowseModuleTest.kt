@@ -28,7 +28,7 @@ import org.robolectric.annotation.Config
 @Config(sdk = [33])
 class BrowseModuleTest {
     @Test fun handoffLoadsOnlyTheRetainedLowerWebView() {
-        val controller = Robolectric.buildActivity(Activity::class.java).setup()
+        val controller = Robolectric.buildActivity(Activity::class.java).setup().visible()
         val activity = controller.get()
         val context = androidx.appcompat.view.ContextThemeWrapper(activity, R.style.Theme_SlimBrowser)
         val profile = PrivacyProfile(activity.getSharedPreferences("browse-test", Context.MODE_PRIVATE), false)
@@ -40,7 +40,11 @@ class BrowseModuleTest {
         val icons = ShortcutStore(context)
         var openedShortcuts = 0
         var returnedTo: String? = null
+        var actionUrl: String? = null
+        var actionText: String? = "unset"
+        var actionStillCurrent: (() -> Boolean)? = null
         val browse = BrowseModule(profile, "Browser test", scope, {},
+            linkActions = { url, text, _, current -> actionUrl = url; actionText = text; actionStillCurrent = current },
             visit = { url, _ -> visits.add(url) },
             cacheIcon = icons::cacheIcon,
             openShortcuts = { openedShortcuts++ },
@@ -56,7 +60,7 @@ class BrowseModuleTest {
             override val page = MutableLiveData(BrowserPageState())
             override fun openUrl(url: String) = error("Browse must not navigate the top screen")
         }
-        fun newHost(selected: String) = BottomScreenModuleHost(context, owner, listOf(home, browse), services, selected) {}
+        fun newHost(selected: String) = BottomScreenModuleHost(context, owner, listOf(home, browse), services, selected) {}.also { activity.setContentView(it) }
         var host = newHost(home.id)
         try {
             val url = "https://example.com/lower"
@@ -83,7 +87,17 @@ class BrowseModuleTest {
             lower.webViewClient.doUpdateVisitedHistory(lower, url, true)
             assertEquals(listOf(url), visits)
             lower.scrollTo(0, 180)
+            lower.webViewClient.onPageFinished(lower, url)
+            val pageActions = host.findViewById<View>(R.id.browsePageActions)
+            assertTrue(pageActions.isEnabled)
+            pageActions.performClick()
+            assertEquals(url, actionUrl)
+            assertNull("A current page has no literal link label", actionText)
+            assertTrue(actionStillCurrent!!.invoke())
+            assertEquals(url, lower.url)
+            assertEquals(180, lower.scrollY)
             assertTrue(host.selectModule(home.id))
+            assertFalse("Dismissed-page actions must not remain valid", actionStillCurrent!!.invoke())
             assertTrue(host.selectModule(browse.id))
             assertSame(lower, webView())
             assertEquals(url, lower.url)
@@ -95,12 +109,13 @@ class BrowseModuleTest {
             assertEquals(url, lower.url)
             assertEquals(180, lower.scrollY)
             val toolbar = browseLayout().getChildAt(0) as ViewGroup
-            val close = toolbar.getChildAt(4)
+            val close = toolbar.getChildAt(5)
             lower.webViewClient.onPageFinished(lower, url)
             assertTrue(close.isEnabled)
             close.performClick()
             assertNotSame(lower, webView())
             assertNull(webView().url)
+            assertFalse(host.findViewById<View>(R.id.browsePageActions).isEnabled)
             assertFalse(webView().canGoBack())
             returnedTo = null
             returnButton().performClick()

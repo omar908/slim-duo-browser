@@ -3,6 +3,7 @@ package com.squirrelly.slimbrowser.ui.bottomscreen
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.items
@@ -843,6 +844,7 @@ internal fun TrackerEntry(anime: TrackedAnime, full: Boolean, busy: Boolean, dra
 }
 
 @Composable
+@OptIn(ExperimentalLayoutApi::class)
 private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDraft?, setDraft: (EpisodeDraft) -> Unit, collapsible: Boolean = false, expansion: MutableState<Boolean>) {
     val anchor = LocalView.current
     val saved = anime.watched.toString()
@@ -861,16 +863,26 @@ private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDr
     val progress = if (anime.total > 0) stringResource(R.string.shortcut_tracker_progress_total, anime.watched, anime.total)
         else stringResource(R.string.shortcut_tracker_progress, anime.watched)
     val updateLabel = stringResource(R.string.tracker_update_episode_description)
-    if (collapsible && !expanded) {
+    if (collapsible) {
         val pending = if (text != saved) " (${text.ifEmpty { "?" }}${if (diff != null && diff != 0) ", ${if (diff > 0) "+$diff" else "−${-diff}"}" else ""})" else ""
-        Text("$progress$pending · ${stringResource(R.string.tracker_update_episodes)}",
-            modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-                .clickable(enabled = !busy) { expanded = true }.padding(horizontal = 8.dp, vertical = 8.dp)
-                .semantics { contentDescription = updateLabel },
-            style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
-        return
-    }
-    Text(progress)
+        val actionLabel = if (expanded) stringResource(android.R.string.cancel) else stringResource(R.string.tracker_update_episodes)
+        FlowRow(modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            .clickable(enabled = !busy, role = androidx.compose.ui.semantics.Role.Button) {
+                if (expanded) {
+                    focus.clearFocus()
+                    stage(TextFieldValue(saved, TextRange(saved.length)))
+                }
+                expanded = !expanded
+            }.padding(horizontal = 8.dp, vertical = 8.dp)
+            .semantics { contentDescription = if (expanded) actionLabel else updateLabel },
+            horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            Text("$progress$pending", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary)
+            Text(actionLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary,
+                modifier = Modifier.border(1.dp, MaterialTheme.colorScheme.primary,
+                    androidx.compose.foundation.shape.RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp))
+        }
+        if (!expanded) return
+    } else Text(progress)
     val decrease = stringResource(R.string.tracker_decrease_episode)
     val increase = stringResource(R.string.tracker_increase_episode)
     val countLabel = stringResource(R.string.tracker_count)
@@ -921,11 +933,6 @@ private fun EpisodeControls(anime: TrackedAnime, busy: Boolean, draft: EpisodeDr
             }
         }
     }
-    if (collapsible) ModuleButton(enabled = !busy, onClick = {
-        focus.clearFocus()
-        stage(TextFieldValue(saved, TextRange(saved.length)))
-        expanded = false
-    }) { Text(stringResource(android.R.string.cancel)) }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 8.dp)) {
         val narrow = maxWidth < 176.dp
         if (maxWidth >= 288.dp) {
