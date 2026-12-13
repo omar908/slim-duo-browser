@@ -23,7 +23,8 @@ internal enum class ShortcutKind { PAGE, SEARCH }
 
 internal data class SavedShortcut(
     val id: String, val title: String, val url: String, val pinned: Boolean = false,
-    val kind: ShortcutKind = ShortcutKind.PAGE
+    val kind: ShortcutKind = ShortcutKind.PAGE,
+    val sourceCollectionId: String? = null, val sourceEntryId: String? = null
 )
 
 internal fun shortcutSearchUrl(template: String, input: String): String? {
@@ -43,12 +44,22 @@ internal class ShortcutStore(context: Context, private val scope: CoroutineScope
     private val prefs = context.getSharedPreferences("page_shortcuts", Context.MODE_PRIVATE)
     private val entries = MutableStateFlow(readEntries())
     val shortcuts = entries.asStateFlow()
+    val collectionId: String get() = prefs.getString("collection_id", null) ?: UUID.randomUUID().toString().also {
+        check(prefs.edit().putString("collection_id", it).commit()) { "Could not save collection ID." }
+    }
+    fun previewImport(collection: ShortcutCollection) = ShortcutJson.plan(entries.value, collection, collectionId)
+    @Synchronized fun importCollection(collection: ShortcutCollection): ShortcutImportPlan {
+        val plan = previewImport(collection)
+        val additions = plan.additions.map { ShortcutJson.imported(it, collection.id) }
+        check(write(entries.value + additions, durable = true)) { "Could not save imported shortcuts." }
+        return plan
+    }
     private val icons = LruCache<SiteKey, Bitmap>(ICON_LIMIT)
     private val iconDirectory = File(context.cacheDir, "shortcut-icons")
     private val iconChanges = MutableStateFlow(0)
     val iconRevision = iconChanges.asStateFlow()
 
-    fun save(id: String?, title: String, url: String, kind: ShortcutKind = ShortcutKind.PAGE): Boolean {
+    @Synchronized fun save(id: String?, title: String, url: String, kind: ShortcutKind = ShortcutKind.PAGE): Boolean {
         val cleanUrl = url.trim()
         val candidate = if (kind == ShortcutKind.SEARCH) shortcutSearchUrl(cleanUrl, "preview") ?: return false else cleanUrl
         val parsed = candidate.toHttpUrlOrNull() ?: return false
@@ -63,10 +74,10 @@ internal class ShortcutStore(context: Context, private val scope: CoroutineScope
         return true
     }
 
-    fun togglePinned(id: String) = write(entries.value.map { if (it.id == id) it.copy(pinned = !it.pinned) else it })
-    fun delete(id: String) = write(entries.value.filterNot { it.id == id })
+    @Synchronized fun togglePinned(id: String) { write(entries.value.map { if (it.id == id) it.copy(pinned = !it.pinned) else it }) }
+    @Synchronized fun delete(id: String) { write(entries.value.filterNot { it.id == id }) }
 
-    fun move(origin: String, target: String) {
+    @Synchronized fun move(origin: String, target: String) {
         val current = entries.value
         val source = current.firstOrNull { it.id == origin } ?: return
         val byId = current.associateBy { it.id }
@@ -138,7 +149,8 @@ internal class ShortcutStore(context: Context, private val scope: CoroutineScope
             json.getJSONObject(index).let {
                 val kind = ShortcutKind.entries.firstOrNull { kind -> kind.name == it.optString("kind") }
                     ?: ShortcutKind.PAGE
-                SavedShortcut(it.getString("id"), it.getString("title"), it.getString("url"), it.optBoolean("pinned"), kind)
+                SavedShortcut(it.getString("id"), it.getString("title"), it.getString("url"), it.optBoolean("pinned"), kind,
+                    it.optString("sourceCollectionId").takeIf(String::isNotBlank), it.optString("sourceEntryId").takeIf(String::isNotBlank))
             }
         }.filter {
             if (it.kind == ShortcutKind.SEARCH) shortcutSearchUrl(it.url, "preview") != null
@@ -146,14 +158,17 @@ internal class ShortcutStore(context: Context, private val scope: CoroutineScope
         }
     }.getOrDefault(emptyList())
 
-    private fun write(updated: List<SavedShortcut>) {
+    private fun write(updated: List<SavedShortcut>, durable: Boolean = false): Boolean {
         val json = JSONArray()
         updated.forEach {
             json.put(JSONObject().put("id", it.id).put("title", it.title)
-                .put("url", it.url).put("pinned", it.pinned).put("kind", it.kind.name))
+                .put("url", it.url).put("pinned", it.pinned).put("kind", it.kind.name)
+                .put("sourceCollectionId", it.sourceCollectionId).put("sourceEntryId", it.sourceEntryId))
         }
-        prefs.edit().putString("entries", json.toString()).apply()
+        val edit = prefs.edit().putString("entries", json.toString())
+        if (durable) { if (!edit.commit()) return false } else edit.apply()
         entries.value = updated
+        return true
     }
 
     private companion object {

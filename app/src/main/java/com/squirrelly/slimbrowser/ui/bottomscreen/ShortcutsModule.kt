@@ -8,6 +8,7 @@ import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.*
@@ -37,7 +38,8 @@ internal class ShortcutsModule(
     private val incognito: Boolean,
     private val currentPage: () -> Pair<String, String>,
     private val lowerPage: () -> Pair<String, String>?,
-    private val savedStateOwner: SavedStateRegistryOwner
+    private val savedStateOwner: SavedStateRegistryOwner,
+    private val documents: ShortcutDocuments? = null
 ) : BottomScreenModule {
     override val id = ID
     override val titleRes = R.string.shortcut_title
@@ -51,7 +53,7 @@ internal class ShortcutsModule(
         navigation.createSearchRequested = false
         return moduleComposeView(context, id, lifecycleOwner, savedStateOwner) {
             if (incognito) Text(stringResource(R.string.shortcut_incognito), Modifier.padding(16.dp))
-            else ShortcutGrid(store(), currentPage, lowerPage, services, navigation, createSearch)
+            else ShortcutGrid(store(), currentPage, lowerPage, services, navigation, createSearch, documents)
         }
     }
 
@@ -78,11 +80,13 @@ private data class ShortcutSearch(
 @Composable
 private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, String>,
                          lowerPage: () -> Pair<String, String>?, services: BottomScreenServices,
-                         navigation: ShortcutNavigationState, initialCreateSearch: Boolean) {
+                         navigation: ShortcutNavigationState, initialCreateSearch: Boolean, documents: ShortcutDocuments?) {
     val shortcuts by store.shortcuts.collectAsState()
     val context = LocalContext.current
     val anchor = LocalView.current
     val icons by store.iconRevision.collectAsState()
+    val transfer = documents?.transfer?.ui?.collectAsState()?.value ?: ShortcutTransferUi()
+    var templateEditor by remember { mutableStateOf<ModuleInlineEditText?>(null) }
     var draft by remember { mutableStateOf<ShortcutDraft?>(if (initialCreateSearch) ShortcutDraft(null,"","",ShortcutKind.SEARCH) else null) }
     var kind by remember { mutableStateOf(if (initialCreateSearch) ShortcutKind.SEARCH else ShortcutKind.PAGE) }
     val reorder = remember(kind) { TileReorderState() }
@@ -123,7 +127,33 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
         val edit = draft
         val query = search
         val removing = delete
-        if (removing != null) {
+        transfer.notice?.let { Text(stringResource(it)) }
+        transfer.imported?.let { Text(stringResource(R.string.shortcut_file_imported, it)) }
+        val preview = transfer.preview
+        if (transfer.busy) {
+            LinearProgressIndicator(Modifier.fillMaxWidth())
+            Text(stringResource(R.string.shortcut_file_busy))
+        } else if (preview != null) {
+            val plan = store.previewImport(preview)
+            Text(stringResource(R.string.shortcut_import_preview), style = MaterialTheme.typography.titleMedium)
+            Text(preview.name)
+            Text(stringResource(R.string.shortcut_import_counts, plan.additions.size, plan.duplicates, plan.conflicts, plan.invalid))
+            Text(stringResource(R.string.shortcut_import_explanation), style = MaterialTheme.typography.bodySmall)
+            ModuleScrollableList(Modifier.weight(1f)) {
+                items(plan.additions, key = { it.id }) { item ->
+                    Column(Modifier.padding(vertical = 6.dp)) {
+                        Text(item.title)
+                        Text("${item.kind.name} · ${item.url}", style = MaterialTheme.typography.bodySmall)
+                    }
+                }
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                ModuleButton(onClick = { documents?.transfer?.cancel() }) { Text(stringResource(android.R.string.cancel)) }
+                ModuleButton(enabled = plan.additions.isNotEmpty(), onClick = { documents?.transfer?.confirm(store) }) {
+                    Text(stringResource(R.string.shortcut_import_confirm))
+                }
+            }
+        } else if (removing != null) {
             val title = if (removing.pinned) R.string.shortcut_delete_pinned_confirm else R.string.shortcut_delete_confirm
             Text(stringResource(title), style = MaterialTheme.typography.titleMedium)
             Text(removing.title)
@@ -154,14 +184,10 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 if (pastedTarget != null) submit(pastedTarget)
                 else search = query.copy(query = TextFieldValue(text, TextRange(text.length)), clipboardEmpty = false)
             }
-            OutlinedTextField(query.query, idleAwareTextChange { search = query.copy(query = it, clipboardEmpty = false) },
-                label = { Text(stringResource(R.string.shortcut_query)) }, singleLine = true,
-                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                keyboardActions = KeyboardActions(onSearch = { target?.let(::submit) }),
-                supportingText = if (query.clipboardEmpty) {
-                    { Text(stringResource(R.string.shortcut_clipboard_empty)) }
-                } else null,
-                modifier = Modifier.fillMaxWidth())
+            ModuleTextField(query.query, idleAwareTextChange { search = query.copy(query = it, clipboardEmpty = false) },
+                label = stringResource(R.string.shortcut_query), imeAction = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH,
+                onSubmit = { typed -> shortcutSearchUrl(query.shortcut.url, typed)?.let(::submit) }, modifier = Modifier.fillMaxWidth())
+            if (query.clipboardEmpty) Text(stringResource(R.string.shortcut_clipboard_empty))
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModuleButton(onClick = { paste(false) }) { Text(stringResource(R.string.shortcut_paste)) }
                 if (!query.linkActions) {
@@ -176,17 +202,28 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
             }
         } else if (edit != null) {
             val isSearch = edit.kind == ShortcutKind.SEARCH
-            OutlinedTextField(edit.title, idleAwareTextChange { draft = edit.copy(title = it) },
-                label = { Text(stringResource(R.string.shortcut_name)) }, singleLine = true, modifier = Modifier.fillMaxWidth())
-            OutlinedTextField(edit.url, idleAwareTextChange { draft = edit.copy(url = it); invalidUrl = false },
-                label = { Text(stringResource(if (isSearch) R.string.shortcut_template else R.string.shortcut_url)) },
-                singleLine = true, isError = invalidUrl,
-                supportingText = when {
-                    isSearch -> ({ Text(stringResource(R.string.shortcut_template_help)) })
-                    invalidUrl -> ({ Text(stringResource(R.string.shortcut_invalid_url)) })
-                    else -> null
-                },
-                modifier = Modifier.fillMaxWidth())
+            ModuleScrollableList(Modifier.weight(1f).fillMaxWidth()) { item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Text(stringResource(R.string.shortcut_name), style = MaterialTheme.typography.labelMedium)
+            ModuleTextField(edit.title, idleAwareTextChange { draft = edit.copy(title = it) },
+                label = stringResource(R.string.shortcut_name), modifier = Modifier.fillMaxWidth())
+            Text(stringResource(if (isSearch) R.string.shortcut_template else R.string.shortcut_url), style = MaterialTheme.typography.labelMedium)
+            ModuleTextField(edit.url, idleAwareTextChange { draft = edit.copy(url = it); invalidUrl = false },
+                label = stringResource(if (isSearch) R.string.shortcut_template else R.string.shortcut_url),
+                inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI,
+                editorReady = { templateEditor = it }, modifier = Modifier.fillMaxWidth())
+            if (isSearch) {
+                Text(stringResource(R.string.shortcut_template_help), style = MaterialTheme.typography.bodySmall)
+                FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    ModuleButton(enabled = !edit.url.text.contains("{query}"), onClick = { templateEditor?.insertQuery() }) {
+                        Text(stringResource(R.string.shortcut_insert_query))
+                    }
+                    ModuleButton(onClick = { showShortcutTemplateEditor(anchor, edit.url) {
+                        draft = edit.copy(url = it); invalidUrl = false
+                    } }) { Text(stringResource(R.string.shortcut_expand_template)) }
+                }
+            }
+            if (invalidUrl) Text(stringResource(R.string.shortcut_invalid_url), color = MaterialTheme.colorScheme.error)
+            } } }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 ModuleButton(onClick = { draft = null; invalidUrl = false }) { Text(stringResource(android.R.string.cancel)) }
                 ModuleButton(onClick = {
@@ -222,6 +259,10 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                     }
                 }
                 TileReorderButton(reorder, enabled = groupSizes.values.any { it >= 2 })
+                if (!reorder.editing && documents != null) {
+                    ModuleButton(onClick = documents::importFile) { Text(stringResource(R.string.shortcut_import_json)) }
+                    ModuleButton(onClick = documents::exportFile) { Text(stringResource(R.string.shortcut_export_json)) }
+                }
             }
             TileReorderHint(reorder)
             if (visible.isEmpty()) Text(stringResource(if (kind == ShortcutKind.PAGE) R.string.shortcut_empty
