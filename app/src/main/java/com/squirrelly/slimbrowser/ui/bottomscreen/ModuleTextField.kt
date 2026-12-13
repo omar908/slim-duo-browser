@@ -10,6 +10,14 @@ import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import androidx.appcompat.widget.AppCompatEditText
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Alignment
+import androidx.compose.material3.Icon
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import com.squirrelly.slimbrowser.R
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberUpdatedState
@@ -74,6 +82,7 @@ internal fun ModuleTextField(
     gravity: Int = Gravity.CENTER_VERTICAL or Gravity.START,
     maxLength: Int? = null,
     isError: Boolean = false,
+    clearable: Boolean = false,
     factory: (Context) -> ModuleInlineEditText = ::ModuleInlineEditText,
     editorReady: (ModuleInlineEditText) -> Unit = {},
     onSubmit: (String) -> Unit = {}
@@ -83,8 +92,11 @@ internal fun ModuleTextField(
     val ready = rememberUpdatedState(editorReady)
     val requestedAction = rememberUpdatedState(imeAction)
     val colors = MaterialTheme.colorScheme
-    AndroidView(modifier = modifier.height(56.dp), factory = { context ->
+    val editor = androidx.compose.runtime.remember { arrayOfNulls<ModuleInlineEditText>(1) }
+    Box(modifier = modifier.height(56.dp)) {
+    AndroidView(modifier = Modifier.fillMaxSize(), factory = { context ->
         factory(context).apply {
+            editor[0] = this
             doAfterTextChanged { updated ->
                 if (!applyingValue) change.value(TextFieldValue(updated.toString(),
                     TextRange(selectionStart.coerceAtLeast(0), selectionEnd.coerceAtLeast(0))))
@@ -111,9 +123,17 @@ internal fun ModuleTextField(
         input.imeOptions = imeAction or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
         input.setTextColor((if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)).toArgb())
         input.setOutline((if (isError) colors.error else colors.outline).toArgb())
+        val padding = (12 * input.resources.displayMetrics.density).toInt()
+        input.setPadding(padding, 0, if (clearable) (48 * input.resources.displayMetrics.density).toInt() else padding, 0)
         input.applyValue(value)
         ready.value(input)
     })
+    if (clearable && value.text.isNotEmpty()) Box(Modifier.align(Alignment.CenterEnd)) {
+        ModuleIconButton(stringResource(R.string.module_clear_text), enabled = enabled, onClick = {
+            editor[0]?.let { input -> input.text?.clear(); input.requestFocus() }
+        }) { Icon(painterResource(R.drawable.ic_close), null, Modifier.size(24.dp)) }
+    }
+    }
 }
 
 internal fun insertShortcutQuery(value: TextFieldValue): TextFieldValue? {

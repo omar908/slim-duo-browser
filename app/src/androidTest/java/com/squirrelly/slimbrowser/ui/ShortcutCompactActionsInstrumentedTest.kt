@@ -72,6 +72,7 @@ class ShortcutCompactActionsInstrumentedTest {
         fun actionText(label:String,role:Role?=null):SemanticsNode=snapshot().single{node->
             node.config.getOrNull(SemanticsActions.OnClick)!=null && (role==null||node.config.getOrNull(SemanticsProperties.Role)==role) &&
                 (node.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label)==true||node.config.getOrNull(SemanticsProperties.Text)?.any{it.text==label}==true)}
+        fun containsAction(id:Int)=snapshot().any{it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(activity.getString(id))==true}
         fun click(id:Int,role:Role?=null){val node=action(id,role);main{node.config[SemanticsActions.OnClick].action!!.invoke()}}
         fun field(id:Int):ModuleInlineEditText {settle();lateinit var result:ModuleInlineEditText;main{result=views(host).filterIsInstance<ModuleInlineEditText>().single{it.contentDescription==activity.getString(id)}};return result}
         fun contains(id:Int)=snapshot().any{it.config.getOrNull(SemanticsProperties.Text)?.any{t->t.text==activity.getString(id)}==true}
@@ -110,6 +111,7 @@ class ShortcutCompactActionsInstrumentedTest {
         val f=Fixture()
         try {
             f.click(R.string.shortcut_search_tab,Role.Tab);f.openSearch()
+            assertFalse(f.containsAction(R.string.module_clear_text))
             val paste=f.action(R.string.shortcut_paste,Role.Button)
             assertNotNull(paste.config.getOrNull(SemanticsActions.OnLongClick))
             val input=f.field(R.string.shortcut_query)
@@ -128,6 +130,12 @@ class ShortcutCompactActionsInstrumentedTest {
             f.clipboard("  Naruto & 日本語  ");f.click(R.string.shortcut_paste,Role.Button)
             val query=f.field(R.string.shortcut_query)
             main{assertEquals("Naruto & 日本語",query.text.toString());assertTrue(f.opened.isEmpty())}
+            f.click(R.string.module_clear_text,Role.Button)
+            main{assertEquals("",query.text.toString());assertTrue(f.opened.isEmpty())}
+            assertFalse(f.containsAction(R.string.module_clear_text))
+            assertTrue(f.action(R.string.shortcut_search_tab,Role.Button).config.contains(SemanticsProperties.Disabled))
+            f.click(R.string.shortcut_paste,Role.Button)
+            assertTrue(f.containsAction(R.string.module_clear_text))
             f.click(R.string.shortcut_search_tab,Role.Button)
             main{assertEquals("Naruto & 日本語",f.opened.last().toHttpUrl().queryParameter("q"))}
             f.openSearch();f.clipboard("Bleach");f.click(R.string.shortcut_paste_and_search,Role.Button)

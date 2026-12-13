@@ -21,11 +21,11 @@ import org.robolectric.annotation.Config
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[33])
 class BrowseNavigationTest {
-    private fun fixture(test:(ComponentActivity,BrowseModule,View)->Unit) {
+    private fun fixture(incognito:Boolean=false, test:(ComponentActivity,BrowseModule,View)->Unit) {
         val controller=Robolectric.buildActivity(ComponentActivity::class.java).setup().visible()
         val activity=controller.get()
         val scope=CoroutineScope(SupervisorJob()+Dispatchers.Unconfined)
-        val browse=BrowseModule(PrivacyProfile(activity.getSharedPreferences("browse-nav-fixture",0),false),"fixture",scope,{}){_,_->null}
+        val browse=BrowseModule(PrivacyProfile(activity.getSharedPreferences("browse-nav-fixture",0),incognito),"fixture",scope,{}){_,_->null}
         try {
             val root=browse.createView(activity,FrameLayout(activity),activity,object:BottomScreenServices {
                 override val page=MutableLiveData(BrowserPageState())
@@ -78,4 +78,25 @@ class BrowseNavigationTest {
         assertEquals(1,chip.maxLines)
         assertEquals(activity.getString(R.string.bottom_screen_browse_return_source,activity.getString(R.string.tracker_module_title)),chip.contentDescription)
     }
-}
+    @Test fun addressUsesSharedInlineEditorAndGoStillNavigates() = fixture { _,_,root ->
+        val address=root.findViewById<ModuleInlineEditText>(R.id.browseAddress)
+        val info=android.view.inputmethod.EditorInfo()
+        assertNotNull(address.onCreateInputConnection(info))
+        assertEquals(android.view.inputmethod.EditorInfo.IME_ACTION_GO,info.imeOptions and android.view.inputmethod.EditorInfo.IME_MASK_ACTION)
+        assertTrue(info.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN!=0)
+        assertTrue(info.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI!=0)
+        assertEquals(android.text.InputType.TYPE_TEXT_VARIATION_URI,address.inputType and android.text.InputType.TYPE_MASK_VARIATION)
+        fun views(v:View):List<View> = listOf(v)+if(v is ViewGroup)(0 until v.childCount).flatMap{views(v.getChildAt(it))}else emptyList()
+        val web=views(root).filterIsInstance<android.webkit.WebView>().single()
+        address.setText("example.test/path");address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO)
+        assertEquals("https://example.test/path",shadowOf(web).lastLoadedUrl)
+        address.setText("anime title");address.onEditorAction(android.view.inputmethod.EditorInfo.IME_ACTION_GO)
+        assertEquals("https://www.google.com/search?q=anime+title",shadowOf(web).lastLoadedUrl)
+    }
+    @Test fun privateAddressKeepsNoLearningAlongsideInlineKeyboardFlags() = fixture(true) { _,_,root ->
+        val address=root.findViewById<ModuleInlineEditText>(R.id.browseAddress)
+        val info=android.view.inputmethod.EditorInfo();address.onCreateInputConnection(info)
+        assertTrue(info.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING!=0)
+        assertTrue(info.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN!=0)
+        assertTrue(info.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI!=0)
+    }}

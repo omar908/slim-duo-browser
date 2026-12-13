@@ -57,5 +57,20 @@ exercises the lower navigation at narrow widths independently of that restrictio
 Automatic Tracker pagination, list caching, and declarative module packages are
 separate future work and are unchanged here.
 
+## Shared address editor
+
+Browse's address bar now uses `ModuleInlineEditText`, the native editor behind
+the shared module fields, instead of the older plain idle-aware EditText. It
+requests inline keyboard editing (no fullscreen/extracted editor), keeps URI
+input and select-all-on-focus, and retains keyboard Go and URL/search handling.
+Incognito also keeps the no-personalized-learning flag. Website-owned form fields
+remain controlled by WebView.
+
+Regression tests cover the shared editor type, normal/private keyboard flags,
+URI input, and Go navigation for addresses and search text. Validated on Thor
+and Pixel: the shared Browse address editor works as expected. Local verification
+for this migration and the query-clear refinement: all 610 JVM tests and both
+focused emulator tests passed, and the release APK assembled successfully.
+
 Local verification: all 606 JVM tests passed, three focused emulator tests passed,
 and the release APK assembled successfully. User device validation passed for the Browse navigation changes.

@@ -136,12 +136,14 @@ internal class BrowseModule(
         // Replace future-document handlers immediately on edits, without changing/reloading
         // the retained page. This also covers renderer-initiated reloads and navigation.
         savedHideChanges = profile.savedHides.observeChanges { synchronizeSavedHides() }
-        val address = IdleAwareEditText(themed).apply {
+        val address = ModuleInlineEditText(themed).apply {
             id = R.id.browseAddress
             setSingleLine()
             setHint(R.string.bottom_screen_browse_address)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            imeOptions = EditorInfo.IME_ACTION_GO
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setOutline(com.google.android.material.color.MaterialColors.getColor(themed,
+                com.google.android.material.R.attr.colorOutline, android.graphics.Color.GRAY))
             if (profile.incognito) imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             setSelectAllOnFocus(true)
         }

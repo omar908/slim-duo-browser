@@ -23,6 +23,12 @@ text immediately. Empty clipboard feedback, query encoding, keyboard Search,
 and Link actions mode retain their existing behavior. Link actions mode omits
 Paste & Search. Cancel and submission dismiss the query keyboard.
 
+The shared editor now supports an opt-in Clear text × inside its outline. The
+shortcut query enables it only while text is present. Clearing updates the native
+text and query state together, retains editing focus, disables empty submission,
+and leaves the separate Paste action available. Other fields do not gain a clear
+button automatically.
+
 ## Regression coverage and validation
 
 `ShortcutSearchActionsTest` checks wide/narrow layout, touch targets, callback
@@ -37,6 +43,12 @@ release APK assembled successfully.
 
 Validated on Thor and Pixel: the Pages Add dropdown, labeled Cancel button,
 field-side Paste icon, and compact search actions work as expected.
+
+Validated on Thor and Pixel: the query-clear control and Browse shared-editor
+migration work as expected. The × clears typed/pasted text immediately,
+disappears when empty, and allows typing or pasting again without navigating.
+Local verification for this refinement: all 610 JVM tests and both focused
+emulator tests passed, and the release APK assembled successfully.
 
 Manual regression checklist:
 

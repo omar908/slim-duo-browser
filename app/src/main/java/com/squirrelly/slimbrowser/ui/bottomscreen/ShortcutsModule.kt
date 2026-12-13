@@ -271,7 +271,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
             }
             Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
             ModuleTextField(query.query, idleAwareTextChange { search = query.copy(query = it, clipboardEmpty = false) },
-                label = stringResource(R.string.shortcut_query), imeAction = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH,
+                label = stringResource(R.string.shortcut_query), clearable = true, imeAction = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH,
                 onSubmit = { typed -> shortcutSearchUrl(query.shortcut.url, typed)?.let(::submit) }, modifier = Modifier.weight(1f))
                 ModuleIconButton(stringResource(R.string.shortcut_paste), onClick = { paste(false) }) {
                     Icon(painterResource(R.drawable.ic_paste), null, Modifier.size(24.dp))
