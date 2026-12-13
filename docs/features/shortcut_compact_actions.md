@@ -1,0 +1,49 @@
+# Shortcuts: page sources and compact search actions
+
+Pages has one **Add ▾** menu:
+
+- **Save main page** prefills the main browser's title and URL. It is disabled
+  when the current page is not an HTTP(S) page.
+- **Save bottom page** prefills Browse's title and URL. It appears only when
+  bottom browsing is supported and has an HTTP(S) page.
+- **New shortcut** opens a blank page editor.
+
+Each choice opens the existing editor; saving remains explicit. Search keeps its
+direct Add shortcut action for creating a search template. Pinning, reordering,
+remote collections, and Settings import/export are unchanged.
+
+The search query uses one adaptive action row: Cancel and Paste icons, followed
+by labeled Paste & Search and Search buttons. It wraps on narrow hosts rather
+than shrinking touch targets. Icons retain 48 dp targets, accessibility labels,
+long-press tooltips, and immediate press feedback through the shared
+`ModuleIconButton`, also used by Tracker actions.
+
+Paste fills the query without navigating. Paste & Search submits the clipboard
+text immediately. Empty clipboard feedback, query encoding, keyboard Search,
+and Link actions mode retain their existing behavior. Link actions mode omits
+Paste & Search. Cancel and submission dismiss the query keyboard.
+
+## Regression coverage and validation
+
+`ShortcutSearchActionsTest` checks wide/narrow layout, touch targets, callback
+routing, tooltips, and disabled/Link actions states.
+`ShortcutCompactActionsInstrumentedTest` checks source-prefilled and blank page
+creation, unavailable sources, Paste, Paste & Search, keyboard submission,
+Cancel, and Link actions on the emulator.
+
+Local checks: all 608 JVM tests and both focused emulator tests passed. The
+release APK assembled successfully.
+
+Validated on Thor and Pixel: the Pages Add dropdown and compact search actions
+work as expected.
+
+Manual regression checklist:
+
+1. In Pages, save the main page, save an available bottom page on Thor, and
+   create a blank shortcut. Check the titles and URLs before saving.
+2. On Pixel, confirm Save bottom page is absent. Open Add on an empty main page
+   and confirm Save main page is disabled while New shortcut still works.
+3. Use a Search shortcut: Paste, Paste & Search, keyboard Search, and Cancel.
+   Check narrow layouts wrap cleanly and icons remain easy to tap.
+4. Long-press a Search shortcut and try Link actions. Smoke-test existing
+   sidebar, pin/reorder, and Tracker icon actions.

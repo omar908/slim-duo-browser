@@ -30,6 +30,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.LifecycleOwner
 import androidx.savedstate.SavedStateRegistryOwner
 import com.squirrelly.slimbrowser.R
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 internal class ShortcutsModule(
     private val store: () -> ShortcutStore,
@@ -111,6 +112,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
     val screens = navigation.screens
     var kind by navigation.kind
     var settingsOpen by navigation.settingsOpen
+    var addExpanded by remember(kind, settingsOpen) { mutableStateOf(false) }
     val screen = screens.getValue(kind)
     var draft by screen.draft
     val reorder = remember(kind) { TileReorderState() }
@@ -125,6 +127,10 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
         }
     }
 
+    fun dismissKeyboard() {
+        anchor.findFocus()?.clearFocus()
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)?.hideSoftInputFromWindow(anchor.windowToken, 0)
+    }
     fun open(url: String, above: Boolean) {
         if (!above && services.supportsBottomBrowsing) services.openOnBottom(url) else services.openUrl(url)
     }
@@ -146,9 +152,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
         if (shortcut.remoteSubscriptionId == null) add(ModuleLinkAction(R.string.shortcut_delete) { delete = shortcut })
     }
     fun selectSection(choice: ShortcutKind?, settings: Boolean) {
-        anchor.findFocus()?.clearFocus()
-        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
-            ?.hideSoftInputFromWindow(anchor.windowToken, 0)
+        dismissKeyboard()
         menuId = null
         if (choice != null) kind = choice
         settingsOpen = settings
@@ -247,6 +251,7 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
             Text(query.shortcut.title, style = MaterialTheme.typography.titleMedium)
             val target = shortcutSearchUrl(query.shortcut.url, query.query.text)
             fun submit(url: String) {
+                dismissKeyboard()
                 if (query.linkActions) services.showLinkActions(url, query.shortcut.title, anchor)
                 else {
                     search = null
@@ -268,18 +273,9 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
                 label = stringResource(R.string.shortcut_query), imeAction = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH,
                 onSubmit = { typed -> shortcutSearchUrl(query.shortcut.url, typed)?.let(::submit) }, modifier = Modifier.fillMaxWidth())
             if (query.clipboardEmpty) Text(stringResource(R.string.shortcut_clipboard_empty))
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModuleButton(onClick = { paste(false) }) { Text(stringResource(R.string.shortcut_paste)) }
-                if (!query.linkActions) {
-                    ModuleButton(onClick = { paste(true) }) { Text(stringResource(R.string.shortcut_paste_and_search)) }
-                }
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                ModuleButton(onClick = { search = null }) { Text(stringResource(android.R.string.cancel)) }
-                ModuleButton(enabled = target != null, onClick = { target?.let(::submit) }) {
-                    Text(stringResource(if (query.linkActions) R.string.link_actions_title else R.string.shortcut_search_tab))
-                }
-            }
+            ShortcutSearchActions(target != null, query.linkActions,
+                cancel = { dismissKeyboard(); search = null }, paste = { paste(false) },
+                pasteAndSearch = { paste(true) }, submit = { target?.let(::submit) })
         } else if (edit != null) {
             val isSearch = edit.kind == ShortcutKind.SEARCH
             ModuleScrollableList(Modifier.weight(1f).fillMaxWidth()) { item { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -320,14 +316,37 @@ private fun ShortcutGrid(store: ShortcutStore, currentPage: () -> Pair<String, S
             val selected = visible.firstOrNull { it.id == reorder.selected }
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (!reorder.editing) {
+                    if (kind == ShortcutKind.PAGE) Box {
+                        ModuleButton(active = addExpanded, onClick = { addExpanded = true }, modifier = Modifier.semantics {
+                            contentDescription = context.getString(R.string.shortcut_pages_add_description)
+                        }) {
+                            Text(stringResource(R.string.shortcut_pages_add))
+                            Icon(painterResource(R.drawable.ic_module_dropdown), null, Modifier.padding(start = 4.dp).size(18.dp))
+                        }
+                        DropdownMenu(expanded = addExpanded, onDismissRequest = { addExpanded = false }) {
+                            DropdownMenuItem(text = { Text(stringResource(R.string.shortcut_save_main_page)) },
+                                enabled = currentPage().second.toHttpUrlOrNull() != null, onClick = {
+                                    addExpanded = false
+                                    currentPage().takeIf { it.second.toHttpUrlOrNull() != null }?.let { (title, url) ->
+                                        draft = ShortcutDraft(null, title, url, ShortcutKind.PAGE); invalidUrl = false
+                                    }
+                                })
+                            if (services.supportsBottomBrowsing && lowerPage()?.second?.toHttpUrlOrNull() != null) {
+                                DropdownMenuItem(text = { Text(stringResource(R.string.shortcut_save_bottom_page)) }, onClick = {
+                                    addExpanded = false
+                                    lowerPage()?.takeIf { it.second.toHttpUrlOrNull() != null }?.let { (title, url) ->
+                                        draft = ShortcutDraft(null, title, url, ShortcutKind.PAGE); invalidUrl = false
+                                    }
+                                })
+                            }
+                            DropdownMenuItem(text = { Text(stringResource(R.string.shortcut_new_page)) }, onClick = {
+                                addExpanded = false; draft = ShortcutDraft(null, "", "", ShortcutKind.PAGE); invalidUrl = false
+                            })
+                        }
+                    } else {
                     ModuleButton(onClick = {
-                        val (title, url) = if (kind == ShortcutKind.PAGE) currentPage() else "" to ""
-                        draft = ShortcutDraft(null, title, url, kind)
+                        draft = ShortcutDraft(null, "", "", ShortcutKind.SEARCH)
                     }) { Text(stringResource(R.string.shortcut_add)) }
-                    if (kind == ShortcutKind.PAGE && services.supportsBottomBrowsing && lowerPage() != null) {
-                        ModuleButton(onClick = {
-                            lowerPage()?.let { (title, url) -> draft = ShortcutDraft(null, title, url, ShortcutKind.PAGE) }
-                        }) { Text(stringResource(R.string.shortcut_save_lower)) }
                     }
                     if (kind == ShortcutKind.SEARCH && visible.none { it.url == MY_ANIME_LIST_TEMPLATE }) {
                         ModuleButton(onClick = {

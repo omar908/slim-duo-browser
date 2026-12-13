@@ -56,29 +56,9 @@ internal fun TrackerRedditButton(anime: TrackedAnime, detected: Int? = null,
     }) { Icon(painterResource(R.drawable.ic_reddit), null, Modifier.size(28.dp)) }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun TrackerActionButton(label: String, enabled: Boolean = true, onClick: () -> Unit,
-                                 content: @Composable () -> Unit) {
-    val tooltip = remember { PlainTooltipState() }
-    val scope = rememberCoroutineScope()
-    val action = {
-        scope.launch { tooltip.dismiss() }
-        onClick()
-    }
-    val (interaction, pressed) = rememberModuleButtonFeedback()
-    PlainTooltipBox(tooltip = { Text(label) }, tooltipState = tooltip, containerColor = MaterialTheme.colorScheme.surfaceVariant,
-        contentColor = MaterialTheme.colorScheme.onSurfaceVariant) {
-        IconButton(onClick = action, enabled = enabled, interactionSource = interaction,
-            modifier = Modifier.tooltipAnchor().size(48.dp).moduleImmediateFeedback(interaction)
-                .then(Modifier.semantics { contentDescription = label }),
-            colors = IconButtonDefaults.iconButtonColors(
-                containerColor = if (pressed) MaterialTheme.colorScheme.primaryContainer else androidx.compose.ui.graphics.Color.Transparent)) {
-            content()
-        }
-    }
-}
-
+                                 content: @Composable () -> Unit) = ModuleIconButton(label, enabled, onClick, content)
 internal fun showTrackerReddit(anchor: View, anime: TrackedAnime, detected: Int?, open: (String) -> Unit) {
     val builder = moduleAlertBuilder(anchor.context)
     val context = builder.context
