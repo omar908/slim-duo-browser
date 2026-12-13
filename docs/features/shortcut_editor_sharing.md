@@ -80,9 +80,9 @@ collection/entry IDs. Reimporting that identity is idempotent; changed definitio
 are reported as conflicts, never silently replaced. Multiple collections can
 coexist even if their entry IDs overlap. Identical kind/URL entries are deduplicated.
 
-This establishes identity for future remote collections. Repository subscriptions,
-automatic updates, conflict resolution, and deletion/tombstone policies are not
-implemented. Import never fetches a URL or executes content from a collection.
+These identities are also used by remote collections. The initial remote subscription flow is now documented in
+[remote_shortcut_collections.md](remote_shortcut_collections.md). Automatic scheduled
+updates remain deferred. Import never fetches a URL or executes content from a collection.
 
 ## Verification and manual gate
 
@@ -118,3 +118,5 @@ native editor and import/export behavior.
 
 The subsequent sidebar and remaining module input migration are described in
 [shortcut_sidebar_shared_inputs.md](shortcut_sidebar_shared_inputs.md).
+Remote subscriptions use separate ownership and review rules; see
+[remote_shortcut_collections.md](remote_shortcut_collections.md).
