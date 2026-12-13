@@ -1,0 +1,10 @@
+<resources>
+    <string name="browse_return_tracker">Tracker</string>
+    <item name="browseReturnChip" type="id" />
+    <item name="browseBack" type="id" />
+    <item name="browseForward" type="id" />
+    <item name="browseAddress" type="id" />
+    <item name="browseClose" type="id" />
+    <item name="browseGo" type="id" />
+    <item name="browseNavigation" type="id" />
+</resources>

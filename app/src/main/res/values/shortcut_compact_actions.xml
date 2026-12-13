@@ -1,0 +1,7 @@
+<resources>
+    <string name="shortcut_pages_add">Add</string>
+    <string name="shortcut_pages_add_description">Add page shortcut</string>
+    <string name="shortcut_save_main_page">Save main page</string>
+    <string name="shortcut_save_bottom_page">Save bottom page</string>
+    <string name="shortcut_new_page">New shortcut</string>
+</resources>

@@ -32,7 +32,8 @@ import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import java.net.URLEncoder
 
 /** In-session destination captured when a module hands a page to Browse. */
-internal data class BrowseReturnSource(val moduleId: String, @androidx.annotation.StringRes val titleRes: Int)
+internal data class BrowseReturnSource(val moduleId: String, @androidx.annotation.StringRes val titleRes: Int,
+    @androidx.annotation.StringRes val compactTitleRes: Int = titleRes)
 
 /** One lower-screen page per presentation. The host can detach this view without destroying it. */
 internal class BrowseModule(
@@ -74,8 +75,11 @@ internal class BrowseModule(
         sourceButton?.apply {
             val source = returnSource
             visibility = if (source == null) View.GONE else View.VISIBLE
-            if (source != null) text = context.getString(R.string.bottom_screen_browse_return_source,
-                context.getString(source.titleRes))
+            if (source != null) {
+                text = context.getString(source.compactTitleRes)
+                contentDescription = context.getString(R.string.bottom_screen_browse_return_source, context.getString(source.titleRes))
+                androidx.appcompat.widget.TooltipCompat.setTooltipText(this, contentDescription)
+            }
         }
     }
 
@@ -132,11 +136,14 @@ internal class BrowseModule(
         // Replace future-document handlers immediately on edits, without changing/reloading
         // the retained page. This also covers renderer-initiated reloads and navigation.
         savedHideChanges = profile.savedHides.observeChanges { synchronizeSavedHides() }
-        val address = IdleAwareEditText(themed).apply {
+        val address = ModuleInlineEditText(themed).apply {
+            id = R.id.browseAddress
             setSingleLine()
             setHint(R.string.bottom_screen_browse_address)
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_URI
-            imeOptions = EditorInfo.IME_ACTION_GO
+            imeOptions = EditorInfo.IME_ACTION_GO or EditorInfo.IME_FLAG_NO_FULLSCREEN or EditorInfo.IME_FLAG_NO_EXTRACT_UI
+            setOutline(com.google.android.material.color.MaterialColors.getColor(themed,
+                com.google.android.material.R.attr.colorOutline, android.graphics.Color.GRAY))
             if (profile.incognito) imeOptions = imeOptions or EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING
             setSelectAllOnFocus(true)
         }
@@ -173,10 +180,25 @@ internal class BrowseModule(
                 view.goBackOrForward(offset)
             }
         }
-        val back = button(R.string.bottom_screen_browse_back) { moveHistory(-1) }
-        val forward = button(R.string.bottom_screen_browse_forward) { moveHistory(1) }
-        val go = button(R.string.bottom_screen_browse_go) { submit() }
+        fun navigationIcon(idValue: Int, icon: Int, label: Int, action: () -> Unit) = androidx.appcompat.widget.AppCompatImageButton(themed).apply {
+            id = idValue
+            setImageResource(icon)
+            contentDescription = context.getString(label)
+            androidx.appcompat.widget.TooltipCompat.setTooltipText(this, contentDescription)
+            val background = android.util.TypedValue()
+            context.theme.resolveAttribute(androidx.appcompat.R.attr.selectableItemBackgroundBorderless, background, true)
+            setBackgroundResource(background.resourceId)
+            imageTintList = android.content.res.ColorStateList(arrayOf(intArrayOf(android.R.attr.state_enabled), intArrayOf()),
+                intArrayOf(android.graphics.Color.WHITE, 0x61FFFFFF))
+            val pad = (12 * resources.displayMetrics.density).toInt()
+            setPadding(pad, pad, pad, pad)
+            setOnClickListener { action() }
+        }
+        val back = navigationIcon(R.id.browseBack, R.drawable.ic_arrow_back, R.string.bottom_screen_browse_back) { moveHistory(-1) }
+        val forward = navigationIcon(R.id.browseForward, R.drawable.ic_arrow_forward, R.string.bottom_screen_browse_forward) { moveHistory(1) }
+        val go = button(R.string.bottom_screen_browse_go) { submit() }.apply { id = R.id.browseGo }
         val close = button(R.string.bottom_screen_browse_close_icon) { closePage() }.apply {
+            id = R.id.browseClose
             contentDescription = context.getString(R.string.bottom_screen_browse_close)
         }
         val pageActions = button(R.string.browse_page_actions_icon) {
@@ -193,7 +215,24 @@ internal class BrowseModule(
             visibility = View.GONE
         }
         val returnButton = button(R.string.bottom_screen_browse_return_source) {
-            returnSource?.let { returnToModule(it.moduleId) }
+            val source = returnSource
+            if (source != null) {
+                returnSource = null
+                syncSourceShortcut()
+                returnToModule(source.moduleId)
+            }
+        }.apply {
+            id = R.id.browseReturnChip
+            minimumWidth = (48 * resources.displayMetrics.density + 0.5f).toInt()
+            minWidth = minimumWidth
+            isAllCaps = false
+            setSingleLine(true)
+            ellipsize = android.text.TextUtils.TruncateAt.END
+            icon = androidx.appcompat.content.res.AppCompatResources.getDrawable(themed, R.drawable.ic_arrow_back)
+            iconSize = (16 * resources.displayMetrics.density).toInt()
+            iconPadding = (4 * resources.displayMetrics.density).toInt()
+            cornerRadius = (24 * resources.displayMetrics.density).toInt()
+            setPadding((8 * resources.displayMetrics.density).toInt(), 0, (8 * resources.displayMetrics.density).toInt(), 0)
         }
         sourceButton = returnButton
         syncSourceShortcut()
@@ -283,19 +322,16 @@ internal class BrowseModule(
         return LinearLayout(themed).apply {
             orientation = LinearLayout.VERTICAL
             isFocusableInTouchMode = true
-            addView(LinearLayout(themed).apply {
-                gravity = android.view.Gravity.CENTER_VERTICAL
-                addView(back)
-                addView(forward)
-                addView(address, LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f))
-                addView(go)
-                addView(pageActions)
-                addView(close)
-            })
+            for (control in listOf(go, pageActions, close)) {
+                val pad = (8 * resources.displayMetrics.density).toInt()
+                control.setPadding(pad, 0, pad, 0)
+                control.setSingleLine(true)
+            }
+            addView(BrowseNavigationBar(themed, returnButton, back, forward, address, go, pageActions, close).apply {
+                id = R.id.browseNavigation
+            }, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
             addView(LinearLayout(themed).apply {
                 orientation = LinearLayout.VERTICAL
-                addView(returnButton, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT))
                 addView(queued)
             })
             addView(view, LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f))

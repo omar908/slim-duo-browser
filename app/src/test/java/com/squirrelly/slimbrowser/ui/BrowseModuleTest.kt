@@ -72,13 +72,17 @@ class BrowseModuleTest {
                 return container.getChildAt(0) as ViewGroup
             }
             fun webView(): WebView = browseLayout().getChildAt(2) as WebView
-            fun returnButton() = (browseLayout().getChildAt(1) as ViewGroup).getChildAt(0) as android.widget.Button
+            fun returnButton() = host.findViewById<android.widget.Button>(R.id.browseReturnChip)
             val lower = webView()
-            assertEquals(context.getString(R.string.bottom_screen_browse_return_source, context.getString(home.titleRes)),
-                returnButton().text.toString())
+            assertEquals(context.getString(home.titleRes), returnButton().text.toString())
+            assertEquals(context.getString(R.string.bottom_screen_browse_return_source, context.getString(home.titleRes)), returnButton().contentDescription)
             assertEquals(View.VISIBLE, returnButton().visibility)
             returnButton().performClick()
             assertEquals(home.id, returnedTo)
+            assertEquals(View.GONE, returnButton().visibility)
+            returnedTo = null
+            returnButton().performClick()
+            assertNull("A consumed return shortcut must not run again", returnedTo)
             assertEquals(url, lower.url)
             val favicon = Bitmap.createBitmap(16, 16, Bitmap.Config.ARGB_8888)
             lower.webViewClient.onPageStarted(lower, url, favicon)
@@ -102,14 +106,15 @@ class BrowseModuleTest {
             assertSame(lower, webView())
             assertEquals(url, lower.url)
             assertEquals(180, lower.scrollY)
-            assertEquals(View.VISIBLE, returnButton().visibility)
+            assertEquals(View.GONE, returnButton().visibility)
             host.close()
             host = newHost(browse.id)
             assertSame(lower, webView())
             assertEquals(url, lower.url)
             assertEquals(180, lower.scrollY)
-            val toolbar = browseLayout().getChildAt(0) as ViewGroup
-            val close = toolbar.getChildAt(5)
+            assertEquals(View.GONE, returnButton().visibility)
+            browse.openFrom(url, BrowseReturnSource(home.id, home.titleRes))
+            val close = host.findViewById<View>(R.id.browseClose)
             lower.webViewClient.onPageFinished(lower, url)
             assertTrue(close.isEnabled)
             close.performClick()
@@ -120,6 +125,7 @@ class BrowseModuleTest {
             returnedTo = null
             returnButton().performClick()
             assertEquals("Closing the lower page must preserve its source", home.id, returnedTo)
+            assertEquals(View.GONE, returnButton().visibility)
             val landing = browseLayout().getChildAt(3) as ViewGroup
             assertEquals(android.graphics.Color.BLACK,
                 (landing.background as android.graphics.drawable.ColorDrawable).color)
@@ -129,7 +135,10 @@ class BrowseModuleTest {
             assertTrue(host.selectModule(browse.id))
             assertNull(webView().url)
             browse.open("https://example.com/next")
-            assertEquals("Internal lower navigation must retain the return shortcut", View.VISIBLE, returnButton().visibility)
+            assertEquals("Internal navigation must not revive a consumed return shortcut", View.GONE, returnButton().visibility)
+            browse.openFrom("https://example.com/fresh", BrowseReturnSource(home.id, home.titleRes))
+            browse.open("https://example.com/internal")
+            assertEquals("Internal navigation must preserve an unconsumed return shortcut", View.VISIBLE, returnButton().visibility)
             browse.openFrom("https://example.com/from-top", null)
             assertEquals("A fresh unowned handoff must clear the old source", View.GONE, returnButton().visibility)
             browse.openFrom("https://example.com/tracker", BrowseReturnSource("tracker", R.string.tracker_module_title))
