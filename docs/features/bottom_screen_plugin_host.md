@@ -431,7 +431,7 @@ The icon/tooltip revision passed 52 targeted JVM regressions, debug/release buil
 
 Expanded characters and voice actors now appear directly after the cast toggle, before Related seasons & shows. While cast is being fetched, that location shows a local spinner and **Loading characters & voice actors…**. Empty results, retry and MAL fallback stay in the same section, so the response does not appear beyond the related-show list. Collapsing cast leaves related shows available.
 
-Browse has a shared **Return to [module]** shortcut for pages handed off by a module. The browser captures the source module before selecting Browse; Tracker, Shortcuts and other registered modules use the same route. The shortcut is visible above the lower page and remains available on the empty black landing state after × closes the page. Following links, typing a new URL, using Back/Forward and switching modules retain the source. A fresh handoff replaces it; a page opened from the top screen clears an unrelated previous source. Browse cannot be its own return destination. This source is held only in the current browser session and is cleared when Browse is disposed.
+Browse has a shared **Return to [module]** shortcut for pages handed off by a module. The browser captures the source module before selecting Browse; Tracker, Shortcuts and other registered modules use the same route. The shortcut is a compact, one-use chip before the history arrows. It is consumed before returning to the source module, leaving no gap when Browse is reopened. An unconsumed chip remains available on the empty black landing state after × closes the page. Following links, typing a new URL, using Back/Forward and switching modules retain an unconsumed source. A fresh handoff replaces it; a page opened from the top screen clears an unrelated previous source. Browse cannot be its own return destination. This source is held only in the current browser session and is cleared when Browse is disposed.
 
 Return selects the source module without navigating or interrupting the top page. Tracker retains its existing details, query, scroll and episode-draft state across that switch. The existing Open Shortcuts action remains available on Browse's empty landing state.
 
@@ -556,3 +556,7 @@ device validation on both devices. Reopening defaults to the domain overview;
 background/display restoration preserves context. The shared host distinguishes
 intentional module departures from lifecycle teardown without changing other
 modules' state policies.
+
+The compact one-use navigation follow-up and its pending device validation are
+documented in [browse_navigation_return_chip.md](browse_navigation_return_chip.md).
+Start a fresh module handoff for each return-action regression case.

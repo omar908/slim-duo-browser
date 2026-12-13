@@ -1172,7 +1172,8 @@ open class MainActivity : AppCompatActivity() {
 
     private fun activeBrowseSource(): com.squirrelly.slimbrowser.ui.bottomscreen.BrowseReturnSource? =
         bottomScreenModules.firstOrNull { it.id == bottomScreenViewModel.selectedModuleId }?.let {
-            com.squirrelly.slimbrowser.ui.bottomscreen.BrowseReturnSource(it.id, it.titleRes)
+            com.squirrelly.slimbrowser.ui.bottomscreen.BrowseReturnSource(it.id, it.titleRes,
+                if (it.id == com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListTrackerModule.ID) R.string.browse_return_tracker else it.titleRes)
         }
 
     private fun openLinkOnBottomScreen(url: String,
