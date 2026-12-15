@@ -57,7 +57,9 @@ internal fun TrackerSettings(
     full: Boolean,
     busy: Boolean,
     onFullChange: (Boolean) -> Unit,
-    disconnect: () -> Unit
+    disconnect: () -> Unit,
+    cacheEnabled: Boolean = true,
+    onCacheChange: (Boolean) -> Unit = {}
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -68,6 +70,16 @@ internal fun TrackerSettings(
             ModuleButton(active = full, onClick = { onFullChange(true) }) { Text(stringResource(R.string.tracker_full)) }
         }
         Text(account, style = MaterialTheme.typography.titleMedium)
+        val cacheLabel=stringResource(R.string.tracker_cache_lists)
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text(stringResource(R.string.tracker_cache_lists),style=MaterialTheme.typography.titleSmall)
+                Text(stringResource(R.string.tracker_cache_lists_help),style=MaterialTheme.typography.bodySmall,
+                    color=MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+            androidx.compose.material3.Switch(checked=cacheEnabled,onCheckedChange=onCacheChange,enabled=!busy,
+                modifier=Modifier.semantics{contentDescription=cacheLabel})
+        }
         ModuleButton(enabled = !busy, onClick = disconnect) {
             Text(stringResource(R.string.shortcut_tracker_disconnect))
         }

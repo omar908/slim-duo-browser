@@ -32,6 +32,10 @@ remains in effect within each request. A missing next cursor stops loading.
 Opening details, changing modules, and changing list/filter destinations retain
 their existing navigation behavior.
 
+Official MAL results now also support [persistent list caching](tracker_list_cache.md).
+Cached page IDs and cursors retain midpoint prefetching; a pending list replacement
+pauses pagination until it is applied.
+
 ## Regression coverage
 
 - Request-gate tests cover viewport eligibility, duplicate cursors, busy/failure
