@@ -45,7 +45,12 @@ their existing navigation behavior.
 Local verification: all 614 JVM tests and the focused emulator pagination test
 passed. The release APK assembled successfully.
 
-## Thor and Pixel validation pending
+## Thor and Pixel validation
+
+Validated on Thor and Pixel: automatic pagination and midpoint prefetching work
+as expected, with lists loading smoothly while scrolling.
+
+Manual regression checklist:
 
 1. In Home, choose a status with more than 25 shows. Scroll down across several
    pages; check rows append without Load more, repeats, or jumping to the top.
