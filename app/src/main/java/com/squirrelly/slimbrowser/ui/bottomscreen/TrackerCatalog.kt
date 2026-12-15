@@ -15,7 +15,9 @@ internal data class CatalogState(
     val nextPage: Int? = null,
     val failure: String? = null,
     val nameLookup: Pair<CatalogKind, String>? = null,
-    val names: List<CatalogQuery> = emptyList()
+    val names: List<CatalogQuery> = emptyList(),
+    val revision: Int = 0,
+    val pageIds: List<Int> = emptyList()
 )
 
 internal data class CatalogQuery(
