@@ -1,0 +1,11 @@
+<resources>
+    <string name="tracker_rated">Rated</string>
+    <string name="tracker_rated_order">Highest rated first</string>
+    <string name="tracker_rated_empty">No rated shows yet. Rate a show in its details or when marking it Completed.</string>
+    <string name="tracker_your_score">Your score</string>
+    <string name="tracker_your_score_value">Your score: %1$d/10</string>
+    <string name="tracker_unrated">Unrated</string>
+    <string name="tracker_rating_keep">Keep current rating</string>
+    <string name="tracker_rating_optional">Your score (optional)</string>
+    <string name="tracker_rating_title">Rate %1$s</string>
+</resources>

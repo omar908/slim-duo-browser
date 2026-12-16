@@ -31,10 +31,11 @@ internal fun TrackerSidebar(
     inspecting: Boolean,
     onNowPlaying: () -> Unit
 ) {
-    ModuleSidebar(256.dp) {
+    ModuleSidebar(320.dp) {
             TrackerTab.entries.forEach { tab ->
                 val icon = when (tab) {
                     TrackerTab.WATCHING -> R.drawable.ic_tracker_home
+                    TrackerTab.RATED -> R.drawable.ic_tracker_star
                     TrackerTab.SEARCH -> R.drawable.ic_search
                     TrackerTab.DISCOVER -> R.drawable.ic_tracker_compass
                 }

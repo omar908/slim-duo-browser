@@ -79,7 +79,11 @@ class TrackerListCacheInstrumentedTest {
             click(topLabel);settle();settle();main{assertEquals(0,navigation.position(TrackerTab.WATCHING).firstVisibleItemIndex)}
             val fresh=listOf(rows.last())+rows.take(24)
             main{updates.value=updates.value.copy(pendingLists=mapOf("home:watching" to TrackerListSnapshot(fresh,25,fresh.map{it.id},2000)))}
-            click(rule.activity.getString(R.string.tracker_list_update_available));settle()
+            val update=action(rule.activity.getString(R.string.tracker_updates_available))
+            val status=action(rule.activity.getString(R.string.shortcut_tracker_watching)+" ▾")
+            assertTrue(update.boundsInRoot.left>=status.boundsInRoot.right)
+            assertEquals(status.boundsInRoot.top,update.boundsInRoot.top)
+            click(rule.activity.getString(R.string.tracker_updates_available));settle()
             main{assertEquals(fresh,updates.value.listEntries);assertTrue(updates.value.pendingLists.isEmpty())}
             click(rule.activity.getString(R.string.shortcut_tracker_watching)+" ▾")
             click(rule.activity.getString(R.string.tracker_completed));settle()

@@ -37,6 +37,8 @@ internal class TrackerListCache(context: Context, private val clock: () -> Long 
                     val rows=value.getJSONArray("entries")
                     require(rows.length()<=10000)
                     val entries=(0 until rows.length()).map{decode(rows.getJSONObject(it))}.distinctBy{it.id}
+                    if(key=="rated")require(entries.all{it.status!=null&&it.personalScore in 1..10} &&
+                        entries.zipWithNext().all{(a,b)->a.personalScore!!>=b.personalScore!!})
                     val ids=value.getJSONArray("page")
                     lists[key]=TrackerListSnapshot(entries,value.optInt("next",-1).takeIf{it>=0},
                         (0 until ids.length()).map{ids.getInt(it)},value.getLong("checked"))
@@ -68,11 +70,12 @@ internal class TrackerListCache(context: Context, private val clock: () -> Long 
         lists.replaceAll { key, snapshot ->
             val matching=snapshot.entries.any{it.id==saved.id}
             val home=key.startsWith("home:")
-            if(!matching&&!home)snapshot else {
-                val entries=snapshot.entries.map{if(it.id==saved.id)it.copy(watched=saved.watched,status=saved.status)else it}
+            if(!matching&&!home&&key!="rated")snapshot else {
+                val entries=snapshot.entries.map{if(it.id==saved.id)it.copy(watched=saved.watched,status=saved.status,personalScore=saved.personalScore?:it.personalScore)else it}
                 val selected=key.removePrefix("home:")
                 val filtered=if(home)entries.filter{it.status==selected}else entries
-                val updated=if(home&&saved.status==selected)listOf(saved)+filtered.filterNot{it.id==saved.id}else filtered
+                val updated=if(key=="rated")trackerRatedRows(entries,saved)
+                    else if(home&&saved.status==selected)listOf(saved)+filtered.filterNot{it.id==saved.id}else filtered
                 snapshot.copy(entries=updated,checkedAt=0,
                     nextOffset=snapshot.nextOffset?.let{it+updated.size-snapshot.entries.size})
             }
@@ -99,7 +102,7 @@ internal class TrackerListCache(context: Context, private val clock: () -> Long 
         .put("watched",a.watched).put("status",a.status?:JSONObject.NULL).put("year",a.year)
         .put("poster",a.poster?:JSONObject.NULL).put("large",a.largePoster?:JSONObject.NULL)
         .put("genres",JSONArray(a.genres)).put("alternatives",JSONArray(a.alternatives)).put("season",a.season)
-        .put("airing",a.airing).put("genreIds",JSONObject(a.genreIds))
+        .put("airing",a.airing).put("genreIds",JSONObject(a.genreIds)).put("personalScore",a.personalScore?:JSONObject.NULL)
     private fun decode(o:JSONObject):TrackedAnime {
         fun text(key:String)=o.opt(key) as? String
         fun strings(key:String)=o.optJSONArray(key)?.let { array -> (0 until array.length()).map{array.getString(it)} }.orEmpty()
@@ -107,10 +110,11 @@ internal class TrackerListCache(context: Context, private val clock: () -> Long 
         val genres=o.optJSONObject("genreIds")
         return TrackedAnime(o.getInt("id"),o.getString("title"),o.getInt("total"),o.getInt("watched"),text("status"),o.getInt("year"),
             poster=text("poster"),genres=strings("genres"),season=o.optString("season"),airing=o.optString("airing"),
-            largePoster=text("large"),alternatives=strings("alternatives"),
+            largePoster=text("large"),alternatives=strings("alternatives"),personalScore=o.optInt("personalScore",-1).takeIf{it in 0..10},
             genreIds=genres?.keys()?.asSequence()?.associateWith{genres.getInt(it)}.orEmpty())
     }
     private fun validKey(key:String):Boolean = when {
+        key=="rated"->true
         key.startsWith("home:")->key.removePrefix("home:") in listOf("watching","completed","on_hold","dropped","plan_to_watch")
         key.startsWith("search:")->key.removePrefix("search:").let{it.isNotBlank()&&it.length<=64}
         key.startsWith("season:")->key.split(':').let{it.size==3&&it[1].toIntOrNull() in 1900..3000&&Season.entries.any{season->season.name==it[2]}}
