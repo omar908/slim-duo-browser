@@ -37,6 +37,12 @@ internal object MyAnimeListTracker {
         val signingIn: Boolean = false,
         val busy: Boolean = false,
         val error: String? = null,
+        val ratedEntries: List<TrackedAnime> = emptyList(),
+        val loadedRated: Boolean = false,
+        val ratedNextOffset: Int? = null,
+        val ratedPageIds: List<Int> = emptyList(),
+        val ratedRevision: Int = 0,
+        val ratedDirty: Boolean = false,
         val listStatus: String = "watching",
         val listEntries: List<TrackedAnime> = emptyList(),
         val loadedList: Boolean = false,
@@ -179,6 +185,26 @@ internal object MyAnimeListTracker {
             }
         }
         return true
+    }
+
+    fun visitRated(defer:()->Boolean) {
+        if(!::listCache.isInitialized || session==null || updates.value.busy || !requireInternet())return
+        hydrate("rated")
+        if(updates.value.pendingLists["rated"]!=null){if(!defer())applyPending("rated");return}
+        if(!updates.value.ratedDirty && listCache.get("rated")?.fresh(listCache.now())==true)return
+        val stage=!updates.value.ratedDirty
+        runRequest(onSuccess={if(!defer())applyPending("rated")}) {readRated(it,0,stage)}
+    }
+    fun refreshRated()=runRequest {readRated(it,0,false)}
+    fun loadMoreRated() {
+        val state=updates.value
+        if(state.pendingLists["rated"]!=null)return
+        val offset=state.ratedNextOffset?:return
+        runRequest {readRated(it,offset,false)}
+    }
+    private fun readRated(state:State,offset:Int,stage:Boolean):State {
+        val page=authenticated{api.ratedEntries(it,offset)}
+        return acceptPage(state,"rated",page.entries,page.nextOffset,offset,stage)
     }
 
     fun selectList(status: String) {
@@ -333,11 +359,12 @@ internal object MyAnimeListTracker {
         state.withCachedProgress(listOf(details)).copy(details = details)
     }
 
-    fun save(anime: TrackedAnime, watched: Int?, status: String? = null,
+    fun save(anime: TrackedAnime, watched: Int?, status: String? = null, score: Int? = null,
              onSaved: (TrackedAnime) -> Unit = {}) {
         var savedEntry: TrackedAnime? = null
         runRequest(onSuccess = { savedEntry?.let(onSaved) }) { state ->
-            val saved = authenticated { token -> api.update(token, anime, watched, status) }
+            val response = authenticated { token -> api.update(token, anime, watched, status, score) }
+            val saved = response.copy(personalScore=response.personalScore?:state.progress[response.id]?.personalScore)
             savedEntry = saved
             state.withCachedProgress(listOf(saved)).withListEntry(saved)
         }
@@ -345,17 +372,19 @@ internal object MyAnimeListTracker {
 
     fun remove(anime: TrackedAnime) = runRequest { state ->
         authenticated { token -> api.remove(token, anime.id) }
-        val removed = anime.copy(watched = 0, status = null)
+        val removed = anime.copy(watched = 0, status = null, personalScore = 0)
         state.withCachedProgress(listOf(removed)).withListEntry(removed)
     }
 
     private fun State.withListEntry(saved: TrackedAnime): State {
         fun TrackedAnime.withProgress() =
-            if (id == saved.id) copy(watched = saved.watched, status = saved.status) else this
+            if (id == saved.id) copy(watched = saved.watched, status = saved.status, personalScore = saved.personalScore) else this
         val remaining = listEntries.filterNot { it.id == saved.id }
         val updated = if (saved.status == listStatus) listOf(saved) + remaining else remaining
         if(::listCache.isInitialized)listCache.update(saved)
-        return copy(cacheTimes=cacheTimes.mapValues{0L},pendingLists=emptyMap(),listEntries = updated,
+        return copy(cacheTimes=cacheTimes.mapValues{0L},pendingLists=emptyMap(),
+            ratedEntries=trackerRatedRows(ratedEntries,saved),ratedDirty=true,
+            listEntries = updated,
             nextOffset = nextOffset?.let { it + updated.size - listEntries.size },
             searchResults = searchResults?.map { it.withProgress() },
             seasonal = seasonal.map { it.withProgress() },
@@ -378,6 +407,7 @@ internal object MyAnimeListTracker {
     }
 
     private fun State.rows(key:String):List<TrackedAnime> = when {
+        key=="rated"->ratedEntries
         key.startsWith("home:")->listEntries
         key.startsWith("search:")->searchResults.orEmpty()
         else->seasonal
@@ -386,6 +416,8 @@ internal object MyAnimeListTracker {
         val base=copy(cacheTimes=cacheTimes+(key to snapshot.checkedAt),
             savedLists=if(saved)savedLists+key else savedLists-key,pendingLists=pendingLists-key)
         return when {
+            key=="rated"->base.copy(ratedEntries=snapshot.entries,loadedRated=true,ratedNextOffset=snapshot.nextOffset,
+                ratedPageIds=snapshot.pageIds,ratedRevision=ratedRevision+1,ratedDirty=snapshot.checkedAt==0L)
             key.startsWith("home:")->base.copy(listEntries=snapshot.entries,loadedList=true,
                 nextOffset=snapshot.nextOffset,listPageIds=snapshot.pageIds,listRevision=listRevision+1)
             key.startsWith("search:")->base.copy(searchQuery=key.removePrefix("search:"),searchResults=snapshot.entries,
@@ -396,7 +428,7 @@ internal object MyAnimeListTracker {
     private fun hydrate(key:String) {
         if(!::listCache.isInitialized)return
         val state=updates.value
-        val loaded=when {key.startsWith("home:")->state.loadedList;key.startsWith("search:")->state.searchResults!=null;else->state.seasonal.isNotEmpty()}
+        val loaded=when {key=="rated"->state.loadedRated;key.startsWith("home:")->state.loadedList;key.startsWith("search:")->state.searchResults!=null;else->state.seasonal.isNotEmpty()}
         if(!loaded)listCache.get(key)?.let{updates.value=state.applySnapshot(key,it,true)}
     }
     fun applyPending(key:String) {
@@ -404,8 +436,8 @@ internal object MyAnimeListTracker {
         val snapshot=state.pendingLists[key]?:return
         val rows=state.rows(key)
         val applied=if(!trackerListOrderChanged(rows,snapshot)) snapshot.copy(entries=rows.map { row -> snapshot.entries.firstOrNull { it.id==row.id }?:row },
-            nextOffset=when {key.startsWith("home:")->state.nextOffset;key.startsWith("search:")->state.searchNextOffset;else->null},
-            pageIds=when {key.startsWith("home:")->state.listPageIds;key.startsWith("search:")->state.searchPageIds;else->snapshot.pageIds}) else snapshot
+            nextOffset=when {key=="rated"->state.ratedNextOffset;key.startsWith("home:")->state.nextOffset;key.startsWith("search:")->state.searchNextOffset;else->null},
+            pageIds=when {key=="rated"->state.ratedPageIds;key.startsWith("home:")->state.listPageIds;key.startsWith("search:")->state.searchPageIds;else->snapshot.pageIds}) else snapshot
         updates.value=state.applySnapshot(key,applied,false)
         if(::listCache.isInitialized && applied!==snapshot) {
             val cache=listCache
@@ -417,6 +449,7 @@ internal object MyAnimeListTracker {
         runRequest(requiresNetwork=false) { state ->
             listCache.setEnabled(enabled)
             if(enabled) {
+                if(state.loadedRated)listCache.put("rated",TrackerListSnapshot(state.ratedEntries,state.ratedNextOffset,state.ratedPageIds,state.cacheTimes["rated"]?:0))
                 if(state.loadedList)listCache.put("home:${state.listStatus}",TrackerListSnapshot(state.listEntries,state.nextOffset,state.listPageIds,state.cacheTimes["home:${state.listStatus}"]?:0))
                 state.searchQuery?.takeIf{state.searchResults!=null}?.let { query ->
                     val key="search:$query";listCache.put(key,TrackerListSnapshot(state.searchResults.orEmpty(),state.searchNextOffset,state.searchPageIds,state.cacheTimes[key]?:0))
@@ -445,9 +478,9 @@ internal object MyAnimeListTracker {
         }
         if(offset==0 && stage && old.isNotEmpty()) {
             // No new information: preserve the visible snapshot and its contiguous paging cursor.
-            val ids=when {key.startsWith("home:")->state.listPageIds;key.startsWith("search:")->state.searchPageIds;else->persisted.pageIds}
+            val ids=when {key=="rated"->state.ratedPageIds;key.startsWith("home:")->state.listPageIds;key.startsWith("search:")->state.searchPageIds;else->persisted.pageIds}
             val retained=persisted.copy(entries=old,pageIds=ids,nextOffset=when {
-                key.startsWith("home:")->state.nextOffset;key.startsWith("search:")->state.searchNextOffset;else->null})
+                key=="rated"->state.ratedNextOffset;key.startsWith("home:")->state.nextOffset;key.startsWith("search:")->state.searchNextOffset;else->null})
             if(::listCache.isInitialized)listCache.put(key,retained)
             return base.applySnapshot(key,retained,false)
         }
@@ -459,7 +492,7 @@ internal object MyAnimeListTracker {
         withCachedProgress(entries.filter { it.status != null })
 
     private fun State.withCachedProgress(entries: List<TrackedAnime>): State {
-        val confirmed = entries.associate { it.id to MyAnimeListProgress(it.status, it.watched) }
+        val confirmed = entries.associate { it.id to MyAnimeListProgress(it.status, it.watched, if(it.status==null)0 else it.personalScore?:progress[it.id]?.personalScore) }
         progressCache.update(confirmed)
         return copy(progress = progress + confirmed)
     }
@@ -538,7 +571,8 @@ internal data class TrackedAnime(
     val poster: String? = null, val genres: List<String> = emptyList(), val synopsis: String = "",
     val season: String = "", val airing: String = "", val largePoster: String? = null,
     val alternatives: List<String> = emptyList(), val information: AnimeInformation = AnimeInformation(),
-    val genreIds: Map<String, Int> = emptyMap(), val related: List<RelatedAnime> = emptyList()
+    val genreIds: Map<String, Int> = emptyMap(), val related: List<RelatedAnime> = emptyList(),
+    val personalScore: Int? = null
 ) {
     val titles: List<String> get() = (listOf(title) + alternatives).map(String::trim)
         .filter(String::isNotEmpty).distinct()
@@ -600,6 +634,15 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
             addQueryParameter("status", status)
             addQueryParameter("sort", "list_updated_at")
         }
+
+    fun ratedEntries(token:String,offset:Int):Page {
+        val page=list(token,"Rated","users/@me/animelist",offset,"list_status,$TITLE_FIELDS") {
+            addQueryParameter("sort","list_score")
+        }
+        if(page.entries.any{it.personalScore==null})throw Failure("MyAnimeList did not return a personal score. Refresh Rated before retrying.")
+        val rated=page.entries.filter{it.personalScore!!>0}
+        return Page(rated,if(page.entries.any{it.personalScore==0})null else page.nextOffset)
+    }
 
     fun search(token: String, query: String, offset: Int = 0): Page =
         list(token, "Search", "anime", offset, "my_list_status,$TITLE_FIELDS") {
@@ -672,6 +715,7 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
             genres, node.optString("synopsis"), season?.optString("season").orEmpty(), node.optString("status"),
             largePoster = picture?.optString("large")?.takeIf(String::isNotBlank),
             alternatives = listOfNotNull(alternatives?.opt("en") as? String, alternatives?.opt("ja") as? String) + synonyms,
+            personalScore = listStatus?.optInt("score", -1)?.takeIf { it in 0..10 },
             information = AnimeInformation(
                 studios = node.optJSONArray("studios")?.let { values ->
                     (0 until values.length()).mapNotNull { index ->
@@ -700,10 +744,12 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
                 }.orEmpty())
     }
 
-    fun update(token: String, anime: TrackedAnime, watched: Int?, status: String? = null): TrackedAnime {
+    fun update(token: String, anime: TrackedAnime, watched: Int?, status: String? = null, score: Int? = null): TrackedAnime {
+        require(score == null || score in 0..10)
         val body = FormBody.Builder().apply {
             if (status != null) add("status", status)
             if (watched != null) add("num_watched_episodes", watched.toString())
+            if (score != null) add("score", score.toString())
         }.build()
         val request = listStatusRequest(token, anime.id)
             .patch(body).build()
@@ -711,7 +757,9 @@ internal class MyAnimeListApi(private val http: OkHttpClient) {
         val saved = data.optInt("num_episodes_watched", -1)
         val savedStatus = field(data, "status", "Save progress")
         if (saved < 0) throw Failure("MyAnimeList did not return an episode count. Refresh before retrying.")
-        return anime.copy(watched = saved, status = savedStatus)
+        val confirmedScore = data.optInt("score", -1).takeIf { it in 0..10 }
+        if(score != null && confirmedScore != score)throw Failure("MyAnimeList did not confirm the requested rating. Refresh before retrying.")
+        return anime.copy(watched = saved, status = savedStatus, personalScore = confirmedScore ?: anime.personalScore)
     }
 
     fun remove(token: String, id: Int) {

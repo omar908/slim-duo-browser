@@ -22,13 +22,17 @@ internal fun saveEpisodesOfferingCompletion(
 }
 
 internal fun showTrackerCompletion(anchor: View, saved: TrackedAnime,
-                                   isCurrent: () -> Boolean, complete: () -> Unit): androidx.appcompat.app.AlertDialog? {
+                                   isCurrent: () -> Boolean, ratedComplete: ((Int?) -> Unit)? = null,
+                                   complete: () -> Unit): androidx.appcompat.app.AlertDialog? {
     if (!isCurrent()) return null
-    return showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
+    val builder=moduleAlertBuilder(anchor.context)
+    val picker=if(ratedComplete!=null)TrackerRatingPicker(builder.context,saved.personalScore,true)else null
+    if(picker!=null)builder.setView(picker)
+    return showTrackerDialog(anchor, builder
         .setTitle(anchor.context.getString(R.string.tracker_complete_title, saved.title))
         .setMessage(anchor.context.getString(R.string.tracker_complete_message, saved.watched, saved.total))
         .setNegativeButton(R.string.tracker_complete_later, null)
         .setPositiveButton(R.string.tracker_complete_action) { _, _ ->
-            if (isCurrent()) complete()
+            if (isCurrent()) { if(ratedComplete!=null)ratedComplete(picker?.selectedScore)else complete() }
         })
 }

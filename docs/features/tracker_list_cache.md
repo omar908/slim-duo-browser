@@ -6,6 +6,10 @@ Seasonal results. Tenrai Catalog/cast and poster image caching are unchanged.
 The toggle controls persisted list snapshots, separately from the existing MAL
 membership/progress cache and authentication tokens.
 
+Personal scores and the separate Rated snapshot are covered in
+[Tracker ratings](tracker_ratings.md). Older score-less records remain readable
+with an unknown score; rating writes update cached values only after confirmation.
+
 ## Opening and checking lists
 
 Opening Tracker requires Android's default network to have both internet and
@@ -47,7 +51,8 @@ safely:
 - At the top, without an unsaved episode draft, fresh results can apply directly.
 - Progress-only changes can update existing rows in place when there is no draft.
 - Added/removed/reordered rows while scrolled, dirty episode drafts, or a hidden
-  destination defer application. **Updated list available** offers the fetched
+  destination defer application. **Updates available** beside Home's status
+  dropdown (or **Updated list available** on other lists) offers the fetched
   snapshot; tapping it applies those results and returns to the top without a
   second request. Returning to a safe view can also apply pending results.
 
@@ -102,9 +107,17 @@ The existing sidebar stays intact. Home now has a fixed row above its scrolling
 entries: **Watching ▾** (or the selected status), Refresh, and Back to top. Status
 switching no longer requires scrolling to the first entry. Refresh and Back to
 top use shared 48 dp icon buttons, press feedback, accessibility labels, and
-long-press tooltips. Back to top is disabled at the top. The update notice uses
-an additional row only when needed. Pull-to-refresh and a collapsible sidebar
+long-press tooltips. Back to top is disabled at the top. When results are pending,
+**Updates available** follows the status dropdown in that same adaptive row.
+All controls stay on one line when they fit; narrow hosts wrap without shrinking
+touch targets, keeping Refresh and Back to top together. Pull-to-refresh and a collapsible sidebar
 are deferred pending device feedback about the Thor's available space.
+
+Home's inline update-action refinement passed all 642 JVM tests and the focused
+emulator cache/control test; the release APK assembled successfully. Coverage
+checks wide-row placement, narrow wrapping, 48 dp touch targets, busy/absent
+notice states, action routing, and applying the fetched snapshot. Thor and Pixel
+validation of this header layout remains pending.
 
 ## Regression checks and device validation
 

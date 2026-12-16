@@ -31,10 +31,11 @@ internal fun TrackerSidebar(
     inspecting: Boolean,
     onNowPlaying: () -> Unit
 ) {
-    ModuleSidebar(256.dp) {
+    ModuleSidebar(320.dp) {
             TrackerTab.entries.forEach { tab ->
                 val icon = when (tab) {
                     TrackerTab.WATCHING -> R.drawable.ic_tracker_home
+                    TrackerTab.RATED -> R.drawable.ic_tracker_star
                     TrackerTab.SEARCH -> R.drawable.ic_search
                     TrackerTab.DISCOVER -> R.drawable.ic_tracker_compass
                 }
@@ -59,7 +60,8 @@ internal fun TrackerSettings(
     onFullChange: (Boolean) -> Unit,
     disconnect: () -> Unit,
     cacheEnabled: Boolean = true,
-    onCacheChange: (Boolean) -> Unit = {}
+    onCacheChange: (Boolean) -> Unit = {},
+    display: TrackerGridPreferences? = null
 ) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -69,6 +71,7 @@ internal fun TrackerSettings(
             ModuleButton(active = !full, onClick = { onFullChange(false) }) { Text(stringResource(R.string.tracker_minimal)) }
             ModuleButton(active = full, onClick = { onFullChange(true) }) { Text(stringResource(R.string.tracker_full)) }
         }
+        if(display!=null)TrackerGridSettings(display)
         Text(account, style = MaterialTheme.typography.titleMedium)
         val cacheLabel=stringResource(R.string.tracker_cache_lists)
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {

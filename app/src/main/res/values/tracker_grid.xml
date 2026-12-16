@@ -1,0 +1,10 @@
+<resources>
+    <string name="tracker_layout_rows">Rows</string>
+    <string name="tracker_layout_grid">Grid</string>
+    <string name="tracker_layout_current">Layout: %1$s</string>
+    <string name="tracker_grid_settings">List layout and grid density</string>
+    <string name="tracker_grid_help">Grid uses posters and scrolls vertically. Minimal/Full applies to rows and details. Maximum columns adapts down in narrow windows.</string>
+    <string name="tracker_grid_auto">Auto columns</string>
+    <string name="tracker_grid_columns">Up to %1$d columns</string>
+    <string name="tracker_grid_open_details">Open details for %1$s</string>
+</resources>
