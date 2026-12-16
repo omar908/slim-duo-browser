@@ -65,6 +65,9 @@ jobs:
       - name: Run playback resume storage regressions
         run: node scripts/test-playback-resume.mjs
 
+      - name: Run release tooling regressions
+        run: python3 scripts/test_release.py
+
       - name: Compile device regression tests
         # Check instrumentation sources without requiring a connected device or emulator.
         run: bash ./gradlew --no-daemon --stacktrace :app:assembleDebugAndroidTest

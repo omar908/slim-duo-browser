@@ -11,6 +11,7 @@ deferred capabilities and paused research.
 ## Technical documentation
 
 - [Testing and validation](docs/testing.md)
+- [Tagged APK releases and signing setup](docs/releases.md)
 - [App identity and launcher artwork](docs/design/slim-duo-browser/README.md)
 - [Built-in filtering and site policies](docs/features/adblock_noscript_webview_spec.md)
 - [Bottom-screen module host](docs/features/bottom_screen_plugin_host.md)
