@@ -8,11 +8,30 @@ membership/progress cache and authentication tokens.
 
 ## Opening and checking lists
 
+Opening Tracker requires Android's default network to have both internet and
+validated connectivity capabilities. A local-only or captive network is not
+enough. This system check adds no MAL request before reading a fresh cache.
+Without internet, the entry view shows **Internet connection required** and
+**Check connection**; cached/account content is not mounted. Reconnecting can
+open it automatically.
+
+After admission, a connection drop keeps the same visible content and drafts,
+with a connection-loss message. Leaving Tracker (switching modules or closing
+its sheet) resets admission, so reopening offline shows the entry message again.
+Backgrounding or rotating an existing visit does not discard that visit's rows.
+Process restarts start a new admission check. Connectivity callbacks are removed
+when the gate is disposed.
+New status selections, searches, seasons, and Catalog requests require internet
+before replacing rows or hydrating a different persisted list. The cache is not
+an offline browsing mode; already-loaded navigation state remains intact.
+
 Saved rows appear before a network refresh completes. On process restart, a
 saved account label/list can be displayed after the existing encrypted token is
 read; MAL account validation then runs separately. A confirmed account change,
 disconnect, or expired authorization clears saved lists. With a temporary network
-failure, the saved view remains available with an error and saved-data label.
+failure after admission, the saved view remains available with an error and
+saved-data label. This is continuity for an already-open online view, rather than
+an offline Tracker mode.
 
 The five-minute freshness interval is measured from the last successful first-page
 check, not the most recently appended page. Opening/revisiting a stale list or
@@ -55,6 +74,13 @@ Known progress is updated across cached results; affected status lists are marke
 stale for their next visit. Unsaved drafts and failed writes never become cached
 progress.
 
+Network-backed requests check connectivity before starting. Offline saves cannot
+change visible/confirmed progress or invoke success callbacks. Reconnecting never
+replays an edit; the user must retry it explicitly. There is no pending-edit queue
+or synchronization job. The existing bounded retry inside a live request is
+unchanged. Disconnecting and cache preferences are local actions and can still
+work during connection loss in an admitted visit.
+
 Turning caching off removes the disk snapshots and pending cache updates while
 retaining the current view, account connection, and membership cache. Turning it
 back on can save the currently known results. Disconnect/account changes clear
@@ -90,12 +116,23 @@ deduplication, and cache preservation after a failed read. Android emulator chec
 exercise the real disk store, fixed controls while scrolled, Back to top, status
 selection, applying a fetched update, and automatic pagination.
 
-Local verification: all 627 JVM tests and both focused emulator tests passed.
+Local verification: all 630 JVM tests and three focused emulator tests passed.
 The release APK assembled successfully. Disk-cache tests reuse the repository's
 POSIX atomic-file shadow on Windows; the emulator also exercises Android's real
 atomic persistence.
 
-Thor and Pixel validation is pending:
+Connectivity coverage includes validated versus local/captive network status,
+offline save/status/search rejection without changing rows or progress, no replay
+after reconnection, blocked entry, retained composition/drafts during connection
+loss, reentry after leaving, and callback cleanup. The Tracker mount owner uses
+STARTED visibility; revisit checks follow that lifecycle rather than requiring
+an unsupported RESUMED mount state.
+
+User device validation passed for the online-entry policy: requiring internet
+to open Tracker, retaining visible content after connection loss, and rejecting
+offline changes without replay. The validation report did not specify a device.
+
+Manual regression checklist for Thor and Pixel:
 
 1. Open Home, load multiple pages, close/reopen the app, and revisit another
    status. Check saved rows appear promptly and paging continues smoothly.
@@ -104,8 +141,13 @@ Thor and Pixel validation is pending:
 3. Change a list from another MAL client, then revisit while scrolled or with an
    unsaved episode draft. Check the notice, retained rows/draft, and explicit
    application. An unchanged list should not show the notice.
-4. Try offline reopening/Refresh, then restore connectivity. Saved results should
-   remain until a successful replacement. Try explicit Search and Seasonal refresh.
+4. Leave Tracker and try reopening offline: expect Internet connection required.
+   Reconnect and open a saved list, then disconnect while viewing it: rows/drafts
+   should remain. Try Refresh or saving an episode: expect an error and no
+   confirmed change. Try selecting a different status or submitting a new search:
+   expect the existing rows to remain with a connection error. Reconnect and
+   verify no edit is replayed; retry explicitly.
+   Also try explicit Search and Seasonal refresh.
 5. Save episodes/change status/remove a show, then revisit affected lists. Check
    confirmed values, status membership, and no optimistic changes after failure.
 6. Toggle caching off and reopen: the connection remains, but lists fetch from

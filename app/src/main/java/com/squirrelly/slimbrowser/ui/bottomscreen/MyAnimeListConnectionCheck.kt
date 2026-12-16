@@ -84,6 +84,7 @@ internal object MyAnimeListTracker {
     private var attempt: Attempt? = null
     private var session: MyAnimeListTokens? = null
     private var restored = false
+    private var networkAvailable: () -> Boolean = { true }
     private lateinit var vault: MyAnimeListTokenStore
     private lateinit var progressCache: MyAnimeListProgressCache
     private lateinit var listCache: TrackerListCache
@@ -91,6 +92,7 @@ internal object MyAnimeListTracker {
     fun restore(context: Context) {
         if (restored || attempt != null || updates.value.busy) return
         restored = true
+        networkAvailable = AndroidTrackerConnection(context.applicationContext)::online
         vault = MyAnimeListTokenStore(context.applicationContext)
         progressCache = MyAnimeListProgressCache(context.applicationContext)
         if(!::listCache.isInitialized)listCache = TrackerListCache(context.applicationContext)
@@ -123,9 +125,13 @@ internal object MyAnimeListTracker {
     fun start(context: Context) {
         if (updates.value.busy || updates.value.account != null) return
         restored = true
+        networkAvailable = AndroidTrackerConnection(context.applicationContext)::online
         vault = MyAnimeListTokenStore(context.applicationContext)
         progressCache = MyAnimeListProgressCache(context.applicationContext)
         if(!::listCache.isInitialized)listCache = TrackerListCache(context.applicationContext)
+        if(!networkAvailable()) {
+            updates.value=updates.value.copy(error=context.getString(com.squirrelly.slimbrowser.R.string.tracker_internet_required));return
+        }
         val pending = Attempt(randomValue(), randomValue(), SystemClock.elapsedRealtime())
         val url = "$AUTH_BASE/authorize".toHttpUrl().newBuilder()
             .addQueryParameter("response_type", "code")
@@ -178,12 +184,14 @@ internal object MyAnimeListTracker {
     fun selectList(status: String) {
         val state=updates.value
         if(state.busy || state.listStatus==status)return
+        if(!requireInternet())return
         updates.value=state.copy(listStatus=status,listEntries=emptyList(),loadedList=false,nextOffset=null,listPageIds=emptyList(),error=null)
         hydrate("home:$status")
     }
 
     fun visitHome(defer: () -> Boolean) {
         if(!::listCache.isInitialized || session==null || updates.value.busy)return
+        if(!requireInternet())return
         val key="home:${updates.value.listStatus}"
         hydrate(key)
         if(updates.value.pendingLists[key]!=null){if(!defer())applyPending(key);return}
@@ -205,6 +213,7 @@ internal object MyAnimeListTracker {
     fun search(query: String, force: Boolean = false, defer: () -> Boolean = { false }) {
         val text=query.trim().take(64)
         if(text.isEmpty() || updates.value.busy)return
+        if(!requireInternet())return
         val key="search:$text"
         if(updates.value.searchQuery!=text)updates.value=updates.value.copy(searchQuery=text,searchResults=null,searchNextOffset=null,searchPageIds=emptyList(),error=null)
         hydrate(key)
@@ -241,6 +250,7 @@ internal object MyAnimeListTracker {
 
     fun discover(season: AnimeSeason, force: Boolean = false, defer: () -> Boolean = { false }) {
         if(updates.value.busy)return
+        if(!requireInternet())return
         val key="season:${season.year}:${season.season.name}"
         if(updates.value.season!=season)updates.value=updates.value.copy(season=season,seasonal=emptyList(),error=null)
         hydrate(key)
@@ -254,6 +264,7 @@ internal object MyAnimeListTracker {
     fun searchCatalog(query: CatalogQuery, page: Int = 1, scope: CatalogScope = CatalogScope.SEARCH) {
         val state = updates.value
         if (state.busy) return
+        if(!requireInternet())return
         val previous = state.catalog(scope, query.kind)
         val pending = if (page == 1) CatalogState(query = query, revision = previous.revision + 1) else previous.copy(failure = null)
         updates.value = state.withCatalog(scope, query.kind, pending)
@@ -272,6 +283,7 @@ internal object MyAnimeListTracker {
     fun findCatalogNames(kind: CatalogKind, name: String) {
         val state = updates.value
         if (state.busy) return
+        if(!requireInternet())return
         val pending = CatalogState(nameLookup = kind to name)
         updates.value = state.withCatalog(CatalogScope.SEARCH, kind, pending)
         runRequest {
@@ -305,6 +317,7 @@ internal object MyAnimeListTracker {
     fun loadCast(id: Int) {
         val state = updates.value
         if (state.busy) return
+        if(!requireInternet())return
         updates.value = state.copy(castFor = id, cast = emptyList(), castFailure = null)
         runRequest {
             try {
@@ -350,7 +363,7 @@ internal object MyAnimeListTracker {
     }
 
     fun disconnect() {
-        runRequest {
+        runRequest(requiresNetwork=false) {
             if(::listCache.isInitialized)listCache.clear()
             progressCache.clear()
             vault.clear()
@@ -401,7 +414,7 @@ internal object MyAnimeListTracker {
     }
     fun setListCacheEnabled(enabled:Boolean) {
         if(!::listCache.isInitialized)return
-        runRequest { state ->
+        runRequest(requiresNetwork=false) { state ->
             listCache.setEnabled(enabled)
             if(enabled) {
                 if(state.loadedList)listCache.put("home:${state.listStatus}",TrackerListSnapshot(state.listEntries,state.nextOffset,state.listPageIds,state.cacheTimes["home:${state.listStatus}"]?:0))
@@ -473,9 +486,16 @@ internal object MyAnimeListTracker {
         return call(refreshed.access)
     }
 
-    private fun runRequest(onSuccess: () -> Unit = {}, action: (State) -> State) {
+    private fun requireInternet():Boolean {
+        if(networkAvailable())return true
+        updates.value=updates.value.copy(error="Internet connection required. Changes are not queued.")
+        return false
+    }
+
+    private fun runRequest(onSuccess: () -> Unit = {}, requiresNetwork: Boolean = true, action: (State) -> State) {
         val previous = updates.value
         if (previous.busy) return
+        if(requiresNetwork && !requireInternet())return
         updates.value = previous.copy(busy = true, error = null)
         scope.launch {
             updates.value = withContext(Dispatchers.IO) {

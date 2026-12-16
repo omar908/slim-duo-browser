@@ -200,7 +200,7 @@ internal fun MyAnimeListTrackerPanel(
     val host=LocalView.current
     DisposableEffect(owner,host) {
         val observer=androidx.lifecycle.LifecycleEventObserver { _,event ->
-            if(event==androidx.lifecycle.Lifecycle.Event.ON_RESUME && host.isShown)visits++
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_START && host.isShown)visits++
         }
         owner.lifecycle.addObserver(observer)
         onDispose { owner.lifecycle.removeObserver(observer) }
@@ -411,7 +411,7 @@ private fun TrackerBody(
     val requestKind=navigation.searchKind
     val requestCatalog=catalogMode
     fun deferUpdates():Boolean {
-        val visible=refreshHost.isShown && refreshLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) &&
+        val visible=refreshHost.isShown && refreshLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
             navigation.selected==null && !navigation.settingsOpen && navigation.tab==requestTab &&
             navigation.searchKind==requestKind && navigation.catalogMode==requestCatalog
         val dirty=navigation.drafts.any { (_,draft)->draft.input.text.toIntOrNull()!=draft.baseline }

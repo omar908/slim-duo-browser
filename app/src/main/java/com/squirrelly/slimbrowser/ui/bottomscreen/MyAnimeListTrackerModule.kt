@@ -23,6 +23,9 @@ internal class MyAnimeListTrackerModule(
     override val titleRes = R.string.tracker_module_title
     override val iconRes = R.drawable.ic_module_tracker
     private val navigation by lazy { TrackerNavigationState() }
+    private val entry = TrackerEntrySession()
+
+    override fun onUserLeave() { entry.leave() }
 
     internal fun openSettings() { navigation.settingsOpen = true }
 
@@ -32,8 +35,13 @@ internal class MyAnimeListTrackerModule(
             androidx.compose.runtime.CompositionLocalProvider(LocalTrackerCreateSearchShortcut provides services::createSearchShortcut) {
             Column(Modifier.fillMaxSize().padding(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 if (incognito) Text(stringResource(R.string.tracker_module_incognito))
-                else MyAnimeListTrackerPanel(navigation, inspectNowPlaying = services::inspectNowPlaying) { url ->
-                    if (services.supportsBottomBrowsing) services.openOnBottom(url) else services.openUrl(url)
+                else {
+                    val connection=androidx.compose.runtime.remember(context.applicationContext) { AndroidTrackerConnection(context) }
+                    TrackerInternetGate(entry,connection) {
+                        MyAnimeListTrackerPanel(navigation, inspectNowPlaying = services::inspectNowPlaying) { url ->
+                            if (services.supportsBottomBrowsing) services.openOnBottom(url) else services.openUrl(url)
+                        }
+                    }
                 }
             }
             }

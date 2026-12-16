@@ -40,6 +40,8 @@ class TrackerListCacheInstrumentedTest {
         val updateField=tracker.javaClass.getDeclaredField("updates").apply{isAccessible=true}
         val restoredField=tracker.javaClass.getDeclaredField("restored").apply{isAccessible=true}
         val sessionField=tracker.javaClass.getDeclaredField("session").apply{isAccessible=true}
+        val networkField=tracker.javaClass.getDeclaredField("networkAvailable").apply{isAccessible=true}
+        val network=networkField.get(tracker)
         @Suppress("UNCHECKED_CAST") val updates=updateField.get(tracker) as MutableStateFlow<MyAnimeListTracker.State>
         val previous=updates.value;val restored=restoredField.getBoolean(tracker);val session=sessionField.get(tracker)
         val navigation=TrackerNavigationState()
@@ -59,7 +61,7 @@ class TrackerListCacheInstrumentedTest {
             (n.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label)==true || n.config.getOrNull(SemanticsProperties.Text)?.any{it.text==label}==true) }
         fun click(label:String){val n=action(label);main{n.config[SemanticsActions.OnClick].action!!.invoke()}}
         main {
-            restoredField.setBoolean(tracker,true);sessionField.set(tracker,null)
+            restoredField.setBoolean(tracker,true);sessionField.set(tracker,null);networkField.set(tracker,{true})
             updates.value=MyAnimeListTracker.State(account="Fixture",loadedList=true,listEntries=rows,
                 nextOffset=50,listPageIds=(26..50).toList(),savedLists=setOf("home:watching"),cacheTimes=mapOf("home:watching" to 1000L))
             val activity=rule.activity
@@ -83,7 +85,7 @@ class TrackerListCacheInstrumentedTest {
             click(rule.activity.getString(R.string.tracker_completed));settle()
             main{assertEquals("completed",updates.value.listStatus)}
         } finally {
-            main{(host.parent as? ViewGroup)?.removeView(host);updates.value=previous;restoredField.setBoolean(tracker,restored);sessionField.set(tracker,session)}
+            main{(host.parent as? ViewGroup)?.removeView(host);updates.value=previous;restoredField.setBoolean(tracker,restored);sessionField.set(tracker,session);networkField.set(tracker,network)}
             cache.clear()
         }
     }
