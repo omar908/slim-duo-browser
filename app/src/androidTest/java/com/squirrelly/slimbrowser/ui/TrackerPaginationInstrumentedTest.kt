@@ -37,7 +37,7 @@ class TrackerPaginationInstrumentedTest {
         main {
             val activity=rule.activity
             host=moduleComposeView(activity,"tracker-pagination-fixture",activity,activity) {
-                TrackerAutoPagination(scroll,request.value,busy.value,false) { calls++;busy.value=true }
+                TrackerAutoPagination(scroll,request.value,busy.value,false, load = { calls++;busy.value=true })
                 ModuleScrollableList(state=scroll) { items(entries.value,key={it}) { Text("Show $it",Modifier.height(64.dp)) } }
             }
             activity.findViewById<FrameLayout>(R.id.container).addView(host,FrameLayout.LayoutParams(-1,400))

@@ -89,3 +89,5 @@ Thor and Pixel remains pending.
 6. Check the picker/dropdown readability, sidebar fit, and compact list metadata
    on Thor and Pixel, both Minimal and Full. Try an offline save and verify it
    is rejected without a confirmed score change or later replay.
+
+Poster-grid presentation is documented in [Tracker poster grid](tracker_poster_grid.md); rating writes and Rated ordering remain shared with rows.

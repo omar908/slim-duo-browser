@@ -50,7 +50,10 @@ class TrackerHomeControlsTest {
                 assertEquals(actions.map{it.boundsInRoot.toString()}.toString(),1,actions.map{it.boundsInRoot.top}.distinct().size)
                 assertTrue(update.boundsInRoot.left>=status.boundsInRoot.right)
             } else assertTrue(actions.map{it.boundsInRoot.top}.distinct().size>1)
+            assertEquals(status.boundsInRoot.top,top.boundsInRoot.top)
             assertEquals(refresh.boundsInRoot.top,top.boundsInRoot.top)
+            assertEquals(4*density,top.boundsInRoot.left-refresh.boundsInRoot.right,1f)
+            assertEquals(width*density,top.boundsInRoot.right,1f)
             actions.forEach {
                 assertTrue(it.boundsInRoot.width>=48*density-1);assertTrue(it.boundsInRoot.height>=48*density-1)
                 assertTrue(it.boundsInRoot.right<=width*density+1)

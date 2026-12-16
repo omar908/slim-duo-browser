@@ -12,6 +12,9 @@ internal data class TrackerPageRequest(val source: String, val cursor: String, v
 internal fun trackerPrefetchIds(pageIds: List<Int>): List<Int> =
     pageIds.distinct().let { it.drop(it.size / 2) }
 
+internal fun trackerPageNearEnd(keys:List<Any>,trailing:List<Int>,rows:Map<Any,List<Int>>):Boolean =
+    keys.any{key->key in trailing || rows[key].orEmpty().any{it in trailing}}
+
 internal class TrackerPageGate {
     private var source: String? = null
     private val attempted = mutableSetOf<String>()
@@ -24,12 +27,12 @@ internal class TrackerPageGate {
 
 @Composable
 internal fun TrackerAutoPagination(scroll: LazyListState, request: TrackerPageRequest?,
-    busy: Boolean, failed: Boolean, load: () -> Unit) {
+    busy: Boolean, failed: Boolean, load: () -> Unit, visibleRows: Map<Any,List<Int>> = emptyMap()) {
     val gate = remember { TrackerPageGate() }
     val latestLoad = rememberUpdatedState(load)
-    LaunchedEffect(scroll, request, busy, failed) {
+    LaunchedEffect(scroll, request, busy, failed, visibleRows) {
         if (request == null || busy || failed || request.trailingIds.isEmpty()) return@LaunchedEffect
-        snapshotFlow { scroll.layoutInfo.visibleItemsInfo.any { it.key in request.trailingIds } }
+        snapshotFlow { trackerPageNearEnd(scroll.layoutInfo.visibleItemsInfo.map{it.key},request.trailingIds,visibleRows) }
             .distinctUntilChanged().collect { nearEnd ->
                 if (gate.claim(request, nearEnd, busy, failed)) latestLoad.value()
             }

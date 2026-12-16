@@ -97,6 +97,8 @@ internal class TrackerNavigationState {
     var expandedInformation by mutableStateOf(false)
     var expandedCast by mutableStateOf(false)
     private var listPositions = TrackerTab.entries.associateWith { LazyListState() }
+    private val gridPositions = mutableMapOf<String,LazyListState>()
+    fun gridPosition(columns:Int):LazyListState = gridPositions.getOrPut("$tab:$searchKind:$catalogMode:$columns"){LazyListState()}
     var detailsPosition = LazyListState()
         private set
     var catalogPosition = LazyListState()
@@ -170,6 +172,7 @@ internal class TrackerNavigationState {
             catalogOrigin = null
             closeDetails()
             drafts.clear()
+            gridPositions.clear()
             listPositions = TrackerTab.entries.associateWith { LazyListState() }
             detailsPosition = LazyListState()
             catalogPosition = LazyListState()
@@ -191,6 +194,7 @@ internal fun MyAnimeListTrackerPanel(
         context.applicationContext.getSharedPreferences("myanimelist_tracker", Context.MODE_PRIVATE)
     }
     var full by remember { mutableStateOf(preferences.getBoolean("full_view", false)) }
+    val display=remember(context.applicationContext){TrackerGridPreferences(context.applicationContext)}
     var tab by navigation::tab
     var query by navigation::query
     var catalogMode by navigation::catalogMode
@@ -253,18 +257,22 @@ internal fun MyAnimeListTrackerPanel(
     Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
         TrackerSidebar(navigation, !state.busy, showNowPlaying, onNowPlaying = { showNowPlaying = true })
         Divider(Modifier.fillMaxHeight().width(1.dp), color = MaterialTheme.colorScheme.outlineVariant)
-        Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        BoxWithConstraints(Modifier.weight(1f).fillMaxHeight()) {
+        val availableWidth=maxWidth.value
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
             if (navigation.settingsOpen) {
                 TrackerSettings(account, full, state.busy, onFullChange = {
                     full = it
                     preferences.edit().putBoolean("full_view", it).apply()
                 }, disconnect = MyAnimeListTracker::disconnect, cacheEnabled = state.cacheEnabled,
-                    onCacheChange = MyAnimeListTracker::setListCacheEnabled)
+                    onCacheChange = MyAnimeListTracker::setListCacheEnabled, display=display)
             } else {
-                TrackerBody(navigation, state, full, visits, viewPoster = { poster = it }, openMal = openMal)
+                TrackerBody(navigation, state, full, visits, display, availableWidth, viewPoster = { poster = it }, openMal = openMal)
             }
         }
     }
+}
+
 }
 
 @OptIn(ExperimentalLayoutApi::class, ExperimentalMaterial3Api::class)
@@ -274,6 +282,8 @@ private fun TrackerBody(
     state: MyAnimeListTracker.State,
     full: Boolean,
     visits: Int,
+    display: TrackerGridPreferences,
+    availableWidth: Float,
     viewPoster: (TrackedAnime) -> Unit,
     openMal: (String) -> Unit
 ) {
@@ -393,7 +403,8 @@ private fun TrackerBody(
         state.lookups[navigation.searchKind]?.query?.let { navigation.lookupAiring = it.airing }
     }
     val publicResults = catalogVisible || tab == TrackerTab.SEARCH && navigation.searchKind != CatalogKind.TITLE
-    val scroll = if (catalogVisible) navigation.catalogPosition else navigation.position(tab)
+    val columns=trackerGridColumns(availableWidth,display.columns)
+    val scroll = if(display.grid)navigation.gridPosition(columns) else if (catalogVisible) navigation.catalogPosition else navigation.position(tab)
     var filtersOpen by remember(tab, catalogMode, navigation.searchKind) { mutableStateOf(false) }
     val entries = when (tab) {
         TrackerTab.WATCHING -> state.listEntries
@@ -403,6 +414,8 @@ private fun TrackerBody(
             else state.seasonal.filter { genre == null || genre in it.genres }
     }
 
+    val gridRows=if(display.grid)entries.chunked(columns)else emptyList()
+    val visibleRows:Map<Any,List<Int>> = gridRows.associate{TrackerGridRowKey(it.first().id) to it.map{anime->anime.id}}
     val officialKey = when {
         tab == TrackerTab.WATCHING -> "home:${state.listStatus}"
         tab == TrackerTab.RATED -> "rated"
@@ -464,7 +477,8 @@ private fun TrackerBody(
         else -> state.searchPageIds
     }
     TrackerAutoPagination(scroll, nextCursor?.let { TrackerPageRequest(pageSource, it, trackerPrefetchIds(latestPageIds)) },
-        state.busy, pageFailure, ::loadNextPage)
+        state.busy, pageFailure, ::loadNextPage, visibleRows)
+    val layoutAction: @Composable () -> Unit = {TrackerLayoutMenu(display.grid,display::chooseGrid)}
 
     fun reloadBrowse() {
         uiScope.launch { scroll.scrollToItem(0) }
@@ -486,7 +500,7 @@ private fun TrackerBody(
                 if (navigation.searchKind !in searchKinds) navigation.searchKind = CatalogKind.TITLE
                 query = it
                 navigation.nowPlayingEpisode = null
-            }, label = catalogKindLabel(inputKind), leading = {
+            }, label = catalogKindLabel(inputKind), trailing = layoutAction, leading = {
                 TrackerMenu(catalogKindLabel(inputKind), enabled = !state.busy) { close ->
                     searchKinds.forEach { kind ->
                         DropdownMenuItem(text = { Text(catalogKindLabel(kind)) }, onClick = {
@@ -518,6 +532,7 @@ private fun TrackerBody(
             ModuleButton(active = filtersOpen, onClick = { filtersOpen = !filtersOpen }) {
                 Text(stringResource(R.string.tracker_filters))
             }
+            layoutAction()
         }
     }
 
@@ -529,6 +544,7 @@ private fun TrackerBody(
         ModuleIconButton(stringResource(R.string.tracker_list_back_top),enabled=scroll.firstVisibleItemIndex>0||scroll.firstVisibleItemScrollOffset>0,onClick={uiScope.launch{scroll.animateScrollToItem(0)}}) {
             Icon(painterResource(R.drawable.ic_tracker_top),null,Modifier.size(24.dp))
         }
+        layoutAction()
     }
     if(tab == TrackerTab.WATCHING) {
         TrackerHomeControls(state.listStatus,state.busy,
@@ -537,7 +553,7 @@ private fun TrackerBody(
             refresh = { uiScope.launch { scroll.scrollToItem(0) };MyAnimeListTracker.refreshList() },
             top = { uiScope.launch { scroll.animateScrollToItem(0) } },
             updatesAvailable = state.pendingLists[officialKey]!=null,
-            applyUpdates = { officialKey?.let(MyAnimeListTracker::applyPending);uiScope.launch { scroll.scrollToItem(0) } })
+            applyUpdates = { officialKey?.let(MyAnimeListTracker::applyPending);uiScope.launch { scroll.scrollToItem(0) } }, layoutAction=layoutAction)
     }
     officialKey?.let { key ->
         if(state.pendingLists[key]!=null && tab!=TrackerTab.WATCHING) ModuleButton(active=true,enabled=!state.busy,onClick={
@@ -691,6 +707,15 @@ private fun TrackerBody(
                 }
             }
         }
+        if(display.grid) items(gridRows,key={TrackerGridRowKey(it.first().id)}) { row ->
+            Row(Modifier.fillMaxWidth().padding(bottom=8.dp),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+                row.forEach { anime ->
+                    TrackerGridTile(anime,state.busy,publicResults,state.progress[anime.id],Modifier.weight(1f),openMal=openMal,
+                        openDetails={navigation.openDetails(anime);MyAnimeListTracker.details(anime.id)})
+                }
+                repeat(columns-row.size){Spacer(Modifier.weight(1f))}
+            }
+        } else {
         items(entries, key = { it.id }) { anime ->
             TrackerEntry(anime, full, state.busy, drafts[anime.id], { drafts[anime.id] = it },
                 openMal = openMal, viewPoster = { viewPoster(anime) }, catalogOnly = publicResults,
@@ -699,6 +724,7 @@ private fun TrackerBody(
                 navigation.openDetails(anime)
                 MyAnimeListTracker.details(anime.id)
             }
+        }
         }
         if (nextCursor != null && state.error != null && state.pendingLists[officialKey]==null && !(publicResults && source.failure != null)) item(key = "page_retry") {
             ModuleButton(enabled = !state.busy, onClick = ::loadNextPage) {
@@ -770,7 +796,7 @@ private fun TrackerStatusEditor(anime: TrackedAnime, busy: Boolean) {
 @Composable
 private fun TrackerSearch(query: TextFieldValue, busy: Boolean, setQuery: (TextFieldValue) -> Unit,
                           label: String = stringResource(R.string.shortcut_tracker_title_query),
-                          leading: (@Composable () -> Unit)? = null, submit: (String) -> Unit) {
+                          leading: (@Composable () -> Unit)? = null, trailing: (@Composable () -> Unit)? = null, submit: (String) -> Unit) {
     val context = LocalContext.current
     val focus = LocalFocusManager.current
     var emptyClipboard by remember { mutableStateOf(false) }
@@ -805,6 +831,7 @@ private fun TrackerSearch(query: TextFieldValue, busy: Boolean, setQuery: (TextF
             ModuleButton(enabled = !busy, onClick = { paste(true) }) {
                 Text(stringResource(R.string.shortcut_paste_and_search))
             }
+            trailing?.invoke()
         }
     }
 }
@@ -843,15 +870,15 @@ private fun AnimeSeason.label(): String = stringResource(when (season) {
 @Composable
 internal fun TrackerHomeControls(status:String,busy:Boolean,scrolled:Boolean,
     select:(String)->Unit,refresh:()->Unit,top:()->Unit,
-    updatesAvailable:Boolean=false,applyUpdates:()->Unit={}) {
-    FlowRow(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
-        Box {
+    updatesAvailable:Boolean=false,applyUpdates:()->Unit={},layoutAction:(@Composable ()->Unit)?=null) {
+    Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalAlignment=Alignment.Top) {
+        FlowRow(Modifier.weight(1f),horizontalArrangement=Arrangement.spacedBy(4.dp),verticalArrangement=Arrangement.spacedBy(4.dp)) {
             TrackerMenu(animeStatusLabel(status)+" ▾",enabled=!busy) { close ->
                 listStatuses.forEach { choice -> DropdownMenuItem(text={Text(animeStatusLabel(choice))},onClick={close();select(choice)}) }
             }
-        }
-        if(updatesAvailable)ModuleButton(active=true,enabled=!busy,onClick=applyUpdates) {
-            Text(stringResource(R.string.tracker_updates_available))
+            if(updatesAvailable)ModuleButton(active=true,enabled=!busy,onClick=applyUpdates) {
+                Text(stringResource(R.string.tracker_updates_available))
+            }
         }
         Row(horizontalArrangement=Arrangement.spacedBy(4.dp)) {
         ModuleIconButton(stringResource(R.string.tracker_refresh_list),enabled=!busy,onClick=refresh) {
@@ -860,6 +887,7 @@ internal fun TrackerHomeControls(status:String,busy:Boolean,scrolled:Boolean,
         ModuleIconButton(stringResource(R.string.tracker_list_back_top),enabled=scrolled,onClick=top) {
             Icon(painterResource(R.drawable.ic_tracker_top),null,Modifier.size(24.dp))
         }
+        layoutAction?.invoke()
         }
     }
 }
