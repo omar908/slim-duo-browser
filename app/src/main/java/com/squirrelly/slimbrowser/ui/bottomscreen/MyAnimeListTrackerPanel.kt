@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.squirrelly.slimbrowser.R
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
 
 internal enum class TrackerTab(val label: Int) {
     WATCHING(R.string.tracker_home), SEARCH(R.string.shortcut_search_tab), DISCOVER(R.string.tracker_discover)
@@ -194,12 +195,22 @@ internal fun MyAnimeListTrackerPanel(
     var query by navigation::query
     var catalogMode by navigation::catalogMode
     var poster by remember { mutableStateOf<TrackedAnime?>(null) }
+    var visits by remember { mutableStateOf(0) }
+    val owner=androidx.compose.ui.platform.LocalLifecycleOwner.current
+    val host=LocalView.current
+    DisposableEffect(owner,host) {
+        val observer=androidx.lifecycle.LifecycleEventObserver { _,event ->
+            if(event==androidx.lifecycle.Lifecycle.Event.ON_START && host.isShown)visits++
+        }
+        owner.lifecycle.addObserver(observer)
+        onDispose { owner.lifecycle.removeObserver(observer) }
+    }
     val account = state.account
     var showNowPlaying by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { MyAnimeListTracker.restore(context) }
     LaunchedEffect(account) {
         navigation.bindAccount(account)
-        if (account != null && !state.loadedList) MyAnimeListTracker.refreshList()
+
     }
     LaunchedEffect(tab, catalogMode, account, state.busy, navigation.settingsOpen) {
         if (tab == TrackerTab.DISCOVER && !navigation.settingsOpen && account != null &&
@@ -247,9 +258,10 @@ internal fun MyAnimeListTrackerPanel(
                 TrackerSettings(account, full, state.busy, onFullChange = {
                     full = it
                     preferences.edit().putBoolean("full_view", it).apply()
-                }, disconnect = MyAnimeListTracker::disconnect)
+                }, disconnect = MyAnimeListTracker::disconnect, cacheEnabled = state.cacheEnabled,
+                    onCacheChange = MyAnimeListTracker::setListCacheEnabled)
             } else {
-                TrackerBody(navigation, state, full, viewPoster = { poster = it }, openMal = openMal)
+                TrackerBody(navigation, state, full, visits, viewPoster = { poster = it }, openMal = openMal)
             }
         }
     }
@@ -261,6 +273,7 @@ private fun TrackerBody(
     navigation: TrackerNavigationState,
     state: MyAnimeListTracker.State,
     full: Boolean,
+    visits: Int,
     viewPoster: (TrackedAnime) -> Unit,
     openMal: (String) -> Unit
 ) {
@@ -386,6 +399,35 @@ private fun TrackerBody(
             else state.seasonal.filter { genre == null || genre in it.genres }
     }
 
+    val officialKey = when {
+        tab == TrackerTab.WATCHING -> "home:${state.listStatus}"
+        tab == TrackerTab.SEARCH && !publicResults -> state.searchQuery?.let { "search:$it" }
+        tab == TrackerTab.DISCOVER && !catalogMode -> state.season?.let { "season:${it.year}:${it.season.name}" }
+        else -> null
+    }
+    val refreshHost=LocalView.current
+    val refreshLifecycle=androidx.compose.ui.platform.LocalLifecycleOwner.current.lifecycle
+    val requestTab=tab
+    val requestKind=navigation.searchKind
+    val requestCatalog=catalogMode
+    fun deferUpdates():Boolean {
+        val visible=refreshHost.isShown && refreshLifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED) &&
+            navigation.selected==null && !navigation.settingsOpen && navigation.tab==requestTab &&
+            navigation.searchKind==requestKind && navigation.catalogMode==requestCatalog
+        val dirty=navigation.drafts.any { (_,draft)->draft.input.text.toIntOrNull()!=draft.baseline }
+        val latest=MyAnimeListTracker.result.value
+        val pending=latest.pendingLists[officialKey]?:return !visible || dirty
+        val rows=when {tab==TrackerTab.WATCHING->latest.listEntries;tab==TrackerTab.SEARCH->latest.searchResults.orEmpty();else->latest.seasonal}
+        return trackerShouldDeferListUpdate(rows,pending,scroll.firstVisibleItemIndex>0 || scroll.firstVisibleItemScrollOffset>0,dirty,visible)
+    }
+    LaunchedEffect(tab, catalogMode, state.account, state.listStatus, navigation.searchKind, visits) {
+        MyAnimeListTracker.result.first { !it.busy }
+        when {
+            tab == TrackerTab.WATCHING -> MyAnimeListTracker.visitHome(::deferUpdates)
+            tab == TrackerTab.SEARCH && !publicResults -> state.searchQuery?.let { MyAnimeListTracker.revisitSearch(it,::deferUpdates) }
+            tab == TrackerTab.DISCOVER && !catalogMode -> state.season?.let { MyAnimeListTracker.revisitSeason(it,::deferUpdates) }
+        }
+    }
     val nextCursor = when {
         publicResults -> source.nextPage?.toString()
         tab == TrackerTab.WATCHING -> state.nextOffset?.toString()
@@ -397,7 +439,7 @@ private fun TrackerBody(
         tab == TrackerTab.WATCHING -> "list:${state.listStatus}:${state.listRevision}"
         else -> "search:${state.searchQuery}:${state.searchRevision}"
     }
-    val pageFailure = state.error != null || publicResults && source.failure != null
+    val pageFailure = state.error != null || publicResults && source.failure != null || state.pendingLists[officialKey] != null
     fun loadNextPage() {
         when {
             publicResults -> MyAnimeListTracker.loadMoreCatalog(scope, navigation.searchKind)
@@ -451,7 +493,7 @@ private fun TrackerBody(
                     else -> {
                         navigation.searchKind = CatalogKind.TITLE
                         query = TextFieldValue(text, TextRange(text.length))
-                        MyAnimeListTracker.search(text)
+                        MyAnimeListTracker.search(text,force=true)
                     }
                 }
             }
@@ -469,26 +511,31 @@ private fun TrackerBody(
         }
     }
 
+    if(tab == TrackerTab.WATCHING) {
+        TrackerHomeControls(state.listStatus,state.busy,
+            scroll.firstVisibleItemIndex > 0 || scroll.firstVisibleItemScrollOffset > 0,
+            select = { status -> if(status!=state.listStatus) { uiScope.launch { scroll.scrollToItem(0) };MyAnimeListTracker.selectList(status) } },
+            refresh = { uiScope.launch { scroll.scrollToItem(0) };MyAnimeListTracker.refreshList() },
+            top = { uiScope.launch { scroll.animateScrollToItem(0) } })
+    }
+    officialKey?.let { key ->
+        if(state.pendingLists[key]!=null) ModuleButton(active=true,enabled=!state.busy,onClick={
+            MyAnimeListTracker.applyPending(key);uiScope.launch { scroll.scrollToItem(0) }
+        }) { Text(stringResource(R.string.tracker_list_update_available)) }
+        else if(key in state.savedLists) {
+            val checked=state.cacheTimes[key]?:0L
+            Text(if(checked>0)stringResource(R.string.tracker_list_saved_at,
+                android.text.format.DateUtils.getRelativeTimeSpanString(checked,System.currentTimeMillis(),android.text.format.DateUtils.MINUTE_IN_MILLIS).toString())
+                else stringResource(R.string.tracker_list_saved),style=MaterialTheme.typography.labelSmall,
+                color=MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+    val hasListControls = tab==TrackerTab.SEARCH && (navigation.catalogOriginTitle!=null || publicResults && source.query!=null) ||
+        tab==TrackerTab.DISCOVER && (!catalogMode || filtersOpen || navigation.catalogGenre!=null || navigation.catalogAiring!=null)
     ModuleScrollableList(Modifier.fillMaxSize(), scroll) {
-        item(key = "controls") {
+        if(hasListControls) item(key = "controls") {
             when (tab) {
-                TrackerTab.WATCHING -> Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    TrackerMenu(stringResource(R.string.tracker_list_tab, animeStatusLabel(state.listStatus)),
-                        enabled = !state.busy) { close ->
-                        listStatuses.forEach { status ->
-                            DropdownMenuItem(text = { Text(animeStatusLabel(status)) }, onClick = {
-                                close()
-                                if (status != state.listStatus) {
-                                    uiScope.launch { scroll.scrollToItem(0) }
-                                    MyAnimeListTracker.selectList(status)
-                                }
-                            })
-                        }
-                    }
-                    ModuleButton(enabled = !state.busy, onClick = MyAnimeListTracker::refreshList) {
-                        Text(stringResource(R.string.tracker_refresh_list))
-                    }
-                }
+                TrackerTab.WATCHING -> Unit
                 TrackerTab.SEARCH -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     navigation.catalogOriginTitle?.let { title ->
                         ModuleButton(enabled = !state.busy, onClick = {
@@ -519,7 +566,15 @@ private fun TrackerBody(
                     }
                 }
                 TrackerTab.DISCOVER -> Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (!catalogMode) Text(season.label(), style = MaterialTheme.typography.titleSmall)
+                    if (!catalogMode) {
+                        Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+                        Text(season.label(),Modifier.weight(1f),style=MaterialTheme.typography.titleSmall)
+                        ModuleIconButton(stringResource(R.string.tracker_refresh_list),enabled=!state.busy,
+                            onClick={MyAnimeListTracker.discover(season,force=true)}) {
+                            Icon(painterResource(R.drawable.ic_tracker_refresh),null,Modifier.size(24.dp))
+                        }
+                        }
+                    }
                     if (filtersOpen) {
                         if (catalogMode) {
                             TrackerMenu(navigation.catalogGenre?.name ?: stringResource(R.string.tracker_all_genres),
@@ -622,7 +677,7 @@ private fun TrackerBody(
                 MyAnimeListTracker.details(anime.id)
             }
         }
-        if (nextCursor != null && pageFailure && !(publicResults && source.failure != null)) item(key = "page_retry") {
+        if (nextCursor != null && state.error != null && state.pendingLists[officialKey]==null && !(publicResults && source.failure != null)) item(key = "page_retry") {
             ModuleButton(enabled = !state.busy, onClick = ::loadNextPage) {
                 Text(stringResource(R.string.tracker_catalog_retry))
             }
@@ -760,6 +815,24 @@ private fun AnimeSeason.label(): String = stringResource(when (season) {
     Season.SUMMER -> R.string.tracker_summer
     Season.FALL -> R.string.tracker_fall
 }, year)
+
+@Composable
+internal fun TrackerHomeControls(status:String,busy:Boolean,scrolled:Boolean,
+    select:(String)->Unit,refresh:()->Unit,top:()->Unit) {
+    Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(4.dp)) {
+        Box(Modifier.weight(1f)) {
+            TrackerMenu(animeStatusLabel(status)+" ▾",enabled=!busy) { close ->
+                listStatuses.forEach { choice -> DropdownMenuItem(text={Text(animeStatusLabel(choice))},onClick={close();select(choice)}) }
+            }
+        }
+        ModuleIconButton(stringResource(R.string.tracker_refresh_list),enabled=!busy,onClick=refresh) {
+            Icon(painterResource(R.drawable.ic_tracker_refresh),null,Modifier.size(24.dp))
+        }
+        ModuleIconButton(stringResource(R.string.tracker_list_back_top),enabled=scrolled,onClick=top) {
+            Icon(painterResource(R.drawable.ic_tracker_top),null,Modifier.size(24.dp))
+        }
+    }
+}
 
 @Composable
 private fun TrackerMenu(label: String, enabled: Boolean = true,

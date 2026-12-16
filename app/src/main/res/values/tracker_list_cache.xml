@@ -1,0 +1,8 @@
+<resources>
+    <string name="tracker_cache_lists">Cache Tracker lists</string>
+    <string name="tracker_cache_lists_help">Show saved MAL lists immediately and check for updates after five minutes. Turning this off removes saved lists; your MAL account and progress remain connected.</string>
+    <string name="tracker_list_update_available">Updated list available</string>
+    <string name="tracker_list_saved">Saved list</string>
+    <string name="tracker_list_saved_at">Saved · checked %1$s</string>
+    <string name="tracker_list_back_top">Back to top</string>
+</resources>

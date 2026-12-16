@@ -30,6 +30,10 @@ private const val PROFILE_URL = "https://api.myanimelist.net/v2/users/@me"
 internal object MyAnimeListTracker {
     data class State(
         val account: String? = null,
+        val cacheEnabled: Boolean = true,
+        val cacheTimes: Map<String, Long> = emptyMap(),
+        val savedLists: Set<String> = emptySet(),
+        val pendingLists: Map<String, TrackerListSnapshot> = emptyMap(),
         val signingIn: Boolean = false,
         val busy: Boolean = false,
         val error: String? = null,
@@ -80,26 +84,54 @@ internal object MyAnimeListTracker {
     private var attempt: Attempt? = null
     private var session: MyAnimeListTokens? = null
     private var restored = false
+    private var networkAvailable: () -> Boolean = { true }
     private lateinit var vault: MyAnimeListTokenStore
     private lateinit var progressCache: MyAnimeListProgressCache
+    private lateinit var listCache: TrackerListCache
 
     fun restore(context: Context) {
         if (restored || attempt != null || updates.value.busy) return
         restored = true
+        networkAvailable = AndroidTrackerConnection(context.applicationContext)::online
         vault = MyAnimeListTokenStore(context.applicationContext)
         progressCache = MyAnimeListProgressCache(context.applicationContext)
-        runRequest {
-            session = vault.read() ?: return@runRequest it
-            val account = authenticated(api::profile)
-            it.copy(account = account.name, progress = progressCache.open(account.id))
+        if(!::listCache.isInitialized)listCache = TrackerListCache(context.applicationContext)
+        updates.value = updates.value.copy(busy = true, cacheEnabled = listCache.enabled)
+        scope.launch {
+            try {
+                val saved = withContext(Dispatchers.IO) {
+                    session = vault.read()
+                    if(session == null) { listCache.clear();null } else listCache.restore()
+                }
+                if(session == null) { updates.value=State(cacheEnabled=listCache.enabled);return@launch }
+                if(saved != null) {
+                    val progress=withContext(Dispatchers.IO){progressCache.open(saved.id)}
+                    var cached=updates.value.copy(account=saved.name,progress=progress)
+                    listCache.get("home:${cached.listStatus}")?.let { cached=cached.applySnapshot("home:${cached.listStatus}",it,true) }
+                    updates.value=cached
+                }
+                val account=withContext(Dispatchers.IO){authenticated(api::profile)}
+                val changed=listCache.account?.id!=account.id
+                val progress=withContext(Dispatchers.IO){listCache.open(account.id,account.name);progressCache.open(account.id)}
+                updates.value=(if(changed)State(cacheEnabled=listCache.enabled)else updates.value)
+                    .copy(account=account.name,progress=progress,busy=false,error=null)
+            } catch(failure:MyAnimeListApi.Failure) {
+                updates.value=(if(session==null)State(cacheEnabled=listCache.enabled)else updates.value)
+                    .copy(busy=false,error=failure.message)
+            }
         }
     }
 
     fun start(context: Context) {
         if (updates.value.busy || updates.value.account != null) return
         restored = true
+        networkAvailable = AndroidTrackerConnection(context.applicationContext)::online
         vault = MyAnimeListTokenStore(context.applicationContext)
         progressCache = MyAnimeListProgressCache(context.applicationContext)
+        if(!::listCache.isInitialized)listCache = TrackerListCache(context.applicationContext)
+        if(!networkAvailable()) {
+            updates.value=updates.value.copy(error=context.getString(com.squirrelly.slimbrowser.R.string.tracker_internet_required));return
+        }
         val pending = Attempt(randomValue(), randomValue(), SystemClock.elapsedRealtime())
         val url = "$AUTH_BASE/authorize".toHttpUrl().newBuilder()
             .addQueryParameter("response_type", "code")
@@ -142,57 +174,97 @@ internal object MyAnimeListTracker {
                 val account = api.profile(tokens.access)
                 vault.write(tokens)
                 session = tokens
-                it.copy(account = account.name, progress = progressCache.open(account.id))
+                listCache.open(account.id, account.name)
+                it.copy(account = account.name, progress = progressCache.open(account.id), cacheEnabled = listCache.enabled)
             }
         }
         return true
     }
 
     fun selectList(status: String) {
-        val state = updates.value
-        if (state.busy || state.listStatus == status) return
-        updates.value = state.copy(listStatus = status, listEntries = emptyList(), loadedList = false, nextOffset = null)
-        refreshList()
+        val state=updates.value
+        if(state.busy || state.listStatus==status)return
+        if(!requireInternet())return
+        updates.value=state.copy(listStatus=status,listEntries=emptyList(),loadedList=false,nextOffset=null,listPageIds=emptyList(),error=null)
+        hydrate("home:$status")
     }
 
-    fun refreshList() = runRequest { readList(it, 0) }
+    fun visitHome(defer: () -> Boolean) {
+        if(!::listCache.isInitialized || session==null || updates.value.busy)return
+        if(!requireInternet())return
+        val key="home:${updates.value.listStatus}"
+        hydrate(key)
+        if(updates.value.pendingLists[key]!=null){if(!defer())applyPending(key);return}
+        if(listCache.get(key)?.fresh(listCache.now())==true)return
+        fetchHome(defer)
+    }
+    fun refreshList() = runRequest { readList(it,0,stage=false) }
+    private fun fetchHome(defer: () -> Boolean) {
+        val key="home:${updates.value.listStatus}"
+        runRequest(onSuccess={if(!defer())applyPending(key)}) { readList(it,0,stage=true) }
+    }
 
     fun loadMore() {
+        if(updates.value.pendingLists["home:${updates.value.listStatus}"]!=null)return
         val offset = updates.value.nextOffset ?: return
         runRequest { readList(it, offset) }
     }
 
-    fun search(query: String) {
-        val text = query.trim().take(64)
-        if (text.isEmpty()) return
-        runRequest { state ->
-            readSearch(state, text, 0)
-        }
+    fun search(query: String, force: Boolean = false, defer: () -> Boolean = { false }) {
+        val text=query.trim().take(64)
+        if(text.isEmpty() || updates.value.busy)return
+        if(!requireInternet())return
+        val key="search:$text"
+        if(updates.value.searchQuery!=text)updates.value=updates.value.copy(searchQuery=text,searchResults=null,searchNextOffset=null,searchPageIds=emptyList(),error=null)
+        hydrate(key)
+        if(!force && ::listCache.isInitialized && listCache.get(key)?.fresh(listCache.now())==true)return
+        runRequest(onSuccess={if(!defer())applyPending(key)}) { readSearch(it,text,0,stage=!force) }
+    }
+
+    fun revisitSearch(query:String,defer:()->Boolean) {
+        if(!::listCache.isInitialized || session==null)return
+        val key="search:$query"
+        if(updates.value.pendingLists[key]!=null){if(!defer())applyPending(key);return}
+        search(query,defer=defer)
+    }
+    fun revisitSeason(season:AnimeSeason,defer:()->Boolean) {
+        if(!::listCache.isInitialized || session==null)return
+        val key="season:${season.year}:${season.season.name}"
+        if(updates.value.pendingLists[key]!=null){if(!defer())applyPending(key);return}
+        discover(season,defer=defer)
     }
 
     fun loadMoreSearch() {
         val state = updates.value
         val query = state.searchQuery ?: return
+        if(state.pendingLists["search:$query"]!=null)return
         val offset = state.searchNextOffset ?: return
         runRequest { readSearch(it, query, offset) }
     }
 
-    private fun readSearch(state: State, query: String, offset: Int): State {
+    private fun readSearch(state: State, query: String, offset: Int, stage: Boolean = false): State {
         val page = authenticated { token -> api.search(token, query, offset) }
-        val entries = if (offset == 0) page.entries else (state.searchResults.orEmpty() + page.entries).distinctBy { it.id }
-        return state.withCachedListStatuses(page.entries).copy(searchResults = entries,
-            searchQuery = query, searchNextOffset = page.nextOffset, searchPageIds = page.entries.map { it.id },
-            searchRevision = state.searchRevision + if (offset == 0) 1 else 0)
+        val key="search:$query"
+        return acceptPage(state,key,page.entries,page.nextOffset,offset,stage)
     }
 
-    fun discover(season: AnimeSeason) = runRequest { state ->
-        val entries = authenticated { api.seasonal(it, season) }
-        state.withCachedListStatuses(entries).copy(season = season, seasonal = entries)
+    fun discover(season: AnimeSeason, force: Boolean = false, defer: () -> Boolean = { false }) {
+        if(updates.value.busy)return
+        if(!requireInternet())return
+        val key="season:${season.year}:${season.season.name}"
+        if(updates.value.season!=season)updates.value=updates.value.copy(season=season,seasonal=emptyList(),error=null)
+        hydrate(key)
+        if(!force && ::listCache.isInitialized && listCache.get(key)?.fresh(listCache.now())==true)return
+        runRequest(onSuccess={if(!defer())applyPending(key)}) { state ->
+            val entries=authenticated{api.seasonal(it,season)}
+            acceptPage(state,key,entries,null,0,!force)
+        }
     }
 
     fun searchCatalog(query: CatalogQuery, page: Int = 1, scope: CatalogScope = CatalogScope.SEARCH) {
         val state = updates.value
         if (state.busy) return
+        if(!requireInternet())return
         val previous = state.catalog(scope, query.kind)
         val pending = if (page == 1) CatalogState(query = query, revision = previous.revision + 1) else previous.copy(failure = null)
         updates.value = state.withCatalog(scope, query.kind, pending)
@@ -211,6 +283,7 @@ internal object MyAnimeListTracker {
     fun findCatalogNames(kind: CatalogKind, name: String) {
         val state = updates.value
         if (state.busy) return
+        if(!requireInternet())return
         val pending = CatalogState(nameLookup = kind to name)
         updates.value = state.withCatalog(CatalogScope.SEARCH, kind, pending)
         runRequest {
@@ -244,6 +317,7 @@ internal object MyAnimeListTracker {
     fun loadCast(id: Int) {
         val state = updates.value
         if (state.busy) return
+        if(!requireInternet())return
         updates.value = state.copy(castFor = id, cast = emptyList(), castFailure = null)
         runRequest {
             try {
@@ -280,7 +354,8 @@ internal object MyAnimeListTracker {
             if (id == saved.id) copy(watched = saved.watched, status = saved.status) else this
         val remaining = listEntries.filterNot { it.id == saved.id }
         val updated = if (saved.status == listStatus) listOf(saved) + remaining else remaining
-        return copy(listEntries = updated,
+        if(::listCache.isInitialized)listCache.update(saved)
+        return copy(cacheTimes=cacheTimes.mapValues{0L},pendingLists=emptyMap(),listEntries = updated,
             nextOffset = nextOffset?.let { it + updated.size - listEntries.size },
             searchResults = searchResults?.map { it.withProgress() },
             seasonal = seasonal.map { it.withProgress() },
@@ -288,7 +363,8 @@ internal object MyAnimeListTracker {
     }
 
     fun disconnect() {
-        runRequest {
+        runRequest(requiresNetwork=false) {
+            if(::listCache.isInitialized)listCache.clear()
             progressCache.clear()
             vault.clear()
             session = null
@@ -296,12 +372,87 @@ internal object MyAnimeListTracker {
         }
     }
 
-    private fun readList(state: State, offset: Int): State {
-        val page = authenticated { token -> api.listEntries(token, state.listStatus, offset) }
-        val entries = if (offset == 0) page.entries else (state.listEntries + page.entries).distinctBy { it.id }
-        return state.withCachedListStatuses(page.entries)
-            .copy(listEntries = entries, nextOffset = page.nextOffset, loadedList = true, listPageIds = page.entries.map { it.id },
-                listRevision = state.listRevision + if (offset == 0) 1 else 0)
+    private fun readList(state: State, offset: Int, stage: Boolean = false): State {
+        val page=authenticated{api.listEntries(it,state.listStatus,offset)}
+        return acceptPage(state,"home:${state.listStatus}",page.entries,page.nextOffset,offset,stage)
+    }
+
+    private fun State.rows(key:String):List<TrackedAnime> = when {
+        key.startsWith("home:")->listEntries
+        key.startsWith("search:")->searchResults.orEmpty()
+        else->seasonal
+    }
+    private fun State.applySnapshot(key:String,snapshot:TrackerListSnapshot,saved:Boolean):State {
+        val base=copy(cacheTimes=cacheTimes+(key to snapshot.checkedAt),
+            savedLists=if(saved)savedLists+key else savedLists-key,pendingLists=pendingLists-key)
+        return when {
+            key.startsWith("home:")->base.copy(listEntries=snapshot.entries,loadedList=true,
+                nextOffset=snapshot.nextOffset,listPageIds=snapshot.pageIds,listRevision=listRevision+1)
+            key.startsWith("search:")->base.copy(searchQuery=key.removePrefix("search:"),searchResults=snapshot.entries,
+                searchNextOffset=snapshot.nextOffset,searchPageIds=snapshot.pageIds,searchRevision=searchRevision+1)
+            else->base.copy(season=key.split(':').let{AnimeSeason(it[1].toInt(),Season.valueOf(it[2]))},seasonal=snapshot.entries)
+        }
+    }
+    private fun hydrate(key:String) {
+        if(!::listCache.isInitialized)return
+        val state=updates.value
+        val loaded=when {key.startsWith("home:")->state.loadedList;key.startsWith("search:")->state.searchResults!=null;else->state.seasonal.isNotEmpty()}
+        if(!loaded)listCache.get(key)?.let{updates.value=state.applySnapshot(key,it,true)}
+    }
+    fun applyPending(key:String) {
+        val state=updates.value
+        val snapshot=state.pendingLists[key]?:return
+        val rows=state.rows(key)
+        val applied=if(!trackerListOrderChanged(rows,snapshot)) snapshot.copy(entries=rows.map { row -> snapshot.entries.firstOrNull { it.id==row.id }?:row },
+            nextOffset=when {key.startsWith("home:")->state.nextOffset;key.startsWith("search:")->state.searchNextOffset;else->null},
+            pageIds=when {key.startsWith("home:")->state.listPageIds;key.startsWith("search:")->state.searchPageIds;else->snapshot.pageIds}) else snapshot
+        updates.value=state.applySnapshot(key,applied,false)
+        if(::listCache.isInitialized && applied!==snapshot) {
+            val cache=listCache
+            scope.launch(Dispatchers.IO) { cache.complete(key,snapshot,applied) }
+        }
+    }
+    fun setListCacheEnabled(enabled:Boolean) {
+        if(!::listCache.isInitialized)return
+        runRequest(requiresNetwork=false) { state ->
+            listCache.setEnabled(enabled)
+            if(enabled) {
+                if(state.loadedList)listCache.put("home:${state.listStatus}",TrackerListSnapshot(state.listEntries,state.nextOffset,state.listPageIds,state.cacheTimes["home:${state.listStatus}"]?:0))
+                state.searchQuery?.takeIf{state.searchResults!=null}?.let { query ->
+                    val key="search:$query";listCache.put(key,TrackerListSnapshot(state.searchResults.orEmpty(),state.searchNextOffset,state.searchPageIds,state.cacheTimes[key]?:0))
+                }
+                state.season?.let { season ->
+                    val key="season:${season.year}:${season.season.name}";listCache.put(key,TrackerListSnapshot(state.seasonal,null,state.seasonal.map{it.id},state.cacheTimes[key]?:0))
+                }
+            }
+            state.copy(cacheEnabled=enabled,pendingLists=emptyMap(),savedLists=emptySet())
+        }
+    }
+    private fun acceptPage(state:State,key:String,page:List<TrackedAnime>,next:Int?,offset:Int,stage:Boolean):State {
+        val now=if(::listCache.isInitialized)listCache.now()else System.currentTimeMillis()
+        val old=state.rows(key)
+        val cached=if(::listCache.isInitialized)listCache.get(key)else null
+        fun merge(rows:List<TrackedAnime>):List<TrackedAnime> {
+            val changes=page.associateBy{it.id}
+            return (rows.map{changes[it.id]?:it}+page.filter{incoming->rows.none{it.id==incoming.id}}).distinctBy{it.id}
+        }
+        val persisted=TrackerListSnapshot(if(offset==0)page else merge(if(cached?.nextOffset==offset)cached.entries else old),next,page.map{it.id},
+            if(offset==0)now else cached?.checkedAt?:state.cacheTimes[key]?:now)
+        val base=state.withCachedListStatuses(page)
+        if(offset==0 && stage && old.isNotEmpty() && trackerListChanged(old,persisted)) {
+            if(::listCache.isInitialized)listCache.put(key,persisted)
+            return base.copy(pendingLists=base.pendingLists+(key to persisted))
+        }
+        if(offset==0 && stage && old.isNotEmpty()) {
+            // No new information: preserve the visible snapshot and its contiguous paging cursor.
+            val ids=when {key.startsWith("home:")->state.listPageIds;key.startsWith("search:")->state.searchPageIds;else->persisted.pageIds}
+            val retained=persisted.copy(entries=old,pageIds=ids,nextOffset=when {
+                key.startsWith("home:")->state.nextOffset;key.startsWith("search:")->state.searchNextOffset;else->null})
+            if(::listCache.isInitialized)listCache.put(key,retained)
+            return base.applySnapshot(key,retained,false)
+        }
+        if(::listCache.isInitialized)listCache.put(key,persisted)
+        return base.applySnapshot(key,persisted.copy(entries=if(offset==0)page else merge(old)),false)
     }
 
     private fun State.withCachedListStatuses(entries: List<TrackedAnime>): State =
@@ -324,6 +475,7 @@ internal object MyAnimeListTracker {
             api.refresh(tokens.refresh)
         } catch (failure: MyAnimeListApi.Failure) {
             if (failure.httpCode !in listOf(400, 401, 403)) throw failure
+            if(::listCache.isInitialized)listCache.clear()
             progressCache.clear()
             vault.clear()
             session = null
@@ -334,16 +486,23 @@ internal object MyAnimeListTracker {
         return call(refreshed.access)
     }
 
-    private fun runRequest(onSuccess: () -> Unit = {}, action: (State) -> State) {
+    private fun requireInternet():Boolean {
+        if(networkAvailable())return true
+        updates.value=updates.value.copy(error="Internet connection required. Changes are not queued.")
+        return false
+    }
+
+    private fun runRequest(onSuccess: () -> Unit = {}, requiresNetwork: Boolean = true, action: (State) -> State) {
         val previous = updates.value
         if (previous.busy) return
+        if(requiresNetwork && !requireInternet())return
         updates.value = previous.copy(busy = true, error = null)
         scope.launch {
             updates.value = withContext(Dispatchers.IO) {
                 try {
                     action(previous).copy(busy = false, error = null)
                 } catch (failure: MyAnimeListApi.Failure) {
-                    val retained = if (session == null) State() else previous
+                    val retained = if (session == null) State(cacheEnabled=if(::listCache.isInitialized)listCache.enabled else true) else previous
                     retained.copy(busy = false, error = failure.message)
                 }
             }
