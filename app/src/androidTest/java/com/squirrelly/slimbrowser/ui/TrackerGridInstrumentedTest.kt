@@ -37,6 +37,44 @@ class TrackerGridInstrumentedTest {
                 (method.invoke(owner) as SemanticsOwner).let{nodes(if(unmerged)it.unmergedRootSemanticsNode else it.rootSemanticsNode)}}.distinctBy{it.id}
         };return result
     }
+    @Test fun settingsDisableDensityForRowsAndMenuMarksCurrentLayout() {
+        lateinit var host:androidx.compose.ui.platform.ComposeView
+        lateinit var display:TrackerGridPreferences
+        val prefs=rule.activity.getSharedPreferences("myanimelist_tracker",0)
+        val previous=prefs.all["poster_grid"]
+        main {
+            prefs.edit().putBoolean("poster_grid",false).commit()
+            display=TrackerGridPreferences(rule.activity)
+            val activity=rule.activity
+            host=moduleComposeView(activity,"grid-settings-fixture",activity,activity) {Column {TrackerGridSettings(display)}}
+            activity.findViewById<FrameLayout>(R.id.container).addView(host,FrameLayout.LayoutParams(-1,800))
+        }
+        fun action(label:String)=snapshot(host).filter {it.config.getOrNull(SemanticsActions.OnClick)!=null&&
+            (it.config.getOrNull(SemanticsProperties.Text)?.any{t->t.text==label}==true ||
+                it.config.getOrNull(SemanticsProperties.ContentDescription)?.contains(label)==true)}
+            .let { matches -> matches.singleOrNull{it.config.contains(SemanticsProperties.Selected)} ?: matches.single() }
+        try {
+            val density=if(display.columns==0)rule.activity.getString(R.string.tracker_grid_auto)
+                else rule.activity.getString(R.string.tracker_grid_columns,display.columns)
+            assertTrue(action(density).config.contains(SemanticsProperties.Disabled))
+            fun openMenu(grid:Boolean) {
+                val label=rule.activity.getString(if(grid)R.string.tracker_layout_grid else R.string.tracker_layout_rows)
+                val button=action(label);main{button.config[SemanticsActions.OnClick].action!!.invoke()}
+            }
+            openMenu(false)
+            val rows=action(rule.activity.getString(R.string.tracker_layout_rows))
+            val grid=action(rule.activity.getString(R.string.tracker_layout_grid))
+            assertEquals(true,rows.config.getOrNull(SemanticsProperties.Selected))
+            assertEquals(false,grid.config.getOrNull(SemanticsProperties.Selected))
+            main{grid.config[SemanticsActions.OnClick].action!!.invoke()}
+            assertFalse(action(density).config.contains(SemanticsProperties.Disabled))
+            openMenu(true)
+            assertEquals(true,action(rule.activity.getString(R.string.tracker_layout_grid)).config.getOrNull(SemanticsProperties.Selected))
+        } finally {main {
+            host.disposeComposition();(host.parent as? ViewGroup)?.removeView(host)
+            prefs.edit().apply{if(previous==null)remove("poster_grid")else putBoolean("poster_grid",previous as Boolean)}.commit()
+        }}
+    }
     @Test fun gridSelectionPersistsAndRetainsScrollAcrossDestinationsAndRowMode() {
         val tracker=MyAnimeListTracker
         val stateField=tracker.javaClass.getDeclaredField("updates").apply{isAccessible=true}

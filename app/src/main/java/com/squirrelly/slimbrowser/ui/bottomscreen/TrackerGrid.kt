@@ -17,6 +17,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.squirrelly.slimbrowser.R
@@ -36,19 +37,30 @@ internal class TrackerGridPreferences(context:Context) {
 }
 
 @Composable
-internal fun TrackerLayoutMenu(grid:Boolean,choose:(Boolean)->Unit) {
+internal fun TrackerLayoutMenu(grid:Boolean,choose:(Boolean)->Unit,showLabel:Boolean=false) {
     var expanded by remember{mutableStateOf(false)}
     val label=stringResource(if(grid)R.string.tracker_layout_grid else R.string.tracker_layout_rows)
     Box {
-        ModuleIconButton(stringResource(R.string.tracker_layout_current,label),onClick={expanded=true}) {
-            Row(verticalAlignment=Alignment.CenterVertically) {
+        val content: @Composable RowScope.() -> Unit = {
                 Icon(painterResource(if(grid)R.drawable.ic_modules else R.drawable.ic_tracker_rows),null,Modifier.size(24.dp))
+                if(showLabel)Text(label,Modifier.padding(horizontal=6.dp))
                 Icon(painterResource(R.drawable.ic_module_dropdown),null,Modifier.size(12.dp))
-            }
+        }
+        if(showLabel)ModuleButton(onClick={expanded=true},content=content)
+        else ModuleIconButton(stringResource(R.string.tracker_layout_current,label),onClick={expanded=true}) {
+            Row(verticalAlignment=Alignment.CenterVertically,content=content)
         }
         DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
             listOf(false,true).forEach{value->
+                val selected = value == grid
                 DropdownMenuItem(text={Text(stringResource(if(value)R.string.tracker_layout_grid else R.string.tracker_layout_rows))},
+                    modifier=Modifier.background(if(selected)MaterialTheme.colorScheme.secondaryContainer else Color.Transparent)
+                        .semantics { this.selected = selected },
+                    leadingIcon={Icon(painterResource(if(value)R.drawable.ic_modules else R.drawable.ic_tracker_rows),null,Modifier.size(24.dp))},
+                    trailingIcon={if(selected)Text("✓",color=MaterialTheme.colorScheme.onSecondaryContainer)},
+                    colors=MenuDefaults.itemColors(
+                        textColor=if(selected)MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
+                        leadingIconColor=if(selected)MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurfaceVariant),
                     onClick={expanded=false;choose(value)})
             }
         }
@@ -61,10 +73,10 @@ internal fun TrackerGridSettings(display:TrackerGridPreferences) {
     Text(stringResource(R.string.tracker_grid_settings),style=MaterialTheme.typography.titleSmall)
     Text(stringResource(R.string.tracker_grid_help),style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant)
     Row(verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-        TrackerLayoutMenu(display.grid,display::chooseGrid)
+        TrackerLayoutMenu(display.grid,display::chooseGrid,showLabel=true)
         Box {
-            ModuleButton(onClick={expanded=true}) {Text(if(display.columns==0)stringResource(R.string.tracker_grid_auto)else stringResource(R.string.tracker_grid_columns,display.columns))}
-            DropdownMenu(expanded=expanded,onDismissRequest={expanded=false}) {
+            ModuleButton(enabled=display.grid,onClick={expanded=true}) {Text(if(display.columns==0)stringResource(R.string.tracker_grid_auto)else stringResource(R.string.tracker_grid_columns,display.columns))}
+            DropdownMenu(expanded=expanded && display.grid,onDismissRequest={expanded=false}) {
                 (listOf(0)+(2..6)).forEach{count->DropdownMenuItem(text={Text(if(count==0)stringResource(R.string.tracker_grid_auto)else stringResource(R.string.tracker_grid_columns,count))},
                     onClick={expanded=false;display.chooseColumns(count)})}
             }

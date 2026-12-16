@@ -12,6 +12,11 @@ ratings remains in details.
 
 Tracker Settings offers Auto columns or a maximum of two to six columns. Auto
 adapts to available width; a manual maximum also reduces in narrow windows.
+The Rows/Grid menu shows matching icons and marks the current choice with an
+accent background and checkmark. Column density stays visible but disabled in
+Rows mode; switching back to Grid preserves the previous density choice.
+Settings shows the current layout name beside its icon. The list toolbar uses
+the same layout component with the optional label hidden to save space.
 Layout and density persist across app restarts. Rows and grids retain separate
 scroll positions, with grid positions separated by destination and column count.
 Changing account clears retained navigation as before.
