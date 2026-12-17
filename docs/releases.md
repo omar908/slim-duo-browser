@@ -1,0 +1,89 @@
+# APK releases
+
+The first public version is **0.1.0**, tagged `v0.1.0`. `version.properties`
+is the source of truth for Android's display version and integer update code.
+The first release uses code 2, above the historical development APK code 1.
+The application ID stays `com.squirrelly.slimbrowser`, preserving data and
+integrations when updating an installation signed with the same key.
+
+## One-time signing setup
+
+Use the existing Android Studio release keystore so CI APKs can update existing
+installs. Do not create a new key per workflow run or use the debug key.
+From PowerShell with JDK 17 and an authenticated GitHub CLI:
+
+```powershell
+.\scripts\setup-release-signing.ps1 -Keystore 'C:\path\to\existing-release.jks'
+```
+
+The command securely prompts for the alias and passwords, validates the keystore,
+and sends four repository Actions secrets directly through stdin:
+
+- `ANDROID_KEYSTORE_BASE64`
+- `ANDROID_KEY_ALIAS`
+- `ANDROID_KEYSTORE_PASSWORD`
+- `ANDROID_KEY_PASSWORD`
+
+Passwords are not command arguments, chat messages, or tracked configuration.
+GitHub Settings → Secrets and variables → Actions is an alternative for entering
+the same values. Keystore base64 is secret material, not encryption. Never commit
+it. Back up the keystore and passwords offline; losing the signing identity can
+prevent future updates. Android Studio's remembered password is not exported by
+this script. Recover it through your credential-management process if necessary.
+
+## Cut a release
+
+1. Update both values in `version.properties`: a stable `major.minor.patch` name
+   and a strictly increasing `versionCode` for each release.
+2. Merge and pull `main`, then wait for its Android tests to pass.
+3. Tag the tested main commit and push the tag:
+
+   ```bash
+   git switch main
+   git pull --ff-only origin main
+   git tag -a v0.1.0 -m "Slim Duo Browser 0.1.0"
+   git push origin v0.1.0
+   ```
+
+`.github/workflows/release.yml` runs only for version tags or a manual retry of
+an existing tag. It rejects mismatched version/tag pairs and commits outside
+`main`, runs native/JVM/playback regressions, compiles device tests, and builds a
+minified universal release APK for ARM64, ARMv7, x86 and x86_64.
+
+The workflow aligns, signs and verifies the APK, checks its application ID and
+versions plus all four filtering libraries, then uploads the verified files.
+Signing credentials are available only to the signing/check steps; the temporary
+keystore is removed on exit. No unsigned or debug APK is published as a release.
+Gradle dependencies and Robolectric runtimes reuse the existing CI cache scheme.
+
+The publish job alone has repository write permission. It creates a draft,
+uploads the complete assets, and publishes it. Failed upload/publish runs can be
+retried against the draft; an already published release is never overwritten.
+Do not move released tags. Fix the problem in a new version instead.
+
+## Downloads and verification
+
+The GitHub Release contains:
+
+- `Slim-Duo-Browser-v0.1.0.apk`: the installable signed universal APK.
+- `.apk.sha256`: SHA-256 checksum with its filename.
+- `.json`: version, Android version code, commit, application ID and APK checksum.
+- `signing-certificate.txt`: the public signing certificate fingerprint and
+  APK signature verification report.
+
+The certificate fingerprint identifies the signer; a checksum alone does not
+prove who produced an APK. Android checks the signing identity when updating.
+The repository is currently private, so release downloads require repository
+access. Publishing a release does not make the repository or APK publicly visible.
+
+Install over the existing release APK to preserve data. Never uninstall merely
+to bypass a signature mismatch; investigate which key signed each build first.
+Use `scripts/install-thor.ps1 -ApkPath <downloaded-apk>` for USB installation.
+
+## Future update work
+
+In-app update checks are deferred. They should use explicit user consent,
+monotonic version codes and the same signing identity, verify downloaded bytes,
+and hand installation to Android's package installer. Private-repository
+authentication and durable download URLs need a separate design. Never embed a
+GitHub access token or the signing key in the app.

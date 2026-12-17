@@ -1,8 +1,13 @@
 import org.gradle.api.tasks.testing.Test
+import java.util.Properties
 
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
+}
+
+val appVersion = Properties().apply {
+    rootProject.file("version.properties").inputStream().use { load(it) }
 }
 
 android {
@@ -15,8 +20,8 @@ android {
         applicationId = "com.squirrelly.slimbrowser"
         minSdk = 24
         targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = appVersion.getProperty("versionCode").toInt()
+        versionName = appVersion.getProperty("versionName")
         
         // optimize for speed
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

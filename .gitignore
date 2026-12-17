@@ -21,3 +21,6 @@ render.experimental.xml
 favorite.xml
 /app/release/
 /.tools/
+*.jks
+*.keystore
+__pycache__/
