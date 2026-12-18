@@ -205,13 +205,6 @@ open class MainActivity : AppCompatActivity() {
         private val nextNavigationId = java.util.concurrent.atomic.AtomicLong()
         const val EXTRA_IS_INCOGNITO = "extra_is_incognito"
 
-        // Broadcast action constants for companion apps
-        const val ACTION_PAGE_LOADING  = "com.squirrelly.slimbrowser.PAGE_LOADING"
-        const val ACTION_PAGE_FINISHED = "com.squirrelly.slimbrowser.PAGE_FINISHED"
-        const val ACTION_PAGE_FAILED   = "com.squirrelly.slimbrowser.PAGE_FAILED"
-        const val EXTRA_URL            = "url"
-        const val EXTRA_TITLE          = "title"
-        const val EXTRA_TIMESTAMP      = "timestamp"
     }
 
     private fun CoroutineScope.asyncFiltering(context: android.content.Context) =
@@ -722,12 +715,6 @@ open class MainActivity : AppCompatActivity() {
                     status = BrowserPageState.Status.LOADING
                 ))
                 linkNavigatorViewModel.setLoading(true)
-                // Broadcast: page is loading
-                if (!isIncognito) {
-                    sendBroadcast(Intent(ACTION_PAGE_LOADING).apply {
-                        putExtra(EXTRA_URL, url ?: "")
-                    })
-                }
             }
 
             override fun onReceivedError(
@@ -740,11 +727,6 @@ open class MainActivity : AppCompatActivity() {
                 if (request?.isForMainFrame == true) {
                     publishBottomScreenFailure(request.url?.toString() ?: "")
                 }
-                if (request?.isForMainFrame == true && !isIncognito) {
-                    sendBroadcast(Intent(ACTION_PAGE_FAILED).apply {
-                        putExtra(EXTRA_URL, request.url?.toString() ?: "")
-                    })
-                }
             }
 
             override fun onReceivedHttpError(
@@ -755,11 +737,6 @@ open class MainActivity : AppCompatActivity() {
                 super.onReceivedHttpError(view, request, errorResponse)
                 if (request?.isForMainFrame == true) {
                     publishBottomScreenFailure(request.url?.toString() ?: "")
-                }
-                if (request?.isForMainFrame == true && !isIncognito) {
-                    sendBroadcast(Intent(ACTION_PAGE_FAILED).apply {
-                        putExtra(EXTRA_URL, request.url?.toString() ?: "")
-                    })
                 }
             }
 
@@ -1051,12 +1028,6 @@ open class MainActivity : AppCompatActivity() {
                     linkNavigatorViewModel.loadFromCache()
                 }
 
-                // Broadcast: page fully loaded and cache populated
-                sendBroadcast(Intent(ACTION_PAGE_FINISHED).apply {
-                    putExtra(EXTRA_URL, url)
-                    putExtra(EXTRA_TITLE, result.meta.title)
-                    putExtra(EXTRA_TIMESTAMP, System.currentTimeMillis())
-                })
             } catch (e: Exception) {
                 linkNavigatorViewModel.setLoading(false)
                 android.util.Log.w("BrowserContent", "JS extraction parse error: ${e.message}")

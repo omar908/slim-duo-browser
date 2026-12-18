@@ -36,7 +36,7 @@ data class PageMetadata(
  * Thread-safe in-memory cache holding the most recently extracted page content.
  *
  * Updated atomically by [MainActivity] in [onPageFinished] after single-pass JS extraction.
- * Read by [BrowserContentProvider] to serve companion app queries via Content Provider.
+ * Read by built-in tools in the browser process.
  *
  * Thread safety notes:
  * - [metadata] is @Volatile so reads always see the latest write.

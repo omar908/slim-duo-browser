@@ -24,15 +24,16 @@ class BrandingCompatibilityTest {
         val manager = context.packageManager
         assertEquals("Slim Duo Browser", manager.getApplicationLabel(context.applicationInfo).toString())
         assertEquals("Slim Duo Browser", context.getString(R.string.app_name))
-        val provider = manager.resolveContentProvider("com.squirrelly.slimbrowser.provider", 0)
-        assertNotNull(provider)
-        assertEquals("com.squirrelly.slimbrowser.data.BrowserContentProvider", provider!!.name)
         val callback = Intent(Intent.ACTION_VIEW, Uri.parse("com.squirrelly.slimbrowser://myanimelist-auth?code=test"))
             .addCategory(Intent.CATEGORY_BROWSABLE).addCategory(Intent.CATEGORY_DEFAULT)
         val resolved = manager.resolveActivity(callback, 0)
         assertNotNull(resolved)
         assertEquals("com.squirrelly.slimbrowser.ui.bottomscreen.MyAnimeListCallbackActivity", resolved!!.activityInfo.name)
         assertTrue(resolved.activityInfo.exported)
+    }
+
+    @Test fun legacyPageContentProviderIsUnavailable() {
+        assertNull(context.packageManager.resolveContentProvider("com.squirrelly.slimbrowser.provider", 0))
     }
 
     @Test fun privateSessionRetainsItsSeparateProcessAndEntryPoint() {
