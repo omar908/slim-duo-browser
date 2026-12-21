@@ -1,7 +1,7 @@
 # Run locally once; passwords never appear in command arguments or repository files.
 param(
     [Parameter(Mandatory=$true)][string]$Keystore,
-    [string]$Repository = 'omar908/VBrowser'
+    [string]$Repository = 'omar908/slim-duo-browser'
 )
 $ErrorActionPreference = 'Stop'
 if ($Repository -notmatch '^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$') { throw 'Invalid repository name' }

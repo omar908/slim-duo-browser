@@ -7,7 +7,7 @@ registered in `MainActivity`. Adding another module does not require changing di
 detection, Presentation theming, or foreground restoration. The user verified saved site
 policy persistence and per-site AdBlock overrides in the updated release APK on Thor.
 
-The built-in modules run in process. The exported Content Provider and page broadcasts provide a separate companion-app interface with their own permission model. Single-screen devices open the shared module host in a bottom sheet through Modules or a dedicated tool shortcut. Current site is inside Settings. Close tools, Back or dismissal closes the host and its observers. Foldable in-window placement retains the existing Link Navigator UI. See the [shared Settings implementation](reusable_settings_module.md).
+The built-in modules run in process. The former companion Content Provider and page broadcasts have been removed. Page data stays in the browser process for built-in modules. Single-screen devices open the shared module host in a bottom sheet through Modules or a dedicated tool shortcut. Current site is inside Settings. Close tools, Back or dismissal closes the host and its observers. Foldable in-window placement retains the existing Link Navigator UI. See the [shared Settings implementation](reusable_settings_module.md).
 
 ## Site controls window recovery
 
@@ -88,7 +88,7 @@ Metadata includes URL, title, language, word count, and the existing body previe
 
 `openUrl(url)` delegates nonblank URLs to the top WebView's existing navigation path. Modules receive neither the WebView nor the Activity. All module creation, page publication, and navigation calls run on the main thread. Move expensive module work off that thread and cancel it when the supplied lifecycle is destroyed.
 
-The built-in state belongs to the host Activity and does not query the exported provider. Existing incognito extraction/broadcast rules are unchanged; this work does not add incognito integration or broaden external content access.
+The built-in state belongs to the host Activity. The same extraction and session boundaries feed the internal module state.
 
 ## Lifecycle and dual-screen guarantees
 

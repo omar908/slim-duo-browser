@@ -3,6 +3,7 @@ package com.squirrelly.slimbrowser.network
 import com.squirrelly.slimbrowser.privacy.*
 import okhttp3.Dns
 import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 
 import okhttp3.OkHttpClient
 
@@ -507,7 +508,8 @@ object NetworkManager {
      * Proxies a WebView request through our DNS-configured OkHttpClient.
      * Only GET requests are proxied currently for speed and stability.
      */
-    fun proxyRequest(context: android.content.Context, request: android.webkit.WebResourceRequest, userAgent: String? = null): android.webkit.WebResourceResponse? {
+    fun proxyRequest(context: android.content.Context, request: android.webkit.WebResourceRequest,
+                     topLevelUrl: String?, userAgent: String? = null): android.webkit.WebResourceResponse? {
         val selected = getSelectedDns(context)
         // If "System Default" is selected, return null to let WebView handle it natively
         if (selected.name == "System Default") return null
@@ -517,17 +519,20 @@ object NetworkManager {
         
         val url = request.url.toString()
         // Skip non-http URLs (data:, file:, etc)
-        if (!url.startsWith("http")) return null
+        val requestUrl = url.toHttpUrlOrNull() ?: return null
 
         try {
             val client = provideOkHttpClient(context)
+            val allowsCookies = ProxyCookiePolicy.allowsCookies(
+                requestUrl, topLevelUrl, request.isForMainFrame, request.requestHeaders)
             val okRequest = okhttp3.Request.Builder()
-                .url(url)
+                .url(requestUrl)
                 // Forward original headers
                 .apply {
                     request.requestHeaders.forEach { (key, value) ->
-                        addHeader(key, value)
+                        if (allowsCookies || !key.equals("Cookie", true)) addHeader(key, value)
                     }
+                    if (!allowsCookies) cacheControl(okhttp3.CacheControl.Builder().noCache().noStore().build())
                     
                     // 1. Explicitly set User-Agent (CRITICAL for captcha)
                     if (userAgent != null) {
@@ -548,10 +553,9 @@ object NetworkManager {
                     if (h["Upgrade-Insecure-Requests"] == null && h["upgrade-insecure-requests"] == null) header("Upgrade-Insecure-Requests", "1")
                     
                     // 3. SYNC COOKIES: WebView might not put them in requestHeaders
-                    val cookieManager = android.webkit.CookieManager.getInstance()
-                    val cookies = cookieManager.getCookie(url)
-                    if (!cookies.isNullOrEmpty()) {
-                        header("Cookie", cookies)
+                    if (allowsCookies && request.requestHeaders.keys.none { it.equals("Cookie", true) }) {
+                        val cookies = android.webkit.CookieManager.getInstance().getCookie(url)
+                        if (!cookies.isNullOrEmpty()) header("Cookie", cookies)
                     }
                 }
                 .build()
@@ -562,21 +566,14 @@ object NetworkManager {
             val contentTypeAndCharset = parseContentType(response.header("Content-Type"))
             
             // Map headers for WebView
-            val responseHeaders = WebResponseHeaders.combine(response.headers.map { it.first to it.second })
-            val cookieManager = android.webkit.CookieManager.getInstance()
-            
-            response.headers.forEach { pair ->
-                val name = pair.first
-                val value = pair.second
-                
-                // SYNC COOKIES BACK: Critical for Cloudflare challenge persistence
-                if (name.equals("Set-Cookie", ignoreCase = true)) {
-                    cookieManager.setCookie(url, value)
-                }
+            val responseHeaders = WebResponseHeaders.combine(response.headers
+                .filterNot { it.first.equals("Set-Cookie", true) || it.first.equals("Set-Cookie2", true) })
+            val responseCookies = response.headers("Set-Cookie")
+            if (allowsCookies && responseCookies.isNotEmpty()) {
+                val cookieManager = android.webkit.CookieManager.getInstance()
+                responseCookies.forEach { cookieManager.setCookie(url, it) }
+                cookieManager.flush()
             }
-            
-            // Ensure CookieManager is flushed to disk/memory
-            cookieManager.flush()
 
             return android.webkit.WebResourceResponse(
                 contentTypeAndCharset.first,

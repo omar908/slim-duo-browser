@@ -1,8 +1,8 @@
-VBrowser native network filtering — third-party notices
+Slim Duo Browser native network filtering — third-party notices
 Engine: Brave adblock-rust 0.13.5, unmodified, MPL-2.0.
 Source: https://github.com/brave/adblock-rust/tree/v0.13.5
-Exact crates.io source archives and checksums: native/filtering/Cargo.lock in the VBrowser source repository.
-Build glue/source: https://github.com/omar908/VBrowser/tree/codex/adblock-noscript-plan/native/filtering
+Exact crates.io source archives and checksums: native/filtering/Cargo.lock in the Slim Duo Browser source repository.
+Build glue/source: https://github.com/omar908/slim-duo-browser/tree/main/native/filtering
 This list includes build-time and platform-specific dependencies as well as runtime components.
 
 ============================================================
