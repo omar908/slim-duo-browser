@@ -126,6 +126,24 @@ class HistorySessionTest {
             assertNull(state.snapshot())
         } finally { state.close(); private.close(); context.deleteDatabase("history_incognito.db") }
     }
+
+    @Test fun optionalDomainCleanupRunsOnceAndUndoRestoresOnlyHistory() = runBlocking {
+        seed(5)
+        history.recordVisit("https://other.test/keep", "Keep", 10)
+        val state = session()
+        var cleanups = 0
+        state.remove(host = "example.test", clearSiteData = {
+            assertEquals(0L, history.count(domain = "example.test"))
+            cleanups++
+        })
+        awaitIdle(state)
+        assertEquals(1, cleanups)
+        assertEquals(1L, history.count(domain = "other.test"))
+        state.undo()
+        awaitIdle(state)
+        assertEquals(5L, history.count(domain = "example.test"))
+        assertEquals(1, cleanups)
+    }
     @Test fun activityRetainedModelKeepsSelectionAndUndoAcrossNewModuleOwners() = runBlocking {
         val store = androidx.lifecycle.ViewModelStore()
         class Owner : androidx.savedstate.SavedStateRegistryOwner, androidx.lifecycle.ViewModelStoreOwner {
