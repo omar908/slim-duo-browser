@@ -12,6 +12,9 @@ val appVersion = Properties().apply {
 
 android {
     namespace = "com.squirrelly.slimbrowser"
+    if (providers.gradleProperty("incognitoCookieProbe").orNull == "true") {
+        sourceSets.getByName("androidTest").manifest.srcFile("src/androidTest/incognito-probe-manifest.xml")
+    }
     compileSdk = 34
     buildFeatures { compose = true }
     composeOptions { kotlinCompilerExtensionVersion = "1.5.4" }

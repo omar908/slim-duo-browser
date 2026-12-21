@@ -647,7 +647,7 @@ open class MainActivity : AppCompatActivity() {
         }
 
         // 3. DNS Enforcement (Proxy via OkHttp with DoH)
-        return NetworkManager.proxyRequest(this, request, browserUserAgent)
+        return NetworkManager.proxyRequest(this, request, page.url, browserUserAgent)
     }
 
     private fun setupWebView(swipeRefresh: SwipeRefreshLayout? = null) {

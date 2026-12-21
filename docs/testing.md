@@ -1,5 +1,26 @@
 # Running regression tests
 
+## Cross-site cookie probe
+
+`CrossSiteCookieProbeTest` runs against synthetic HTTPS sites. It compares native
+WebView cookie access with the app's DNS-over-HTTPS request proxy, using an
+in-memory OkHttp response so no traffic reaches the fixture domains. It checks
+that WebView defaults to blocking third-party cookie access, the proxy sends
+and stores no cross-site cookies, and proxied first-party cookies still work.
+The `Cookie probe` output reports the observed behavior.
+
+Run it with the normal instrumented runner for regular browsing. For the
+incognito process, build the test APK with
+`./gradlew -PincognitoCookieProbe=true :app:assembleDebugAndroidTest`,
+install that test APK, and run the same test class with AndroidJUnitRunner.
+The output includes the process name. This checks cookie handling within each
+process. It does not exercise incognito exit and restart.
+
+For physical-device validation, use a non-System Default DNS provider to exercise
+the proxy. Check that a site login survives navigation and that inline and
+fullscreen video play. Repeat in regular and incognito browsing, then compare
+with System Default if a site behaves differently.
+
 ## Installing a signed release on the Thor
 
 Generate the signed release APK in `app/release` using the same signing key as the installed app.
