@@ -144,7 +144,8 @@ jobs:
           if gh release view "$RELEASE_TAG" --json isDraft > existing.json 2>/dev/null; then
             python3 -c 'import json; assert json.load(open("existing.json"))["isDraft"], "Release is already published; refusing to replace assets"'
           else
-            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Slim Duo Browser $RELEASE_TAG" --generate-notes
+            printf -v source_note 'Corresponding source and build scripts: https://github.com/%s/tree/%s\n\nBuild and signing instructions: https://github.com/%s/blob/%s/docs/releases.md' "$GH_REPO" "$RELEASE_TAG" "$GH_REPO" "$RELEASE_TAG"
+            gh release create "$RELEASE_TAG" --verify-tag --draft --title "Slim Duo Browser $RELEASE_TAG" --notes "$source_note" --generate-notes
           fi
           gh release upload "$RELEASE_TAG" dist/* --clobber
           gh release edit "$RELEASE_TAG" --draft=false --latest

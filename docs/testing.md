@@ -95,7 +95,7 @@ Gradle prefers this project toolchain, otherwise checks the user's Cargo install
 An explicit `-PfilterCargo=<absolute-cargo-path>` overrides detection. Missing Cargo produces an
 actionable prerequisite error. Other platforms can use their normal Rust installation.
 
-Dependency notices are packaged and available through Settings → Filtering engine licenses.
+Dependency notices are packaged and available through Settings → Open source licenses → Native filtering notices.
 When updating Cargo.lock, generate `cargo metadata --locked --format-version 1`, then run
 `scripts/generate-filtering-notices.ps1 -MetadataPath <metadata.json>` and review supplements.
 No filter lists or browsing traces are bundled with the new engine. The evaluation audit CLI

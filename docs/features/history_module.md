@@ -30,9 +30,14 @@ The toolbar confirms the selection count before deletion. Shared link actions
 remain available through the entry's ⋮ button or long-press.
 
 Deleting a domain group removes all its history, including entries outside the
-current search. Confirmations name the domain/scope. Website cache, cookies,
-login state, site storage and saved policies are kept. Optional site-data cleanup
-is the separate DATA-01 roadmap item, not part of this change.
+current search. **Delete history** keeps website data and saved policies.
+When the installed WebView supports scoped deletion, regular History also
+offers **Also clear site data…**. Its confirmation names the selected history
+domain and the registrable site whose cookies, cache and storage will be cleared,
+including subdomains. Matching entries in the app's custom DNS proxy cache are
+also evicted. This can sign the user out. Undo restores history entries only.
+Unsupported WebView versions and incognito History offer ordinary history
+deletion.
 
 The latest deletion offers **Undo** and **Dismiss** in a persistent feedback bar.
 Undo survives switching modules, closing/reopening the sheet, foreground changes

@@ -159,11 +159,21 @@ internal class HistorySession(val history: HistoryManager, saved: Bundle? = null
     private data class Loaded(val groups: List<HistoryManager.DomainGroup>, val pages: List<HistoryManager.HistoryItem>,
         val groupCursor: HistoryManager.DomainCursor?, val pageCursor: HistoryManager.PageCursor?, val total: Long)
 
-    fun remove(ids: Set<Long>? = null, host: String? = null) = operation {
+    fun remove(ids: Set<Long>? = null, host: String? = null, clearSiteData: (suspend () -> Unit)? = null) = operation {
         val deleted = if (host != null) history.deleteDomainAndWait(host) else history.deleteEntries(ids.orEmpty())
         undoToken = deleted.takeIf { it.count > 0 }
         listing.stopSelecting()
         message = if (deleted.count == 1) "1 history entry deleted" else "${deleted.count} history entries deleted"
+        if (host != null && deleted.count > 0 && clearSiteData != null) {
+            try {
+                clearSiteData()
+                message = "$message. Site data cleared. Undo restores history only."
+            } catch (error: CancellationException) {
+                throw error
+            } catch (_: Exception) {
+                message = "$message. Site data cleanup could not finish."
+            }
+        }
     }
     fun undo() = operation {
         val token = undoToken ?: return@operation

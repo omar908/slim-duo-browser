@@ -215,7 +215,7 @@ We will introduce manifest-level security. This is non-brittle and can be layere
 To ensure the companion app can properly sync on cold restarts, we must fix the tab restoration bug in Slim Browser's pseudo-tab implementation:
 
 * **The Issue:** `TabManager.saveState(this)` is only called in `onStop()` and `onDestroy()`. If the user force-closes the browser (swiping it away from the Recents menu), the OS kills the process immediately via `SIGKILL`, bypassing these lifecycle events. The last active URL is never written to disk.
-* **The Solution:** Auto-save tab states to disk immediately following any mutation. In [MainActivity.kt](file:///c:/Users/Squirrelly/Documents/Coding/Projects/Android/slim-browser/app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt), call `TabManager.saveState(this)` asynchronously immediately after executing:
+* **The Solution:** Auto-save tab states to disk immediately following any mutation. In [MainActivity.kt](../../app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt), call `TabManager.saveState(this)` asynchronously immediately after executing:
   * `TabManager.updateCurrentTab(...)` (when a page finishes loading or resolving its title)
   * `TabManager.addTab(...)` (when a new tab is created)
   * `TabManager.switchTo(...)` (when switching active tabs)
@@ -229,8 +229,8 @@ To ensure the companion app can properly sync on cold restarts, we must fix the 
 We analyzed the current codebase of **Slim Browser** to assess implementation feasibility:
 
 1. **ExoPlayer Removal:** 
-   * **Location:** We will remove `androidx.media3` dependencies from [build.gradle.kts](file:///c:/Users/Squirrelly/Documents/Coding/Projects/Android/slim-browser/app/build.gradle.kts).
-   * **Code Cleanup:** Remove `VideoPlayerManager` and occurrences of `playerView` / custom layout settings in [MainActivity.kt](file:///c:/Users/Squirrelly/Documents/Coding/Projects/Android/slim-browser/app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt) and [activity_main.xml](file:///c:/Users/Squirrelly/Documents/Coding/Projects/Android/slim-browser/app/src/main/res/layout/activity_main.xml).
+   * **Location:** We will remove `androidx.media3` dependencies from [build.gradle.kts](../../app/build.gradle.kts).
+   * **Code Cleanup:** Remove `VideoPlayerManager` and occurrences of `playerView` / custom layout settings in [MainActivity.kt](../../app/src/main/java/com/squirrelly/slimbrowser/ui/MainActivity.kt) and [activity_main.xml](../../app/src/main/res/layout/activity_main.xml).
    * **Verification:** Externalizing videos to dedicated system players already works via intent forwarding in `shouldOverrideUrlLoading`.
 
 2. **AdBlock Preservation:**

@@ -25,6 +25,7 @@ import androidx.savedstate.SavedStateRegistryOwner
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.data.HistoryManager
 import com.squirrelly.slimbrowser.data.HistoryOptions
+import com.squirrelly.slimbrowser.network.SiteDataCleanup
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
@@ -89,6 +90,7 @@ private fun HistoryContent(session: HistorySession, services: BottomScreenServic
     val grouped = session.grouped
     val input = if (host == null) session.search.input else listing.input
     var deleteDomain by remember { mutableStateOf<String?>(null) }
+    var confirmSiteCleanup by remember { mutableStateOf<Pair<String, String>?>(null) }
     var deleteEntries by remember { mutableStateOf<Set<Long>?>(null) }
     var loadRequest by remember { mutableStateOf(0) }
     val configuration = session.configurationRevision
@@ -106,12 +108,33 @@ private fun HistoryContent(session: HistorySession, services: BottomScreenServic
     }
     deleteDomain?.let { domain ->
         DisposableEffect(domain, anchor) {
-            val dialog = showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
+            val site = if (session.history.privateSession) null else SiteDataCleanup.supportedSite(domain)
+            val builder = moduleAlertBuilder(anchor.context)
                 .setTitle("Delete history for $domain?")
                 .setMessage("This removes every saved history entry for this domain, including entries outside the current search. Website data, cookies and site settings are kept. You can undo this deletion during this app session.")
                 .setNegativeButton(android.R.string.cancel) { _, _ -> deleteDomain = null }
-                .setPositiveButton("Delete history") { _, _ -> deleteDomain = null; session.remove(host = domain) })
+                .setPositiveButton("Delete history") { _, _ -> deleteDomain = null; session.remove(host = domain) }
+            if (site != null) builder.setNeutralButton("Also clear site data…") { _, _ ->
+                deleteDomain = null
+                confirmSiteCleanup = domain to site
+            }
+            val dialog = showTrackerDialog(anchor, builder)
             dialog?.setOnCancelListener { deleteDomain = null }
+            onDispose { dialog?.dismiss() }
+        }
+    }
+    confirmSiteCleanup?.let { (domain, site) ->
+        DisposableEffect(domain, site, anchor) {
+            val context = anchor.context.applicationContext
+            val dialog = showTrackerDialog(anchor, moduleAlertBuilder(anchor.context)
+                .setTitle("Delete history and clear site data?")
+                .setMessage("This deletes history for $domain and clears cookies, cache and website storage for $site and its subdomains. You may be signed out. Undo restores history entries only.")
+                .setNegativeButton(android.R.string.cancel) { _, _ -> confirmSiteCleanup = null }
+                .setPositiveButton("Delete and clear") { _, _ ->
+                    confirmSiteCleanup = null
+                    session.remove(host = domain, clearSiteData = { SiteDataCleanup.clear(context, site) })
+                })
+            dialog?.setOnCancelListener { confirmSiteCleanup = null }
             onDispose { dialog?.dismiss() }
         }
     }

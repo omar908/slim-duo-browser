@@ -23,7 +23,7 @@ and its fixtures continue to run.
 
 License declarations were checked in upstream repositories. This decision records component
 licenses; it does not change the app's own licensing. Distribution includes engine/dependency
-notices and exact source archive links in Settings → Filtering engine licenses. Cargo.lock
+notices and exact source archive links in Settings → Open source licenses → Native filtering notices. Cargo.lock
 pins all native dependency versions and checksums. License supplements identify source-archive
 omissions; the notice generator rejects HTML challenge/error pages.
 

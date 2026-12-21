@@ -25,7 +25,7 @@ items at once; later Tracker and redirect work remain driven by concrete frictio
 Reliability, performance, privacy isolation and shared host regressions apply to
 every item. The historical rankings below provide context; this queue governs the
 next discussion. BRAND-01 is validated; HISTORY-01 is Pixel-validated and awaits Thor validation.
-DATA-01 remains the next separate discussion rather than automatic implementation.
+DATA-01 adds optional site-data cleanup for full domain history deletion when the installed WebView supports scoped deletion. The confirmation names the site scope and distinguishes reversible history deletion from clearing cookies, cache and storage. See the [History notes](features/history_module.md).
 
 ### Previous follow-up queue — completed
 
