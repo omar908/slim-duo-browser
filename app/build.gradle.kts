@@ -198,5 +198,25 @@ val androidBuilds = abis.map { (abi, target) ->
 }
 android.sourceSets.getByName("main").jniLibs.srcDir(jni)
 android.sourceSets.getByName("main").assets.srcDir(nativeRoot.resolve("licenses"))
+android.sourceSets.getByName("main").assets.srcDir(rootProject.file("licenses"))
+
+abstract class PackageProjectLicense : DefaultTask() {
+    @get:InputFile abstract val licenseFile: RegularFileProperty
+    @get:OutputDirectory abstract val outputDirectory: DirectoryProperty
+
+    @TaskAction
+    fun copyLicense() {
+        licenseFile.get().asFile.copyTo(outputDirectory.file("GPL-3.0.txt").get().asFile, overwrite = true)
+    }
+}
+
+androidComponents.onVariants { variant ->
+    val packageLicense = tasks.register<PackageProjectLicense>(
+        "package${variant.name.replaceFirstChar { it.uppercaseChar() }}ProjectLicense"
+    ) {
+        licenseFile.set(rootProject.layout.projectDirectory.file("LICENSE"))
+    }
+    variant.sources.assets?.addGeneratedSourceDirectory(packageLicense, PackageProjectLicense::outputDirectory)
+}
 tasks.matching { it.name in setOf("mergeDebugNativeLibs", "mergeReleaseNativeLibs",
     "mergeDebugJniLibFolders", "mergeReleaseJniLibFolders") }.configureEach { dependsOn(androidBuilds) }

@@ -53,7 +53,7 @@ internal fun TrackerRedditButton(anime: TrackedAnime, detected: Int? = null,
     val anchor = LocalView.current
     TrackerActionButton(stringResource(R.string.tracker_reddit), onClick = {
         showTrackerReddit(anchor, anime, detected, open)
-    }) { Icon(painterResource(R.drawable.ic_reddit), null, Modifier.size(28.dp)) }
+    }) { Icon(painterResource(R.drawable.ic_discussion), null, Modifier.size(28.dp)) }
 }
 
 @Composable

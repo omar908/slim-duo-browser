@@ -8,6 +8,8 @@ $output = [System.Text.StringBuilder]::new()
 [void]$output.AppendLine('Source: https://github.com/brave/adblock-rust/tree/v0.13.5')
 [void]$output.AppendLine('Exact crates.io source archives and checksums: native/filtering/Cargo.lock in the Slim Duo Browser source repository.')
 [void]$output.AppendLine('Build glue/source: https://github.com/omar908/slim-duo-browser/tree/main/native/filtering')
+[void]$output.AppendLine('The embedded domain resolver uses Public Suffix List data through addr and psl.')
+[void]$output.AppendLine('The list is licensed under MPL-2.0. Source: https://publicsuffix.org/list/public_suffix_list.dat')
 [void]$output.AppendLine('This list includes build-time and platform-specific dependencies as well as runtime components.')
 foreach ($package in ($metadata.packages | Where-Object { $_.name -ne 'vbrowser_filtering' } | Sort-Object name, version)) {
     [void]$output.AppendLine("`n============================================================")

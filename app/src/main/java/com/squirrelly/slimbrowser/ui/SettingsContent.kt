@@ -274,12 +274,27 @@ class SettingsContent(
 
         findViewById<Button>(R.id.btnRequestTrace).setOnClickListener { showRequestTrace() }
         findViewById<Button>(R.id.btnFilteringLicenses).setOnClickListener {
-            val text = TextView(popupContext).apply {
-                setTextIsSelectable(true); setPadding(24, 12, 24, 12)
-                text = assets.open("filtering-notices.txt").bufferedReader().use { it.readText() }
-            }
-            com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this).setTitle("Filtering engine licenses")
-                .setView(android.widget.ScrollView(popupContext).apply { addView(text) })
+            val licenses = listOf(
+                R.string.settings_license_project to listOf("GPL-3.0.txt"),
+                R.string.settings_license_android to listOf("android-runtime-notices.txt", "Apache-2.0.txt"),
+                R.string.settings_license_native to listOf("filtering-notices.txt")
+            )
+            com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
+                .setTitle(R.string.settings_open_source_licenses)
+                .setItems(licenses.map { getString(it.first) }.toTypedArray()) { _, index ->
+                    val (title, files) = licenses[index]
+                    val notice = TextView(popupContext).apply {
+                        setTextIsSelectable(true)
+                        setPadding(24, 12, 24, 12)
+                        text = files.joinToString("\n\n") { file ->
+                            assets.open(file).bufferedReader().use { it.readText() }
+                        }
+                    }
+                    com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
+                        .setTitle(title)
+                        .setView(android.widget.ScrollView(popupContext).apply { addView(notice) })
+                        .setPositiveButton(android.R.string.ok, null).showOwned()
+                }
                 .setPositiveButton(android.R.string.ok, null).showOwned()
         }
         filterUpdater = com.squirrelly.slimbrowser.network.FilterUpdateClient(this,

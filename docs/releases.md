@@ -76,6 +76,20 @@ prove who produced an APK. Android checks the signing identity when updating.
 The repository is currently private, so release downloads require repository
 access. Publishing a release does not make the repository or APK publicly visible.
 
+## Source and licenses
+
+Release notes link to the matching source tag and build instructions. Make the
+corresponding source, including the build scripts and pinned dependency
+information, available to APK recipients at no additional charge. The APK includes the app license
+and third-party notices under **Settings → Troubleshooting & about → Open source
+licenses**.
+
+When Android dependencies change, refresh `licenses/android-runtime-notices.txt`
+from `./gradlew :app:dependencies --configuration releaseRuntimeClasspath` and
+check the resolved artifacts for license and attribution notices. For changes to
+the Rust dependencies, regenerate the native notices as described in
+[Testing](testing.md).
+
 Install over the existing release APK to preserve data. Never uninstall merely
 to bypass a signature mismatch; investigate which key signed each build first.
 Use `scripts/install-thor.ps1 -ApkPath <downloaded-apk>` for USB installation.

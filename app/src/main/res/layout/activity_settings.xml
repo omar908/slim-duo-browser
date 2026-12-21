@@ -512,7 +512,7 @@
                         style="@style/Widget.SlimBrowser.Settings.Action"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:text="Filtering engine licenses" />
+                        android:text="@string/settings_open_source_licenses" />
                 </LinearLayout>
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>

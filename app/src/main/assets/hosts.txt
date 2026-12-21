@@ -1,5 +1,7 @@
-# Slim Browser - Optimized Hosts
-# 
+# Slim Duo Browser - Bundled baseline
+# Provenance: The maintainer recalls selecting these entries manually.
+# This file is present in the initial Git import and names no upstream list.
+#
 # Usage: This file is loaded by NetworkManager.
 # Format: 0.0.0.0 domain.com
 # Use 0.0.0.0 to block.

@@ -18,6 +18,14 @@ product's enduring beliefs separately from its technical decisions.
 See the [product roadmap and backlog](docs/prioritized_backlog.md) for current focus,
 deferred capabilities and paused research.
 
+## License
+
+Project-owned code and assets are licensed under [GNU GPL version 3](LICENSE)
+(`GPL-3.0-only`).
+Bundled dependencies and data retain their own terms. See the
+[third-party notices](licenses/android-runtime-notices.txt) and
+[native filtering notices](native/filtering/licenses/filtering-notices.txt).
+
 ## Technical documentation
 
 - [Testing and validation](docs/testing.md)

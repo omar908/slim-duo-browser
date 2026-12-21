@@ -17,6 +17,10 @@
     <string name="settings_section_storage">Browsing data</string>
     <string name="settings_summary_storage">Clear cache, cookies or history</string>
     <string name="settings_section_diagnostics">Diagnostics and licenses</string>
+    <string name="settings_open_source_licenses">Open source licenses</string>
+    <string name="settings_license_project">Slim Duo Browser · GPLv3</string>
+    <string name="settings_license_android">Android dependency notices</string>
+    <string name="settings_license_native">Native filtering notices</string>
     <string name="settings_summary_diagnostics">Request counters, tracing and script support check</string>
     <string name="settings_section_open">%1$s  ▾</string>
     <string name="settings_section_closed">%1$s  ▸</string>
