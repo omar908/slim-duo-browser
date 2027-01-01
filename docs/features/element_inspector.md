@@ -168,7 +168,7 @@ fixes can be checked in the same build.
 
 ## Opt-in Reddit quick action (0.1.3)
 
-On `https://www.reddit.com`, Site controls offers **Fix Reddit app prompt** beside
+On `https://www.reddit.com`, Site controls offers **Suppress Reddit app prompts** beside
 **Saved page actions**, with visible help explaining the nine hides and scroll
 repair. It uses the complete nine-hide combination and enabled
 scrolling/tap repair copied from the maintainer's Pixel Saved page actions dialog.
@@ -179,7 +179,7 @@ or replaced by a broader parent-only preset.
 
 Confirmation merges all missing rules in one validated write, enables the site's
 saved actions, and reloads using the existing Site controls flow. Matching paths
-are deduplicated; unrelated/manual rules are retained. **Reddit app-prompt fix already applied**
+are deduplicated; unrelated/manual rules are retained. **Reddit app-prompt suppression already applied**
 is disabled when all nine rules, interaction repair and site actions are enabled.
 This status is derived from saved rules, not a separate preference that can drift.
 Removing a preset rule, disabling site actions/repair, or resetting makes the

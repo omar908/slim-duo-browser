@@ -1,8 +1,8 @@
 <resources>
     <item name="reddit_fix_apply" type="id" />
     <item name="reddit_fix_summary" type="id" />
-    <string name="reddit_fix_apply">Fix Reddit app prompt</string>
-    <string name="reddit_fix_applied">Reddit app-prompt fix already applied</string>
+    <string name="reddit_fix_apply">Suppress Reddit app prompts</string>
+    <string name="reddit_fix_applied">Reddit app-prompt suppression already applied</string>
     <string name="reddit_fix_summary">Hides Reddit app prompts and restores scrolling using nine saved rules. Manage or reset them under Saved page actions.</string>
     <string name="reddit_fix_help">Apply nine saved Reddit hides and scrolling/tap repair on https://www.reddit.com. Uses saved page actions; JavaScript and document-start support are required.</string>
     <string name="reddit_fix_confirm">Add the nine Reddit hides and scrolling/tap repair, enable saved page actions for this site, and reload? Existing rules are kept and matching rules are not added twice. These rules can hide matching links, images, text and dialogs. Manage or reset these actions under Saved page actions.</string>
