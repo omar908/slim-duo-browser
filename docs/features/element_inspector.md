@@ -204,14 +204,14 @@ Regression coverage checks atomic merge, repeated/partial application, existing
 manual rules, restart, private isolation, exact-origin restrictions, confirmation
 cancellation/navigation guards, and disable/reset/reapply. A controlled WebView
 fixture exercises all nine hides (including shadow roots), scroll repair,
-unrelated origins, child documents and disabling. Physical Reddit validation on
-Thor/Pixel is pending. Keep one device on the signed 0.1.2 release until 0.1.3 is
-published so the complete in-app update can be tested there; do not tag 0.1.3
-before the feature is validated and merged.
+unrelated origins, child documents and disabling. The user confirmed that
+**Suppress Reddit app prompts** works on Thor. The Pixel remains on signed 0.1.2
+so the complete 0.1.2 → 0.1.3 in-app update can be tested after publication.
 
 Implementation verification: all 673 JVM tests, 18 emulator saved-action/host
 regressions, and four release-tooling tests passed. Debug, instrumentation and
 minified release builds succeeded. The controlled Reddit fixture confirmed all
 nine hides and scroll repair without modifying the connected phone's saved rules.
-Real Reddit behavior on Thor/Pixel and the 0.1.2 → 0.1.3 installation remain manual
-validation gates; version 0.1.3 / code 5 is prepared but not tagged or published.
+Thor feature validation has passed; Pixel Reddit behavior and the 0.1.2 → 0.1.3
+installation remain manual validation gates. This prepares version 0.1.3 / code 5
+for release after merge and CI.
