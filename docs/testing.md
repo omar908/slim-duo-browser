@@ -529,6 +529,18 @@ smoke check opened `https://example.com/session-restore-check`, fully stopped th
 and launched with MAIN/LAUNCHER and no data URL. The browser restored example.com with no
 TypeToken restoration exception. The user also confirmed the fix works on AYN Thor and Pixel.
 
+## APK updates
+
+APK updates have JVM regressions in `ReleaseUpdateClientTest`,
+`ApkUpdateDownloadTest` and `ApkUpdateVerifierTest`. They cover version metadata,
+private-feed fallback, checksum failure, cancellation, size limits, allowed HTTPS
+hosts, package/version mismatch and signer-set mismatch. Run
+`com.squirrelly.slimbrowser.network.ApkUpdateInstrumentedTest` on an emulator to
+exercise actual APK signature verification (including tampered and differently
+signed APKs) and the restricted installer FileProvider. Its alternate signing key
+is generated only for the test and deleted afterwards. See [Releases](releases.md)
+for the signed Thor/Pixel end-to-end update checklist.
+
 ## Site controls host regression
 
 On a single-screen device, open the browser controls and choose the existing Links entry.

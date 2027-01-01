@@ -12,6 +12,8 @@ import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.network.NetworkManager
 import com.squirrelly.slimbrowser.network.ReleaseCheck
 import com.squirrelly.slimbrowser.network.ReleaseUpdateClient
+import com.squirrelly.slimbrowser.network.ApkUpdateDownload
+import com.squirrelly.slimbrowser.network.ApkUpdateVerifier
 import java.text.NumberFormat
 import kotlinx.coroutines.*
 import android.net.Uri
@@ -872,19 +874,108 @@ class SettingsContent(
                 ReleaseCheck.Failed -> getString(R.string.update_check_failed)
             }
             val page = (result as? ReleaseCheck.Available)?.page ?: ReleaseUpdateClient.RELEASES_URL
-            com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this@SettingsContent)
+            val resultDialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this@SettingsContent)
                 .setTitle(R.string.update_check)
                 .setMessage("$installedVersion\n\n$message")
                 .setNegativeButton(android.R.string.cancel, null)
-                .setPositiveButton(R.string.update_open_release) { _, _ ->
+            val openGitHub = android.content.DialogInterface.OnClickListener { _, _ ->
                     try {
                         startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(page))
                             .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                     } catch (_: android.content.ActivityNotFoundException) {
                         Toast.makeText(this@SettingsContent, R.string.update_no_browser, Toast.LENGTH_SHORT).show()
                     }
+            }
+            if (result is ReleaseCheck.Available) {
+                resultDialog.setPositiveButton(R.string.update_download) { _, _ -> downloadAppUpdate(result) }
+                    .setNeutralButton(R.string.update_open_release, openGitHub)
+            } else resultDialog.setPositiveButton(R.string.update_open_release, openGitHub)
+            resultDialog.showOwned()
+        }
+    }
+
+    private fun downloadAppUpdate(release: ReleaseCheck.Available) {
+        if (updateCheck?.isActive == true) return
+        val progress = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
+            .setTitle(R.string.update_download)
+            .setMessage(R.string.update_downloading)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> updateCheck?.cancel() }
+            .setOnCancelListener { updateCheck?.cancel() }
+            .showOwned()
+        if (!progress.isShowing) return
+        val verifier = ApkUpdateVerifier(applicationContext)
+        updateCheck = settingsScope.launch {
+            try {
+                var lastProgress = 0L
+                val apk = ApkUpdateDownload().download(release, java.io.File(cacheDir, "updates"), { file ->
+                    view.post { if (!closed && progress.isShowing) progress.setMessage(getString(R.string.update_verifying)) }
+                    verifier.verify(file, release)
+                }) { bytes, total ->
+                    val now = android.os.SystemClock.elapsedRealtime()
+                    if (now - lastProgress >= 250 || bytes == total) {
+                        lastProgress = now
+                        val message = if (total > 0) getString(R.string.update_download_percent, (bytes * 100 / total).toInt())
+                            else getString(R.string.update_download_size, bytes / (1024 * 1024))
+                        view.post { if (!closed && progress.isShowing) progress.setMessage(message) }
+                    }
                 }
-                .showOwned()
+                if (closed || !progress.isShowing) return@launch
+                progress.dismiss()
+                showInstallUpdate(apk, release)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (!closed && progress.isShowing) {
+                    progress.dismiss()
+                    com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this@SettingsContent)
+                        .setTitle(R.string.update_check)
+                        .setMessage(R.string.update_download_failed)
+                        .setPositiveButton(android.R.string.ok, null).showOwned()
+                }
+            }
+        }
+    }
+
+    private fun showInstallUpdate(apk: java.io.File, release: ReleaseCheck.Available) {
+        val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
+            .setTitle(R.string.update_install)
+            .setMessage(getString(R.string.update_verified, release.version))
+            .setNegativeButton(android.R.string.cancel, null)
+            .setPositiveButton(R.string.update_install, null).showOwned()
+        if (!dialog.isShowing) return
+        dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+            if (updateCheck?.isActive == true) return@setOnClickListener
+            if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
+                dialog.setMessage(getString(R.string.update_install_permission))
+                try {
+                    startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                        Uri.parse("package:$packageName")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                } catch (_: android.content.ActivityNotFoundException) {
+                    dialog.setMessage(getString(R.string.update_no_installer))
+                } catch (_: SecurityException) {
+                    dialog.setMessage(getString(R.string.update_no_installer))
+                }
+                return@setOnClickListener
+            }
+            val button = dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE)
+            button.isEnabled = false
+            updateCheck = settingsScope.launch {
+                try {
+                    // Recheck on every attempt, including after returning from unknown-source settings.
+                    withContext(Dispatchers.IO) { ApkUpdateVerifier(applicationContext).verify(apk, release) }
+                    if (closed || !dialog.isShowing) return@launch
+                    val uri = androidx.core.content.FileProvider.getUriForFile(this@SettingsContent, "$packageName.updates", apk)
+                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW)
+                        .setDataAndType(uri, "application/vnd.android.package-archive")
+                        .apply { clipData = android.content.ClipData.newRawUri("App update", uri) }
+                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    dialog.dismiss()
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: Exception) {
+                    if (!closed && dialog.isShowing) dialog.setMessage(getString(R.string.update_install_failed))
+                } finally { button.isEnabled = true }
+            }
         }
     }
 

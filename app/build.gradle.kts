@@ -80,6 +80,8 @@ dependencies {
     // Networking (OkHttp) - For network interceptors and DNS
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
     implementation("com.squareup.okhttp3:okhttp-dnsoverhttps:4.12.0")
+    // Verify the APK signature before handing an update to Android's installer.
+    implementation("com.android.tools.build:apksig:8.2.0")
     
     // JSON (Gson)
     implementation("com.google.code.gson:gson:2.10.1")

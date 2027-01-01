@@ -101,6 +101,38 @@ on demand and compares the installed Android version code with metadata for the
 latest public GitHub Release. While the repository is private, use **Open GitHub**
 and sign in with an account that has repository access to view the signed APK.
 
-The browser handles release downloads and installation for this first version.
-A future download flow should verify the downloaded APK's checksum, package ID,
-version code and signing identity before opening Android's package installer.
+For an available public release, choose **Download update**. The download is
+user-initiated, displays progress, and can be cancelled. Closing Settings cancels
+an active download. Updates never use browser cookies or embedded GitHub tokens;
+private releases still require the **Open GitHub** browser fallback. Making the
+repository public is a separate maintainer decision.
+
+Before **Install update** is offered, the app checks the release SHA-256 checksum,
+verifies the APK signature using Google's `apksig` library, and checks that the
+package ID, version name and version code match the release. The APK must be newer
+than the installed version and use exactly the same signing certificates as the
+installed app. Debug builds cannot install APKs signed with the release key.
+Signing-key rotation is deliberately unsupported in this first implementation.
+The checksum detects a corrupted download; the installed signing key is the
+independent trust anchor. No signing identity from release metadata is trusted.
+
+The app rechecks verification before every installer handoff. On Android 8 or
+later, allow installation from Slim Duo Browser when prompted, return to the
+confirmation, and tap **Install update** again. Android's package installer
+performs the final verification and asks for consent. Updating in place keeps
+app data; never uninstall to bypass a signature error.
+
+APKs are streamed into app-private cache with a 256 MiB limit and a five-minute
+download timeout. Only HTTPS GitHub and its release-asset hosts are accepted,
+including redirects. Failed/cancelled partial files are removed. Verified files
+are shared through a read-only, temporary FileProvider grant restricted to the
+update directory. Files older than 24 hours are removed on the next download;
+Android may also reclaim this cache. There are no background checks, automatic
+installs, persisted download jobs or automatic retries after process death.
+
+Validation before publishing: install an older signed updater build and publish
+a newer release with its APK and JSON metadata. Check progress, cancellation,
+unknown-source permission, installer confirmation, retained data and account login
+on Thor and Pixel. An equal/newer installed build must not offer a download.
+Until the feed is public, controlled tests cover downloading, signature/checksum
+rejection and installer URI handling; the live release update remains unvalidated.

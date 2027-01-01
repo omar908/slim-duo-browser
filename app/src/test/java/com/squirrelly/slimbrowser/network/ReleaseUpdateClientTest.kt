@@ -44,7 +44,8 @@ class ReleaseUpdateClientTest {
                 200 to metadata
             }
         }
-        assertEquals(ReleaseCheck.Available("0.1.1", 3, "${ReleaseUpdateClient.RELEASES_URL}/tag/$tag"),
+        assertEquals(ReleaseCheck.Available("0.1.1", 3, "${ReleaseUpdateClient.RELEASES_URL}/tag/$tag",
+            "${ReleaseUpdateClient.RELEASES_URL}/download/$tag/$file.apk", "a".repeat(64)),
             service.check(2, applicationId))
         assertEquals(ReleaseCheck.Current, service.check(3, applicationId))
         assertEquals(ReleaseCheck.Current, service.check(4, applicationId))

@@ -8,7 +8,8 @@ import java.io.IOException
 import java.util.concurrent.TimeUnit
 
 internal sealed interface ReleaseCheck {
-    data class Available(val version: String, val versionCode: Long, val page: String) : ReleaseCheck
+    data class Available(val version: String, val versionCode: Long, val page: String,
+                         val apkUrl: String, val sha256: String) : ReleaseCheck
     data object Current : ReleaseCheck
     data object FeedUnavailable : ReleaseCheck
     data object Failed : ReleaseCheck
@@ -44,7 +45,8 @@ internal class ReleaseUpdateClient(
             }
             require(code in 1L..2_100_000_000L)
             if (code > installedCode) {
-                ReleaseCheck.Available(tag.removePrefix("v"), code, "$RELEASES_URL/tag/$tag")
+                ReleaseCheck.Available(tag.removePrefix("v"), code, "$RELEASES_URL/tag/$tag",
+                    "$RELEASES_URL/download/$tag/$baseName.apk", metadata.string("sha256"))
             } else ReleaseCheck.Current
         } catch (_: IOException) {
             ReleaseCheck.Failed
