@@ -4,7 +4,9 @@ import android.app.Application
 import android.content.ComponentCallbacks2
 import android.content.Context
 
-class App : Application() {
+open class App : Application() {
+    internal open val releaseUpdateClient by lazy { com.squirrelly.slimbrowser.network.ReleaseUpdateClient() }
+    open val startupUpdates by lazy { com.squirrelly.slimbrowser.network.StartupUpdateChecks(this) { releaseUpdateClient } }
 
     override fun onCreate() {
         super.onCreate()

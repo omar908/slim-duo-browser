@@ -46,7 +46,7 @@ class SettingsContent(
     private fun <T : View> findViewById(id: Int): T = view.findViewById(id)
 
     private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
-    private val releaseUpdates by lazy { ReleaseUpdateClient() }
+    private val releaseUpdates by lazy { (applicationContext as? com.squirrelly.slimbrowser.App)?.releaseUpdateClient ?: ReleaseUpdateClient() }
     private var updateCheck: Job? = null
     private var changingSources = false
     private lateinit var tvStatus: TextView
@@ -851,6 +851,12 @@ class SettingsContent(
 
     internal fun navigateBack(): Boolean = navigation.back()
 
+    internal fun openAppUpdateCheck() {
+        if (closed || !view.isAttachedToWindow) return
+        navigation.open("troubleshooting")
+        checkForAppUpdates()
+    }
+
     private fun checkForAppUpdates() {
         if (updateCheck?.isActive == true) return
         val installed = packageManager.getPackageInfo(packageName, 0)
@@ -907,7 +913,14 @@ class SettingsContent(
         updateCheck = settingsScope.launch {
             try {
                 var lastProgress = 0L
-                val apk = ApkUpdateDownload().download(release, java.io.File(cacheDir, "updates"), { file ->
+                val cached = withContext(Dispatchers.IO) {
+                    com.squirrelly.slimbrowser.network.PendingUpdateInstall(this@SettingsContent).cached(release, privacyProfile.incognito)
+                }
+                val apk = if (cached != null) {
+                    progress.setMessage(getString(R.string.update_verifying))
+                    withContext(Dispatchers.IO) { verifier.verify(cached, release) }
+                    cached
+                } else ApkUpdateDownload().download(release, java.io.File(cacheDir, "updates"), { file ->
                     view.post { if (!closed && progress.isShowing) progress.setMessage(getString(R.string.update_verifying)) }
                     verifier.verify(file, release)
                 }) { bytes, total ->
@@ -937,10 +950,12 @@ class SettingsContent(
     }
 
     private fun showInstallUpdate(apk: java.io.File, release: ReleaseCheck.Available) {
+        val pendingInstall = com.squirrelly.slimbrowser.network.PendingUpdateInstall(this)
         val dialog = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
             .setTitle(R.string.update_install)
             .setMessage(getString(R.string.update_verified, release.version))
-            .setNegativeButton(android.R.string.cancel, null)
+            .setNegativeButton(android.R.string.cancel) { _, _ -> pendingInstall.cancel(apk, privacyProfile.incognito) }
+            .setOnCancelListener { pendingInstall.cancel(apk, privacyProfile.incognito) }
             .setPositiveButton(R.string.update_install, null).showOwned()
         if (!dialog.isShowing) return
         dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
@@ -948,12 +963,18 @@ class SettingsContent(
             if (android.os.Build.VERSION.SDK_INT >= 26 && !packageManager.canRequestPackageInstalls()) {
                 dialog.setMessage(getString(R.string.update_install_permission))
                 try {
+                    pendingInstall.stage(apk, release, privacyProfile.incognito)
                     startActivity(android.content.Intent(android.provider.Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                         Uri.parse("package:$packageName")).addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
                 } catch (_: android.content.ActivityNotFoundException) {
+                    pendingInstall.cancel(apk, privacyProfile.incognito)
                     dialog.setMessage(getString(R.string.update_no_installer))
                 } catch (_: SecurityException) {
+                    pendingInstall.cancel(apk, privacyProfile.incognito)
                     dialog.setMessage(getString(R.string.update_no_installer))
+                } catch (_: Exception) {
+                    pendingInstall.cancel(apk, privacyProfile.incognito)
+                    dialog.setMessage(getString(R.string.update_install_failed))
                 }
                 return@setOnClickListener
             }
@@ -964,11 +985,8 @@ class SettingsContent(
                     // Recheck on every attempt, including after returning from unknown-source settings.
                     withContext(Dispatchers.IO) { ApkUpdateVerifier(applicationContext).verify(apk, release) }
                     if (closed || !dialog.isShowing) return@launch
-                    val uri = androidx.core.content.FileProvider.getUriForFile(this@SettingsContent, "$packageName.updates", apk)
-                    startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW)
-                        .setDataAndType(uri, "application/vnd.android.package-archive")
-                        .apply { clipData = android.content.ClipData.newRawUri("App update", uri) }
-                        .addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    startActivity(com.squirrelly.slimbrowser.network.PendingUpdateInstall.intent(this@SettingsContent, apk))
+                    pendingInstall.cancel(apk, privacyProfile.incognito)
                     dialog.dismiss()
                 } catch (cancelled: CancellationException) {
                     throw cancelled
@@ -998,6 +1016,12 @@ class SettingsContent(
         navigation.add("modules", "MyAnimeList Tracker settings", enabled = moduleSettings != null) { moduleSettings?.invoke("myanimelist_tracker", view) }
         if (moduleSettings == null) navigation.note("modules", "Open Settings from the browser to configure modules")
         navigation.note("troubleshooting", getString(R.string.app_name) + " · " + packageManager.getPackageInfo(packageName, 0).versionName)
+        val startupUpdates = (applicationContext as? com.squirrelly.slimbrowser.App)?.startupUpdates
+        navigation.toggle("troubleshooting", R.id.update_startup_toggle, getString(R.string.update_startup_toggle),
+            startupUpdates?.enabled ?: true, enabled = !privacyProfile.incognito && startupUpdates != null) {
+            if (!privacyProfile.incognito) startupUpdates?.setEnabled(it)
+        }
+        navigation.note("troubleshooting", getString(if (privacyProfile.incognito) R.string.update_startup_private_help else R.string.update_startup_help))
         navigation.add("troubleshooting", getString(R.string.update_check)) { checkForAppUpdates() }
         navigation.add("troubleshooting", "Battery diagnostics") {
             if (moduleSettings != null) {

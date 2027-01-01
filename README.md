@@ -17,6 +17,10 @@ Check for updates** to download and verify a newer release, then approve its
 installation through Android. Install 0.1.2 manually first if you are coming from
 an older version. This is an early preview; see the roadmap for ongoing work.
 
+Starting with **0.1.4**, regular browsing also checks for updates once per day
+without delaying startup. You can turn this off under Troubleshooting & about;
+downloads and installation still need your approval.
+
 Start with the [purpose and principles](docs/purpose_and_principles.md), which describe the
 product's enduring beliefs separately from its technical decisions.
 

@@ -1,0 +1,8 @@
+<resources>
+    <item name="update_startup_toggle" type="id" />
+    <string name="update_startup_toggle">Check for updates on startup</string>
+    <string name="update_startup_help">Checks GitHub at most once every 24 hours in regular browsing. Browsing continues if checking fails. Downloads and installation need your approval. Manual checks are always available.</string>
+    <string name="update_startup_private_help">Automatic checks run only in regular browsing. Open regular Settings to change this app-wide preference. You can still check manually here.</string>
+    <string name="update_startup_notice">Version %1$s available — tap to review</string>
+    <string name="update_startup_later">Later</string>
+</resources>
