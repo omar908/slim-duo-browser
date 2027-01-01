@@ -156,6 +156,11 @@ val hostBuild = tasks.register<Exec>("buildFilteringHost") {
     commandLine(cargo, "build", "--locked", "--release", "--manifest-path", nativeRoot.resolve("Cargo.toml"), "--target-dir", nativeTarget)
 }
 tasks.withType<Test>().configureEach {
+    // Android/Compose sandboxes accumulate across the large Robolectric suite.
+    // Bound both worker memory and lifetime; share this policy with tagged release tests.
+    maxHeapSize = "1024m"
+    maxParallelForks = 1
+    forkEvery = 40
     dependsOn(hostBuild)
     systemProperty("vbrowser.filtering.library", hostLibrary.absolutePath)
     // Robolectric resolves Android runtimes itself, outside Gradle repositories.

@@ -56,6 +56,19 @@ another signed APK or `-Serial` to explicitly select a device:
 
 ## JVM suite
 
+Gradle test tasks use one worker with a 1 GiB Java heap and recycle that worker
+after 40 test classes. The policy is centralized in `app/build.gradle.kts`, so
+local JVM runs, main CI and tagged-release tests share the same resource limits.
+Worker retirement bounds accumulated Android/Compose sandbox state across the
+growing Robolectric suite. Gradle's daemon heap is configured separately.
+
+The first v0.1.4 main run completed 695 tests but failed one with
+`OutOfMemoryError: Java heap space`, also reported by OkHttp's task-runner thread.
+Its JUnit report contained a heap-exhaustion failure rather than an assertion
+mismatch. The explicit worker budget and bounded lifetime address this CI
+resource failure while keeping every test enabled.
+The local full-suite rerun passed all 695 tests with the new worker policy.
+
 Use JDK 17, Rust 1.99.1 and the Android SDK configured in `local.properties`. The suite uses
 Robolectric plus a real host JNI library and does not require a connected device:
 
