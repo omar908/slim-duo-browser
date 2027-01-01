@@ -17,6 +17,7 @@ uses this dataset, as noted in filtering-notices.txt.
 
 Release runtime dependency coordinates (Apache-2.0)
 
+com.android.tools.build:apksig:8.2.0
 androidx.activity:activity-compose:1.8.2
 androidx.activity:activity-ktx:1.8.2
 androidx.activity:activity:1.8.2

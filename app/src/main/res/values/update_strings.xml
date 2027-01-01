@@ -1,0 +1,22 @@
+<resources>
+    <string name="update_check">Check for updates</string>
+    <string name="update_installed_version">Installed version: %1$s</string>
+    <string name="update_checking">Checking GitHub Releases…</string>
+    <string name="update_available">Version %1$s is available. Download the signed APK here, or open GitHub for release notes.</string>
+    <string name="update_current">You have the latest published version or a newer build.</string>
+    <string name="update_private_feed">The release feed is unavailable. For a private repository, open GitHub and sign in with an account that has access to view its releases.</string>
+    <string name="update_check_failed">Could not verify the latest release. Try again or open GitHub to check manually.</string>
+    <string name="update_open_release">Open GitHub</string>
+    <string name="update_no_browser">Could not open GitHub. No browser is available.</string>
+    <string name="update_download">Download update</string>
+    <string name="update_downloading">Downloading APK…</string>
+    <string name="update_download_percent">Downloading APK… %1$d%%</string>
+    <string name="update_download_size">Downloading APK… %1$d MB</string>
+    <string name="update_verifying">Verifying checksum, package and signing key…</string>
+    <string name="update_download_failed">The update could not be downloaded or verified. Nothing was installed. Check your connection and try again.</string>
+    <string name="update_install">Install update</string>
+    <string name="update_verified">Version %1$s verified: checksum matches, package is correct, and the APK is signed with the same key as this installation. Android will ask you to confirm the update. Existing app data will be kept.</string>
+    <string name="update_install_permission">Allow updates from Slim Duo Browser on the Android settings screen, then return here and tap Install update again.</string>
+    <string name="update_no_installer">Android could not open installation settings on this device.</string>
+    <string name="update_install_failed">Android could not start the update, or verification failed. Nothing was installed. Check that the APK is still available and try again.</string>
+</resources>

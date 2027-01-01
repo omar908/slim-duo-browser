@@ -12,6 +12,11 @@ and download the signed APK from the release assets. Open the APK in Android's
 package installer. To update, install the newer release over your current copy
 signed with the same key so Android can keep your app data.
 
+Starting with **0.1.2**, you can also use **Settings → Troubleshooting & about →
+Check for updates** to download and verify a newer release, then approve its
+installation through Android. Install 0.1.2 manually first if you are coming from
+an older version. This is an early preview; see the roadmap for ongoing work.
+
 Start with the [purpose and principles](docs/purpose_and_principles.md), which describe the
 product's enduring beliefs separately from its technical decisions.
 
