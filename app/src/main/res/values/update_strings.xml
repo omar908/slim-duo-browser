@@ -1,0 +1,11 @@
+<resources>
+    <string name="update_check">Check for updates</string>
+    <string name="update_installed_version">Installed version: %1$s</string>
+    <string name="update_checking">Checking GitHub Releases…</string>
+    <string name="update_available">Version %1$s is available. Open GitHub for the release notes and signed APK.</string>
+    <string name="update_current">You have the latest published version or a newer build.</string>
+    <string name="update_private_feed">The release feed is unavailable. For a private repository, open GitHub and sign in with an account that has access to view its releases.</string>
+    <string name="update_check_failed">Could not verify the latest release. Try again or open GitHub to check manually.</string>
+    <string name="update_open_release">Open GitHub</string>
+    <string name="update_no_browser">Could not open GitHub. No browser is available.</string>
+</resources>

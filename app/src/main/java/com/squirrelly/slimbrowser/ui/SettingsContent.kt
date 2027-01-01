@@ -10,6 +10,8 @@ import android.widget.Button
 import android.widget.TextView
 import com.squirrelly.slimbrowser.R
 import com.squirrelly.slimbrowser.network.NetworkManager
+import com.squirrelly.slimbrowser.network.ReleaseCheck
+import com.squirrelly.slimbrowser.network.ReleaseUpdateClient
 import java.text.NumberFormat
 import kotlinx.coroutines.*
 import android.net.Uri
@@ -42,6 +44,8 @@ class SettingsContent(
     private fun <T : View> findViewById(id: Int): T = view.findViewById(id)
 
     private val settingsScope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private val releaseUpdates by lazy { ReleaseUpdateClient() }
+    private var updateCheck: Job? = null
     private var changingSources = false
     private lateinit var tvStatus: TextView
     private lateinit var tvProgress: TextView
@@ -845,6 +849,45 @@ class SettingsContent(
 
     internal fun navigateBack(): Boolean = navigation.back()
 
+    private fun checkForAppUpdates() {
+        if (updateCheck?.isActive == true) return
+        val installed = packageManager.getPackageInfo(packageName, 0)
+        val versionCode = androidx.core.content.pm.PackageInfoCompat.getLongVersionCode(installed)
+        val installedVersion = getString(R.string.update_installed_version, installed.versionName.orEmpty())
+        val progress = com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this)
+            .setTitle(R.string.update_check)
+            .setMessage("$installedVersion\n\n${getString(R.string.update_checking)}")
+            .setNegativeButton(android.R.string.cancel) { _, _ -> updateCheck?.cancel() }
+            .setOnCancelListener { updateCheck?.cancel() }
+            .showOwned()
+        if (!progress.isShowing) return
+        updateCheck = settingsScope.launch {
+            val result = withContext(Dispatchers.IO) { releaseUpdates.check(versionCode, packageName) }
+            if (closed || !progress.isShowing) return@launch
+            progress.dismiss()
+            val message = when (result) {
+                is ReleaseCheck.Available -> getString(R.string.update_available, result.version)
+                ReleaseCheck.Current -> getString(R.string.update_current)
+                ReleaseCheck.FeedUnavailable -> getString(R.string.update_private_feed)
+                ReleaseCheck.Failed -> getString(R.string.update_check_failed)
+            }
+            val page = (result as? ReleaseCheck.Available)?.page ?: ReleaseUpdateClient.RELEASES_URL
+            com.squirrelly.slimbrowser.ui.bottomscreen.moduleAlertBuilder(this@SettingsContent)
+                .setTitle(R.string.update_check)
+                .setMessage("$installedVersion\n\n$message")
+                .setNegativeButton(android.R.string.cancel, null)
+                .setPositiveButton(R.string.update_open_release) { _, _ ->
+                    try {
+                        startActivity(android.content.Intent(android.content.Intent.ACTION_VIEW, Uri.parse(page))
+                            .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: android.content.ActivityNotFoundException) {
+                        Toast.makeText(this@SettingsContent, R.string.update_no_browser, Toast.LENGTH_SHORT).show()
+                    }
+                }
+                .showOwned()
+        }
+    }
+
     private fun configureSections() {
         findViewById<View>(R.id.btnModuleDisplay).visibility = View.GONE
         navigation = SettingsNavigation(view)
@@ -864,6 +907,7 @@ class SettingsContent(
         navigation.add("modules", "MyAnimeList Tracker settings", enabled = moduleSettings != null) { moduleSettings?.invoke("myanimelist_tracker", view) }
         if (moduleSettings == null) navigation.note("modules", "Open Settings from the browser to configure modules")
         navigation.note("troubleshooting", getString(R.string.app_name) + " · " + packageManager.getPackageInfo(packageName, 0).versionName)
+        navigation.add("troubleshooting", getString(R.string.update_check)) { checkForAppUpdates() }
         navigation.add("troubleshooting", "Battery diagnostics") {
             if (moduleSettings != null) {
                 moduleSettings.invoke("battery", view)

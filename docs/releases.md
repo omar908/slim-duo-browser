@@ -94,10 +94,13 @@ Install over the existing release APK to preserve data. Never uninstall merely
 to bypass a signature mismatch; investigate which key signed each build first.
 Use `scripts/install-thor.ps1 -ApkPath <downloaded-apk>` for USB installation.
 
-## Future update work
+## Checking for updates
 
-In-app update checks are deferred. They should use explicit user consent,
-monotonic version codes and the same signing identity, verify downloaded bytes,
-and hand installation to Android's package installer. Private-repository
-authentication and durable download URLs need a separate design. Never embed a
-GitHub access token or the signing key in the app.
+Open **Settings → Troubleshooting & about → Check for updates**. The check runs
+on demand and compares the installed Android version code with metadata for the
+latest public GitHub Release. While the repository is private, use **Open GitHub**
+and sign in with an account that has repository access to view the signed APK.
+
+The browser handles release downloads and installation for this first version.
+A future download flow should verify the downloaded APK's checksum, package ID,
+version code and signing identity before opening Android's package installer.
