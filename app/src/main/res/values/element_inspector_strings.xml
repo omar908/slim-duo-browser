@@ -34,7 +34,7 @@
     <string name="inspector_saved_state">%1$d saved hides · %2$s</string>
     <string name="inspector_saved_enabled">Enabled</string>
     <string name="inspector_saved_disabled">Disabled</string>
-    <string name="inspector_saved_help">Exact site origin, top page only. Hiding and keeping scrolling/taps unlocked are separate actions. Optional interaction repair can affect intentional dialogs; it never disables event listeners. Requires JavaScript and document-start support. Changes require reload. Reset clears both kinds of action. Browse is unaffected.</string>
+    <string name="inspector_saved_help">Exact site origin, top document only, in the main browser and Browse. Hiding and keeping scrolling/taps unlocked are separate actions. Optional interaction repair can affect intentional dialogs; it never disables event listeners. Requires JavaScript and document-start support. Reload each page to apply changes. Reset clears both kinds of action.</string>
     <string name="inspector_saved_unavailable">Saved automatic hiding is unavailable on this WebView. Temporary inspection is still available when JavaScript is enabled.</string>
     <string name="inspector_saved_enable">Enable and reload</string>
     <string name="inspector_saved_disable">Disable and reload</string>

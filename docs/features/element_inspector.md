@@ -165,3 +165,53 @@ and top playback. Disable/reset on the main screen: the current lower document s
 stay put, with the change taking effect on its next reload/navigation. Repeat with
 private-session edits, Back/Forward, and closing/reopening the lower page. Existing idle
 fixes can be checked in the same build.
+
+## Opt-in Reddit quick action (0.1.3)
+
+On `https://www.reddit.com`, Site controls offers **Suppress Reddit app prompts** beside
+**Saved page actions**, with visible help explaining the nine hides and scroll
+repair. It uses the complete nine-hide combination and enabled
+scrolling/tap repair copied from the maintainer's Pixel Saved page actions dialog.
+The definition is centralized in `RedditPageFix`; it includes the two saved
+configured-xpromo ID/shadow paths, app link, image, paragraph, action row, title,
+modal card, and the configured-xpromo class/shadow path. No selectors were removed
+or replaced by a broader parent-only preset.
+
+Confirmation merges all missing rules in one validated write, enables the site's
+saved actions, and reloads using the existing Site controls flow. Matching paths
+are deduplicated; unrelated/manual rules are retained. **Reddit app-prompt suppression already applied**
+is disabled when all nine rules, interaction repair and site actions are enabled.
+This status is derived from saved rules, not a separate preference that can drift.
+Removing a preset rule, disabling site actions/repair, or resetting makes the
+action available again. Reapplying a complete preset does not write or duplicate
+entries. Capacity or persistence failure leaves the previous state intact.
+
+The action is available only on the exact HTTPS `www.reddit.com` origin; it does
+not apply to HTTP, `old.reddit.com`, lookalike hosts or other ports. Regular rules
+persist; private edits remain session-only. The existing saved-action engine
+delivers these choices to the top document in the main browser and Browse on their
+next reload/navigation. There is no new injected engine, scriptlet or NoScript
+policy change. Disabling/resetting still happens through Saved page actions.
+
+This is an optional user-tested preset, not a guarantee for every Reddit layout.
+It deliberately retains all nine requested selectors, including generic styles
+and session-specific IDs: matching text, images or intentional dialogs can be
+affected, and future Reddit markup may require another manual rule. The existing
+runtime skips ambiguous matches, observes delayed/recreated elements, and still
+requires JavaScript and document-start support.
+
+Regression coverage checks atomic merge, repeated/partial application, existing
+manual rules, restart, private isolation, exact-origin restrictions, confirmation
+cancellation/navigation guards, and disable/reset/reapply. A controlled WebView
+fixture exercises all nine hides (including shadow roots), scroll repair,
+unrelated origins, child documents and disabling. The user confirmed that
+**Suppress Reddit app prompts** works on Thor. The Pixel remains on signed 0.1.2
+so the complete 0.1.2 → 0.1.3 in-app update can be tested after publication.
+
+Implementation verification: all 673 JVM tests, 18 emulator saved-action/host
+regressions, and four release-tooling tests passed. Debug, instrumentation and
+minified release builds succeeded. The controlled Reddit fixture confirmed all
+nine hides and scroll repair without modifying the connected phone's saved rules.
+Thor feature validation has passed; Pixel Reddit behavior and the 0.1.2 → 0.1.3
+installation remain manual validation gates. This prepares version 0.1.3 / code 5
+for release after merge and CI.
