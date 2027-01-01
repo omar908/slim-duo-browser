@@ -27,6 +27,23 @@ class SiteControlsView(
     private var confirmation: AlertDialog? = null
     private var inspectPage: (() -> Unit)? = null
     private var inlineScanner: InlineScriptScanner? = null
+    private val redditFixSummary = TextView(context).apply {
+        id = R.id.reddit_fix_summary
+        setText(R.string.reddit_fix_summary)
+        visibility = View.GONE
+    }
+    private val redditFix = com.google.android.material.button.MaterialButton(context).apply {
+        id = R.id.reddit_fix_apply
+        visibility = View.GONE
+        androidx.appcompat.widget.TooltipCompat.setTooltipText(this, context.getString(R.string.reddit_fix_help))
+        setOnClickListener {
+            val target = site ?: return@setOnClickListener
+            if (!closed && profile.canEdit && RedditPageFix.supports(target) &&
+                !RedditPageFix.isApplied(target, profile.savedHides.site(target))) {
+                confirmPolicyChange(R.string.reddit_fix_confirm) { origin, _ -> profile.applyRedditFix(origin) }
+            }
+        }
+    }
     private data class InlineScriptDraft(val selected: MutableSet<String>, val hashes: List<String>, var scrollY: Int = 0)
     private val inlineButton = com.google.android.material.button.MaterialButton(context).apply {
         id = R.id.inline_scripts_open; setText(R.string.inline_scripts_title); visibility = View.GONE
@@ -182,6 +199,8 @@ class SiteControlsView(
         })
         val playbackSection = section(column, R.string.settings_playback_site_title)
         column.addView(inspectorButton, column.indexOfChild(playbackSection))
+        column.addView(redditFix, column.indexOfChild(playbackSection))
+        column.addView(redditFixSummary, column.indexOfChild(playbackSection))
         column.addView(com.google.android.material.button.MaterialButton(context).apply {
             id = R.id.inspector_saved_manage; setText(R.string.inspector_saved_manage)
             setOnClickListener { showSavedHides() }
@@ -517,6 +536,11 @@ class SiteControlsView(
 
     private fun renderStatus() {
         val editable = site != null && profile.canEdit
+        val redditApplied = RedditPageFix.isApplied(site, profile.savedHides.site(site))
+        redditFix.visibility = if (RedditPageFix.supports(site)) View.VISIBLE else View.GONE
+        redditFixSummary.visibility = redditFix.visibility
+        redditFix.setText(if (redditApplied) R.string.reddit_fix_applied else R.string.reddit_fix_apply)
+        redditFix.isEnabled = editable && !redditApplied
         modes.isEnabled = editable
         temporary.isEnabled = editable && !page.tabId.isNullOrBlank()
         apply.isEnabled = editable
@@ -701,12 +725,12 @@ class SiteControlsView(
         }
     }
 
-    private fun confirmPolicyChange(change: (SiteKey, BrowserPageContext) -> Unit) {
+    private fun confirmPolicyChange(message: Int = R.string.privacy_reload_warning, change: (SiteKey, BrowserPageContext) -> Unit) {
         val target = site ?: return
         val captured = page
         confirmation?.dismiss()
         confirmation = moduleAlertBuilder(context).setTitle(R.string.privacy_reload_title)
-            .setMessage(R.string.privacy_reload_warning)
+            .setMessage(message)
             .setNegativeButton(android.R.string.cancel, null)
             .setPositiveButton(R.string.privacy_reload) { _, _ ->
                 // Site policy is origin-scoped; same-site path/query changes must not

@@ -119,6 +119,7 @@ class PrivacyProfile(
                    permissions: CustomScriptPermissions = mainCsp.permissions(site)) = edit { mainCsp.set(site, level, hosts, permissions) }
     fun saveElementHide(site: SiteKey, rule: SavedHideRule) = publish { savedHides.add(site, rule) }
     fun savePageActions(site: SiteKey, rule: SavedHideRule?, restore: Boolean) = publish { savedHides.saveActions(site, rule, restore) }
+    fun applyRedditFix(site: SiteKey) = edit { RedditPageFix.apply(savedHides, site) }
     fun restorePageInteraction(site: SiteKey, enabled: Boolean) = publish { savedHides.setRestoreInteraction(site, enabled) }
     fun enableElementHides(site: SiteKey, enabled: Boolean) = publish { savedHides.setEnabled(site, enabled) }
     fun removeElementHide(site: SiteKey, rule: SavedHideRule) = publish { savedHides.remove(site, rule) }

@@ -54,6 +54,44 @@ class SavedElementHiderTest {
     private fun sync(rules: List<SavedHideRule>, enabled: Boolean = true, restore: Boolean = false) = main {
         assertTrue(hider.synchronize(if (rules.isEmpty() && !restore) emptyMap() else mapOf(site to SavedHideSite(enabled, rules, restore))))
     }
+    @Test fun redditPresetAppliesAllNineHidesAndRepairButStaysScopedAndCanBeDisabled() = withBrowser {
+        val reddit = SiteKey.fromUrl(RedditPageFix.ORIGIN)!!
+        val fixture = """
+            document.body.insertAdjacentHTML('beforeend',`
+                <div data-reddit-fixture id="configured-xpromo-e3a2efa4_e1ac_11f1_a1ee_dad18a81ba75"></div>
+                <a data-reddit-fixture class="app-link">App</a>
+                <img data-reddit-fixture class="m-0 rounded-4" alt="App image">
+                <p data-reddit-fixture class="text-body-1">App copy</p>
+                <div data-reddit-fixture class="flex gap-md">App actions</div>
+                <h1 data-reddit-fixture class="text-title-1">App title</h1>
+                <div data-reddit-fixture id="configured-xpromo-d7677970_dd77_11f1_a8d2_8689a1946182"></div>
+                <rpl-modal-card data-reddit-fixture class="bg-transparent">App card</rpl-modal-card>
+                <div data-reddit-fixture class="rpl-bottom-sheet configured-xpromo"></div>
+            `);
+            for(const host of document.querySelectorAll('[id^="configured-xpromo-"],.rpl-bottom-sheet.configured-xpromo'))
+                host.attachShadow({mode:'open'}).innerHTML='<div class="dialog-overlay">App overlay</div>';
+            window.redditTargets=()=>Array.from(document.querySelectorAll('[data-reddit-fixture]')).map(e=>e.shadowRoot?.firstElementChild||e);
+        """.trimIndent()
+        main { assertTrue(hider.synchronize(mapOf(reddit to SavedHideSite(true, RedditPageFix.rules, true)))) }
+        load("${RedditPageFix.ORIGIN}/main"); js(fixture)
+        waitFor("redditTargets().length===9&&redditTargets().every(e=>getComputedStyle(e).display==='none')&&getComputedStyle(document.body).overflowY==='auto'")
+        assertEquals("\"block\"", js("getComputedStyle(document.getElementById('login')).display"))
+        js("var frame=document.createElement('iframe');frame.id='reddit-child';frame.src='${RedditPageFix.ORIGIN}/child';document.body.appendChild(frame);")
+        waitFor("document.getElementById('reddit-child').contentDocument?.getElementById('login')!==null&&document.getElementById('reddit-child').contentDocument?.readyState==='complete'")
+        js("document.getElementById('reddit-child').contentDocument.body.insertAdjacentHTML('beforeend','<p class=\"text-body-1\">Child copy</p>');")
+        assertEquals("\"\"", js("document.getElementById('reddit-child').contentDocument.querySelector('p.text-body-1').style.display"))
+        assertEquals("\"hidden\"", js("getComputedStyle(document.getElementById('reddit-child').contentDocument.body).overflowY"))
+        main { assertTrue(hider.synchronize(mapOf(reddit to SavedHideSite(false, RedditPageFix.rules, true)))) }
+        // Policy edits affect the next document, not the already loaded page.
+        assertEquals("true", js("redditTargets().every(e=>getComputedStyle(e).display==='none')"))
+        load("${RedditPageFix.ORIGIN}/disabled"); js(fixture)
+        assertEquals("true", js("redditTargets().every(e=>getComputedStyle(e).display!=='none')"))
+        assertEquals("\"hidden\"", js("getComputedStyle(document.body).overflowY"))
+        main { assertTrue(hider.synchronize(mapOf(reddit to SavedHideSite(true, RedditPageFix.rules, true)))) }
+        load("https://other.example.invalid/main"); js(fixture)
+        assertEquals("true", js("redditTargets().every(e=>getComputedStyle(e).display!=='none')"))
+        assertEquals("\"hidden\"", js("getComputedStyle(document.body).overflowY"))
+    }
     @Test fun fullRuleCapacityAppliesAndRestoresEveryElementWithoutTruncation() = withBrowser {
         val count = SavedElementHides.MAX_HIDES_PER_ORIGIN
         sync((1..count).map { SavedHideRule.from(listOf("div#bulk$it"))!! })

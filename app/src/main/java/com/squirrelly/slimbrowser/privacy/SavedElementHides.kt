@@ -59,9 +59,13 @@ class SavedElementHides(private val prefs: SharedPreferences, private val privat
         saveActions(site, rule, site(site).restoreInteraction)
     }
     fun saveActions(site: SiteKey, rule: SavedHideRule?, restoreInteraction: Boolean) {
-        val safe = rule?.let { requireNotNull(SavedHideRule.from(it.path)) }
+        mergeActions(site, listOfNotNull(rule), restoreInteraction)
+    }
+    /** Merge a complete preset in one validated write, retaining existing manual rules. */
+    fun mergeActions(site: SiteKey, incoming: List<SavedHideRule>, restoreInteraction: Boolean) {
+        val safe = incoming.map { requireNotNull(SavedHideRule.from(it.path)) }
         val current = site(site)
-        val rules = (current.rules + listOfNotNull(safe)).distinct()
+        val rules = (current.rules + safe).distinct()
         require(rules.size <= MAX_HIDES_PER_ORIGIN) { "Maximum $MAX_HIDES_PER_ORIGIN saved hides per origin" }
         save(site, SavedHideSite(true, rules, restoreInteraction))
     }

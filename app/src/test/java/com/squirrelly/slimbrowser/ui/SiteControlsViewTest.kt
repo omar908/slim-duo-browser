@@ -51,6 +51,48 @@ class SiteControlsViewTest {
         shadowOf(Looper.getMainLooper()).idle()
     }
 
+    @Test fun redditFixRequiresConfirmationAndShowsAlreadyAppliedWithoutDuplicatingRules() = withView { view, profile, reloads ->
+        val button = view.findViewById<Button>(R.id.reddit_fix_apply)
+        assertEquals(android.view.View.GONE, button.visibility)
+        val summary = view.findViewById<android.widget.TextView>(R.id.reddit_fix_summary)
+        assertEquals(android.view.View.GONE, summary.visibility)
+        val reddit = SiteKey.fromUrl(RedditPageFix.ORIGIN)!!
+        view.bind(BrowserPageContext("tab", "${RedditPageFix.ORIGIN}/r/test"))
+        assertEquals(android.view.View.VISIBLE, button.visibility)
+        assertEquals(android.view.View.VISIBLE, summary.visibility)
+        assertEquals(view.context.getString(R.string.reddit_fix_summary), summary.text.toString())
+        assertTrue(button.isEnabled)
+        button.performClick()
+        assertTrue(profile.savedHides.site(reddit).rules.isEmpty())
+        (ShadowDialog.getLatestDialog() as AlertDialog).getButton(DialogInterface.BUTTON_NEGATIVE).performClick()
+        assertEquals(0, reloads())
+        button.performClick(); confirm()
+        assertEquals(9, profile.savedHides.site(reddit).rules.size)
+        assertTrue(profile.savedHides.site(reddit).restoreInteraction)
+        assertFalse(button.isEnabled)
+        assertEquals(view.context.getString(R.string.reddit_fix_applied), button.text.toString())
+        button.performClick()
+        assertEquals(9, profile.savedHides.site(reddit).rules.size)
+        assertEquals(1, reloads())
+        profile.resetElementHides(reddit)
+        assertTrue(button.isEnabled)
+        button.performClick(); confirm()
+        assertEquals(9, profile.savedHides.site(reddit).rules.size)
+        assertEquals(2, reloads())
+    }
+
+    @Test fun redditFixConfirmationCannotApplyAfterChangingOriginOrTab() = withView { view, profile, reloads ->
+        val reddit = BrowserPageContext("tab", RedditPageFix.ORIGIN)
+        val button = view.findViewById<Button>(R.id.reddit_fix_apply)
+        for (destination in listOf(BrowserPageContext("tab", "https://publisher.example"),
+            BrowserPageContext("other-tab", RedditPageFix.ORIGIN))) {
+            view.bind(reddit); button.performClick()
+            view.bind(destination); confirm()
+            assertTrue(profile.savedHides.snapshot().isEmpty())
+            assertEquals(0, reloads())
+        }
+    }
+
     @Test fun playbackOverrideAppliesOnConfirmationAndCanReturnToGlobal() = withView { view, profile, reloads ->
         val site = SiteKey.fromUrl("https://publisher.example")!!
         val modes = view.findViewById<Spinner>(R.id.privacy_playback_mode)
