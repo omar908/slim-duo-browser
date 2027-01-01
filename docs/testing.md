@@ -541,6 +541,25 @@ signed APKs) and the restricted installer FileProvider. Its alternate signing ke
 is generated only for the test and deleted afterwards. See [Releases](releases.md)
 for the signed Thor/Pixel end-to-end update checklist.
 
+`StartupUpdateChecksTest`, `StartupUpdateUiTest` and `StartupUpdateNoticeTest`
+cover the persisted daily attempt limit, concurrent starts, offline/private-feed
+failures, private exclusion, opt-out during a request, manual checks while disabled,
+non-blocking browser use, host recreation and review routing into the existing
+Settings updater. Robolectric Activity tests use `NoNetworkTestApplication` so
+startup/manual checks never contact GitHub; the checker tests supply controlled
+responses. `StartupUpdateInstrumentedTest` checks actual notice-text and Later
+touch targets with application services temporarily replaced by local fixtures.
+
+`PendingUpdateInstallTest` covers returning from installation permission without
+downloading again, foreground/profile guards, re-verification, expired/missing/
+already-installed files, invalid paths, changed pending requests and read-only
+installer URI grants. On Thor/Pixel, revoke the app's unknown-source installation
+permission before testing a newer signed APK: download, choose Install, grant
+permission and return. Android's installer should open without another network
+download. Cancel once and repeat, deny permission once, and verify normal browsing,
+manual checks and module switching remain usable. For startup checks, verify the
+regular-only daily notice, Later, notice review, opt-out and silent offline startup.
+
 ## Site controls host regression
 
 On a single-screen device, open the browser controls and choose the existing Links entry.

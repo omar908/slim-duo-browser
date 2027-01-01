@@ -16,7 +16,7 @@
     <string name="update_download_failed">The update could not be downloaded or verified. Nothing was installed. Check your connection and try again.</string>
     <string name="update_install">Install update</string>
     <string name="update_verified">Version %1$s verified: checksum matches, package is correct, and the APK is signed with the same key as this installation. Android will ask you to confirm the update. Existing app data will be kept.</string>
-    <string name="update_install_permission">Allow updates from Slim Duo Browser on the Android settings screen, then return here and tap Install update again.</string>
+    <string name="update_install_permission">Allow updates from Slim Duo Browser on the Android settings screen, then return to the app. The verified download will be checked again and Android’s installer will open.</string>
     <string name="update_no_installer">Android could not open installation settings on this device.</string>
     <string name="update_install_failed">Android could not start the update, or verification failed. Nothing was installed. Check that the APK is still available and try again.</string>
 </resources>

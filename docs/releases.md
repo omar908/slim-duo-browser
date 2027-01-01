@@ -3,6 +3,9 @@
 The first released preview was **0.1.0**, tagged `v0.1.0`. **0.1.2** (code 4) adds
 the in-app updater and is the baseline for testing subsequent public updates.
 Install it manually when upgrading from 0.1.0 or 0.1.1, which lack the updater.
+**0.1.4** (code 6) adds daily startup checks and retains a verified APK through
+Android's installation-permission screen. These changes take effect after 0.1.4
+is installed; an update initiated by 0.1.3 still uses 0.1.3's installer flow.
 `version.properties`
 is the source of truth for Android's display version and integer update code.
 The first release uses code 2, above the historical development APK code 1.
@@ -44,8 +47,8 @@ this script. Recover it through your credential-management process if necessary.
    ```bash
    git switch main
    git pull --ff-only origin main
-   git tag -a v0.1.2 -m "Slim Duo Browser 0.1.2"
-   git push origin v0.1.2
+   git tag -a v0.1.4 -m "Slim Duo Browser 0.1.4"
+   git push origin v0.1.4
    ```
 
 `.github/workflows/release.yml` runs only for version tags or a manual retry of
@@ -68,7 +71,7 @@ Do not move released tags. Fix the problem in a new version instead.
 
 The GitHub Release contains:
 
-- `Slim-Duo-Browser-v0.1.2.apk`: the installable signed universal APK.
+- `Slim-Duo-Browser-v0.1.4.apk`: the installable signed universal APK.
 - `.apk.sha256`: SHA-256 checksum with its filename.
 - `.json`: version, Android version code, commit, application ID and APK checksum.
 - `signing-certificate.txt`: the public signing certificate fingerprint and
@@ -120,22 +123,64 @@ The checksum detects a corrupted download; the installed signing key is the
 independent trust anchor. No signing identity from release metadata is trusted.
 
 The app rechecks verification before every installer handoff. On Android 8 or
-later, allow installation from Slim Duo Browser when prompted, return to the
-confirmation, and tap **Install update** again. Android's package installer
-performs the final verification and asks for consent. Updating in place keeps
-app data; never uninstall to bypass a signature error.
+later, allow installation from Slim Duo Browser when prompted. From 0.1.4,
+returning to the app re-verifies the cached
+APK and opens Android's installer, even if Settings closed while granting permission.
+The user-approved handoff survives Activity recreation/process restart for up to
+24 hours; it stores only a bounded cache filename, release identity/checksum and
+regular/private owner. A denied permission leaves it pending, and repeating the
+same update flow reuses that APK. Missing/expired/already-installed or malformed
+records are discarded; explicitly cancelling the app's install confirmation clears
+its pending request, while the module closing for system permission preserves it.
+Failed verification cannot launch the installer. Android
+performs the final verification and asks for consent. Updating in place keeps app
+data; never uninstall to bypass a signature error.
 
 APKs are streamed into app-private cache with a 256 MiB limit and a five-minute
 download timeout. Only HTTPS GitHub and its release-asset hosts are accepted,
 including redirects. Failed/cancelled partial files are removed. Verified files
 are shared through a read-only, temporary FileProvider grant restricted to the
 update directory. Files older than 24 hours are removed on the next download;
-Android may also reclaim this cache. There are no background checks, automatic
-installs, persisted download jobs or automatic retries after process death.
+Android may also reclaim this cache. There are no automatic installs, persisted
+download jobs or periodic background requests. Only a previously approved
+installer handoff is retained across process death; interrupted downloads are
+still cancelled and must be started again.
+
+### Daily startup checks (0.1.4)
+
+Published 0.1.2 and 0.1.3 support manual checks. Version 0.1.4 additionally
+enable **Check for updates on startup** under **Settings → Troubleshooting & about**.
+Opening/returning to the regular browser starts a separate IO task, at most once
+per rolling 24 hours across restarts. Attempts are recorded before the request,
+including offline/failing attempts, to avoid repeated requests on every reopen.
+Clock rollback permits a fresh attempt rather than suppressing checks indefinitely.
+
+Neither filter initialization nor page navigation awaits this task. Only a newer,
+valid release produces a small notice after navigation is released and the browser
+is foregrounded outside fullscreen. Tap the notice to open the shared Settings
+updater and recheck manually; **Later** or its 12-second timeout dismisses it.
+The app retains an undismissed result through Activity recreation/backgrounding,
+and defers the notice during fullscreen. Disabling startup checks cancels the
+active check and clears its notice. Manual checks bypass the daily gate and work
+with this switch off. Download/install still require explicit user actions.
+
+Automatic checks never run from incognito. Its Settings displays the app-wide
+switch read-only and retains manual checks. Failures, unavailable/private feeds,
+rate limits and malformed metadata stay silent during startup. Only public release
+metadata is requested; browser cookies and page information are not sent.
 
 Validation before publishing: install an older signed updater build and publish
 a newer release with its APK and JSON metadata. Check progress, cancellation,
 unknown-source permission, installer confirmation, retained data and account login
 on Thor and Pixel. An equal/newer installed build must not offer a download.
-Until the feed is public, controlled tests cover downloading, signature/checksum
-rejection and installer URI handling; the live release update remains unvalidated.
+The repository and releases are public. Anonymous downloads, checksums and signing
+identity were verified for 0.1.2 and 0.1.3. The user reported that the Pixel's
+0.1.2 → 0.1.3 in-app update worked, apart from having to repeat the download after
+the first unknown-source permission grant. The 0.1.4 permission-return fix
+above addresses that interruption; its physical retest remains outstanding.
+
+Pre-release verification passed all 695 JVM tests, seven emulator update/Settings
+regressions and minified release assembly. Native touch checks wait for visible,
+stable control bounds before clicking; the original click constraints remain in
+place. Physical startup-notice and permission-return validation on Thor/Pixel is
+still required using a newer signed APK. Published v0.1.3 remains unchanged.

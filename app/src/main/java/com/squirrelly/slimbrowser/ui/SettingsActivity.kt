@@ -3,6 +3,7 @@ package com.squirrelly.slimbrowser.ui
 import android.os.Bundle
 import androidx.appcompat.app.AppCompatActivity
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.lifecycleScope
 import com.squirrelly.slimbrowser.privacy.*
 
 /** Compatibility entry point; normal browser Settings now uses the shared module. */
@@ -20,6 +21,12 @@ open class SettingsActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, object : androidx.activity.OnBackPressedCallback(true) {
             override fun handleOnBackPressed() { if (content?.navigateBack() != true) finish() }
         })
+    }
+    override fun onResume() {
+        super.onResume()
+        com.squirrelly.slimbrowser.network.PendingUpdateInstall(this).resume(lifecycleScope,
+            intent.getBooleanExtra("is_incognito", false),
+            foreground = { !isFinishing && lifecycle.currentState.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED) })
     }
     override fun onDestroy() {
         content?.close()

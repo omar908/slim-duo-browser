@@ -101,6 +101,12 @@ internal class SettingsNavigation(private val root: View) {
         setOnClickListener { action() }
     }
     fun add(key: String, title: String, enabled: Boolean = true, action: () -> Unit) { SettingsEntries.add(pages.getValue(key), button(title, action).apply { isEnabled = enabled }) }
+    fun toggle(key: String, id: Int, title: String, checked: Boolean, enabled: Boolean = true, changed: (Boolean) -> Unit) {
+        SettingsEntries.add(pages.getValue(key), com.google.android.material.switchmaterial.SwitchMaterial(context).apply {
+            this.id = id; text = title; isChecked = checked; isEnabled = enabled
+            setOnCheckedChangeListener { _, value -> changed(value) }
+        })
+    }
     fun addAdvanced(key: String, title: String, action: () -> Unit) { SettingsEntries.add(advancedPages.getValue(key), button(title, action)) }
     fun note(key: String, text: String) { pages.getValue(key).addView(TextView(context).apply { this.text = text; setPadding(0, 12, 0, 12) }) }
     fun section(key: String, title: String) {

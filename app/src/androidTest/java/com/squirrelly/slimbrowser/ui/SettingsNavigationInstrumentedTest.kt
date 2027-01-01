@@ -31,12 +31,12 @@ class SettingsNavigationInstrumentedTest {
                 activity.findViewById<View>(R.id.btnPanelSettings).performClick()
                 sheet = MainActivity::class.java.getDeclaredField("moduleSheet").apply { isAccessible = true }.get(activity) as BottomSheetDialog
             }
-            onView(withId(R.id.settings_group_blocking)).perform(click())
-            onView(withId(R.id.settings_adblock_header)).perform(scrollTo(), click())
+            onView(withId(R.id.settings_group_blocking)).perform(waitForViewLayout(fullyVisible = true), click())
+            onView(withId(R.id.settings_adblock_header)).perform(waitForViewLayout(), scrollTo(), click())
             androidx.test.espresso.Espresso.pressBack()
-            onView(withId(R.id.settings_category_back)).perform(scrollTo(), click())
-            onView(withId(R.id.settings_group_modules)).perform(scrollTo(), click())
-            onView(allOf(withText("Clock"), isDisplayed())).perform(scrollTo(), click())
+            onView(withId(R.id.settings_category_back)).perform(waitForViewLayout(), scrollTo(), click())
+            onView(withId(R.id.settings_group_modules)).perform(waitForViewLayout(), scrollTo(), click())
+            onView(allOf(withText("Clock"), isDisplayed())).perform(waitForViewLayout(), scrollTo(), click())
             clickWindowText(activity.getString(R.string.bottom_screen_clock_seconds))
             assertEquals(!original, preferences.clockSeconds)
             clickWindowText(activity.getString(android.R.string.ok))

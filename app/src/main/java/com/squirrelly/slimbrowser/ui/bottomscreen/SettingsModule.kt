@@ -24,6 +24,12 @@ class SettingsModule(
     private val settingsChanged: () -> Unit
 ) : BottomScreenModule {
     private var backAction: (() -> Boolean)? = null
+    private var pendingUpdateCheck = false
+    private var updateAction: (() -> Unit)? = null
+    internal fun requestUpdateCheck() {
+        pendingUpdateCheck = true
+        updateAction?.invoke()
+    }
     override fun onBack(): Boolean = backAction?.invoke() ?: false
 
     var inspectPage: (() -> Unit)? = null
@@ -107,6 +113,18 @@ class SettingsModule(
         }
         tabs.addOnButtonCheckedListener { _, id, checked -> if (checked) selectSite(id == siteButton.id) }
         selectSite(false)
+        val showRequestedUpdate: () -> Unit = {
+            if (pendingUpdateCheck && settings.view.isAttachedToWindow) {
+                pendingUpdateCheck = false
+                selectSite(false)
+                settings.openAppUpdateCheck()
+            }
+        }
+        updateAction = showRequestedUpdate
+        column.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
+            override fun onViewAttachedToWindow(v: View) { v.post { showRequestedUpdate() } }
+            override fun onViewDetachedFromWindow(v: View) = Unit
+        })
         val back: () -> Boolean = {
             if (siteControls.visibility == View.VISIBLE) { selectSite(false); true }
             else settings.navigateBack()
@@ -117,6 +135,7 @@ class SettingsModule(
             override fun onDestroy(owner: LifecycleOwner) {
                 appearance.unregisterOnSharedPreferenceChangeListener(appearanceListener)
                 if (backAction === back) backAction = null
+                if (updateAction === showRequestedUpdate) updateAction = null
                 settings.close()
                 siteControls.close()
                 returnedToBrowser()

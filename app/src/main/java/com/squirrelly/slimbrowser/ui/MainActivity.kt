@@ -19,6 +19,9 @@ import androidx.annotation.Keep
 import com.google.gson.annotations.SerializedName
 import androidx.activity.viewModels
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.repeatOnLifecycle
+import com.google.android.material.snackbar.Snackbar
 import com.google.android.material.bottomsheet.BottomSheetBehavior
 import androidx.core.widget.doAfterTextChanged
 import androidx.recyclerview.widget.LinearLayoutManager
@@ -71,6 +74,8 @@ open class MainActivity : AppCompatActivity() {
     private val activityStartedAt = android.os.SystemClock.elapsedRealtime()
     private var firstNavigationLogged = false
     private var firstPageLogged = false
+    private var startupUpdateNotice: Snackbar? = null
+    private val startupUpdates get() = if (isIncognito) null else (application as? com.squirrelly.slimbrowser.App)?.startupUpdates
     private lateinit var webView: WebView
     protected lateinit var historyManager: com.squirrelly.slimbrowser.data.HistoryManager
     open var isIncognito = false
@@ -364,6 +369,43 @@ open class MainActivity : AppCompatActivity() {
             filteringReady.await()
             NetworkManager.checkForUpdates(applicationContext, privacyProfile.adBlockMayBeUsed)
         }
+        // Independent from filteringReady: update failures can never delay the navigation gate.
+        if (!isIncognito) activityScope.launch {
+            repeatOnLifecycle(Lifecycle.State.RESUMED) {
+                startupUpdates?.available?.collect { showStartupUpdateNotice() }
+            }
+        }
+    }
+
+    private fun showStartupUpdateNotice() {
+        val checks = startupUpdates ?: return
+        val release = checks.available.value
+        if (release == null) {
+            startupUpdateNotice?.dismiss(); startupUpdateNotice = null
+            return
+        }
+        if (tearingDown || !firstNavigationLogged || customView != null ||
+            !lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || startupUpdateNotice != null) return
+        val notice = Snackbar.make(findViewById(R.id.container),
+            getString(R.string.update_startup_notice, release.version), 12_000)
+            .setBackgroundTint(androidx.core.content.ContextCompat.getColor(this, R.color.settings_surface))
+            .setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.settings_on_surface))
+            .setActionTextColor(OledTheme.palette(this).ink)
+            .setAction(R.string.update_startup_later) { checks.dismiss(release) }
+        notice.view.setOnClickListener {
+            checks.dismiss(release)
+            openSettingsModule()
+            bottomScreenModules.filterIsInstance<SettingsModule>().firstOrNull()?.requestUpdateCheck()
+        }
+        notice.addCallback(object : Snackbar.Callback() {
+            override fun onDismissed(bar: Snackbar?, event: Int) {
+                if (startupUpdateNotice === notice) startupUpdateNotice = null
+                if (event == DISMISS_EVENT_TIMEOUT || event == DISMISS_EVENT_SWIPE || event == DISMISS_EVENT_ACTION)
+                    checks.dismiss(release)
+            }
+        })
+        startupUpdateNotice = notice
+        notice.show()
     }
 
     private fun setupActiveStatusBar() {
@@ -853,6 +895,7 @@ open class MainActivity : AppCompatActivity() {
                 }
 
                 customView = view
+                startupUpdateNotice?.dismiss(); startupUpdateNotice = null
                 fullscreenVideoInput?.synchronize()
                 customViewCallback = callback
                 
@@ -883,6 +926,7 @@ open class MainActivity : AppCompatActivity() {
                 findViewById<View>(R.id.activeStatusBar).visibility = View.VISIBLE // Show status bar
                 
                 customView = null
+                showStartupUpdateNotice()
                 val callback = customViewCallback
                 customViewCallback = null
                 callback?.onCustomViewHidden()
@@ -1529,6 +1573,7 @@ open class MainActivity : AppCompatActivity() {
             firstNavigationLogged = true
             android.util.Log.i("BrowserStartup", "navigation released private=$isIncognito activityMs=${android.os.SystemClock.elapsedRealtime() - activityStartedAt}")
         }
+        showStartupUpdateNotice()
     }
     private fun showFilterLoadWarning() {
         if (!filterWarningShown && NetworkManager.activeRules().healthError != null) {
@@ -1564,6 +1609,9 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        startupUpdates?.onStartup(isIncognito)
+        com.squirrelly.slimbrowser.network.PendingUpdateInstall(this).resume(activityScope, isIncognito,
+            foreground = { !tearingDown && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) })
         webView.onResume()
         hideSystemUI()
         // A secondary-screen Settings module can remain open while the Activity resumes.
@@ -1667,6 +1715,7 @@ open class MainActivity : AppCompatActivity() {
     }
 
     override fun onStop() {
+        startupUpdateNotice?.dismiss(); startupUpdateNotice = null
         elementInspector?.close()
         linkActionsDialog?.dismiss()
         resetEdgeTouch()
@@ -2190,6 +2239,7 @@ open class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         tearingDown = true
+        startupUpdateNotice?.dismiss(); startupUpdateNotice = null
         if (::displayModeHelper.isInitialized) displayModeHelper.stopListening()
         browserPlayback.resumeRecovery.cancel()
         elementInspector?.close()
