@@ -1,6 +1,9 @@
 # APK releases
 
-The first public version is **0.1.0**, tagged `v0.1.0`. `version.properties`
+The first released preview was **0.1.0**, tagged `v0.1.0`. **0.1.2** (code 4) adds
+the in-app updater and is the baseline for testing subsequent public updates.
+Install it manually when upgrading from 0.1.0 or 0.1.1, which lack the updater.
+`version.properties`
 is the source of truth for Android's display version and integer update code.
 The first release uses code 2, above the historical development APK code 1.
 The application ID stays `com.squirrelly.slimbrowser`, preserving data and
@@ -41,8 +44,8 @@ this script. Recover it through your credential-management process if necessary.
    ```bash
    git switch main
    git pull --ff-only origin main
-   git tag -a v0.1.0 -m "Slim Duo Browser 0.1.0"
-   git push origin v0.1.0
+   git tag -a v0.1.2 -m "Slim Duo Browser 0.1.2"
+   git push origin v0.1.2
    ```
 
 `.github/workflows/release.yml` runs only for version tags or a manual retry of
@@ -65,7 +68,7 @@ Do not move released tags. Fix the problem in a new version instead.
 
 The GitHub Release contains:
 
-- `Slim-Duo-Browser-v0.1.0.apk`: the installable signed universal APK.
+- `Slim-Duo-Browser-v0.1.2.apk`: the installable signed universal APK.
 - `.apk.sha256`: SHA-256 checksum with its filename.
 - `.json`: version, Android version code, commit, application ID and APK checksum.
 - `signing-certificate.txt`: the public signing certificate fingerprint and
